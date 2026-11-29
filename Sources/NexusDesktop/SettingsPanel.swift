@@ -1,0 +1,86 @@
+// Copyright (c) 2026 Vineet Bhatt
+import SwiftUI
+import NexusIntelligence
+
+struct SettingsPanel: View {
+    let page: Page
+    @EnvironmentObject var studio: Workspace
+    @State private var confirmErase = false, key = "", editKey = false
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            switch page {
+            case .models:
+                Card("Local inference") {
+                    Text(studio.modelStatus).foregroundStyle(.secondary)
+                    Picker("Preferred model", selection: $studio.config.localModel) {
+                        Text("Automatic routing").tag("")
+                        ForEach(studio.models) { model in Text(model.name).tag(model.name) }
+                    }.onChange(of: studio.config.localModel) { _, value in UserDefaults.standard.set(value, forKey: "localModel") }
+                    ForEach(studio.models) { model in
+                        HStack { Label(model.name, systemImage: "cpu"); Spacer(); Text(ByteCountFormatter.string(fromByteCount:model.size,countStyle:.file)).font(.caption.monospaced()) }
+                    }
+                    Button("Refresh inventory") { Task { await studio.refreshModels() } }.disabled(studio.loadingModels)
+                }
+            case .api:
+                Card("Cloud provider") {
+                    Text("Enter a compatible HTTPS Chat Completions endpoint. Saving a provider does not enable cloud processing.").foregroundStyle(.secondary)
+                    TextField("Full HTTPS endpoint", text: $studio.config.cloudEndpoint).textFieldStyle(.roundedBorder)
+                        .onChange(of: studio.config.cloudEndpoint) { _, _ in studio.config.cloudConsent = false; studio.config.cloudContext = []; key = ""; editKey = false }
+                    TextField("Model ID", text: $studio.config.cloudModel).textFieldStyle(.roundedBorder)
+                    Toggle("Update Keychain credential", isOn: $editKey)
+                    if editKey { SecureField("API key (leave empty to remove)", text: $key).textFieldStyle(.roundedBorder) }
+                    Button("Save provider") { Task { await studio.saveProvider(key: key, changeKey: editKey); key = ""; editKey = false } }
+                }
+                CloudControls()
+            case .about:
+                Card("") {
+                    Insignia().frame(width: 68, height: 68)
+                    Text("NEXUS AI").font(.title.bold())
+                    Text("Real-Time Multimodal Interview Intelligence Engine")
+                    LabeledContent("Development version", value: "1.0.0")
+                    LabeledContent("Founder and project owner", value: "Vineet Bhatt")
+                    Text("Copyright (c) 2026 Vineet Bhatt").font(.callout)
+                    Text("Private development build. AGPL-3.0 is proposed for the open-source core. Product naming and public distribution await owner approval.").foregroundStyle(.secondary)
+                }
+            default:
+                Card("Local data") {
+                    Toggle("Save completed answers in encrypted history", isOn: $studio.consentToSave)
+                    Picker("Keep history for", selection: $studio.retention) {
+                        ForEach([1,7,30,90], id:\.self) { Text("\($0) days").tag($0) }
+                    }.onChange(of: studio.retention) { _, _ in if studio.consentToSave || !studio.history.isEmpty { Task { await studio.reload() } } }
+                    Text("Capture stays in memory. Ending a session clears live text, images, code, conversation context and cloud consent.").font(.callout).foregroundStyle(.secondary)
+                    Button("Delete all saved sessions and profile…", role:.destructive) { confirmErase = true }
+                }
+                CloudControls()
+            }
+        }
+        .alert("Delete all local sessions and profile?", isPresented: $confirmErase) {
+            Button("Delete saved data", role: .destructive) { Task { await studio.erase() } }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text("This also ends the current session. Saved API credentials are managed in API configuration.") }
+    }
+}
+struct CloudControls: View {
+    @EnvironmentObject var studio: Workspace
+    var body: some View {
+        Card("Inference permissions") {
+            Picker("Route", selection: $studio.config.mode) {
+                ForEach(InferenceMode.allCases) { Text($0.rawValue).tag($0) }
+            }.pickerStyle(.segmented)
+            if studio.config.mode != .local {
+                let dest = URL(string:studio.config.cloudEndpoint)?.host ?? "an unconfigured endpoint"
+                Toggle("Allow sending my question to \(dest) this session", isOn: $studio.config.cloudConsent)
+                    .disabled(studio.config.cloudEndpoint.isEmpty)
+                Text("Hybrid tries local inference first. Cloud providers may retain inputs under their own policies.").foregroundStyle(.secondary).font(.callout)
+                ForEach(ContextSource.allCases) { source in
+                    Toggle("Allow \(label(source)) in cloud requests", isOn: Binding(get: { studio.config.cloudContext.contains(source) }, set: { value in
+                        if value { studio.config.cloudContext.insert(source) } else { studio.config.cloudContext.remove(source) }
+                    })).disabled(!studio.config.cloudConsent)
+                }
+            } else { Text("Questions go to Ollama on this Mac.").foregroundStyle(.secondary) }
+        }
+    }
+    func label(_ source: ContextSource) -> String {
+        switch source { case .history: return "earlier turns"; case .resume: return "confirmed profile"; case .screen: return "attached OCR text"; case .image: return "reviewed image" }
+    }
+}

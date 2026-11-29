@@ -1,0 +1,30 @@
+# Capture and privacy preview
+
+NEXUS AI processes microphone and selected-screen data on this Mac. Capture begins when the user selects a capture control. For a live interview, obtain the participants’ permission before starting. macOS displays its own sharing controls and the application shows the active sources.
+
+## Microphone and system audio
+
+Microphone samples come from AVAudioEngine. Voice processing enables system echo cancellation and noise suppression when the active audio interface supports it. ScreenCaptureKit supplies a separate mono system-audio stream for the selected source when the user enables that option. The app excludes its own system audio. A display selection can include sound from many applications, so select the narrowest suitable source.
+
+The audio pipeline keeps up to eight pending packets per input, tracks the signal level, retains a short pre-roll, and ends an utterance after about one second of quiet. A forty-second maximum segment bounds continuous speech. The Apple Speech recognizer provides partial revisions and final transcriptions with technical vocabulary hints. Question detection uses final punctuation and common English and Hindi question openings.
+
+Both the Speech and Microphone permissions must be granted for microphone transcription. Each requested recognizer must report that it supports on-device recognition and the request enforces the on-device flag. Enabled locales depend on Apple’s installed language assets and device support. Automatic mode tries installed English and Hindi recognizers on each utterance. Interim word coverage and Apple’s final segment confidences determine which result to display. Transcript labels use local language identification. Code-switching within a single utterance and recognition accuracy for proper nouns require speaker testing. Source labels distinguish microphone input from system audio. Several voices sharing one source receive the same label. [Apple Speech on-device recognition](https://developer.apple.com/documentation/speech/sfspeechrecognitionrequest/requiresondevicerecognition)
+
+## Selected-screen content
+
+Choose one window, application, or display in the macOS system picker. Frames are limited to two per second and a maximum edge of 2,560 pixels. Vision recognizes text within the selected normalized region. Identical frames skip OCR. The app clears its old preview immediately when the region changes and rejects results from earlier regions and sessions. The latest frame is held in memory so a static document can be cropped again without changing windows. [Apple content sharing picker](https://developer.apple.com/documentation/screencapturekit/sccontentsharingpicker)
+
+The preview includes OCR text and inferred indicators for programming languages, compiler diagnostics, problem statements, and aligned table rows. Language and table labels are heuristic. For a graph or diagram, a user can freeze the region, review the image and attach it to a model with vision support. A still is cropped to the selected region, scaled to a maximum edge of 1,280 pixels and encoded as a JPEG of at most 512,000 bytes.
+
+Before the preview reaches the app, known credential lines, private key blocks, emails, long numbers, and common token formats are redacted. The frozen image covers the corresponding OCR boxes. Unreadable text, split tokens, unusual formats, faces, and graphical codes may remain visible. Review every image and avoid sharing sensitive documents. The capture module opens no network connections, writes no recordings, and cannot execute instructions from recognized text. Stopping or changing the selection discards the frozen image.
+
+## Interactive validation on the release build
+
+1. Start a mock session and enable the microphone. In a quiet room say “How does binary search work?” Watch the level meter, check partial revisions and verify that the transcript stabilizes after a pause.
+2. Select Hindi and speak a question after the local Hindi speech assets are installed. Repeat with automatic mode and record issues for each locale.
+3. Open a synthetic document containing a table, a compiler error, and a fake credential. Share that single window and review the redacted OCR. Freeze the selected region, preview the mask, then discard it.
+4. Change the region while recognition is running. Verify the previous preview disappears. Stop sharing through macOS and verify the indicator and frozen image clear.
+5. Play a synthetic spoken question from the selected application with system audio enabled. Compare the labeled transcript with a simultaneous microphone utterance.
+6. Deny permissions, switch audio interfaces and close the session window. Verify a recoverable status message and that recording stops.
+
+The automated capture suite uses generated images and synthetic audio levels. It never opens a user microphone or selects a real screen to satisfy a test.

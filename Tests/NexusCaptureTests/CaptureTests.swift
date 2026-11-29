@@ -1,0 +1,125 @@
+// Copyright (c) 2026 Vineet Bhatt
+import CoreGraphics
+import CoreText
+import CoreVideo
+import ImageIO
+import XCTest
+@testable import NexusCapture
+
+final class CaptureTests: XCTestCase {
+    private let unit = CGRect(x: 0, y: 0, width: 1, height: 1)
+
+    func testPrivateFieldsAndMultilineKeysAreMasked() {
+        let source = """
+        A legitimate technical question
+        authorization: Bearer example-value
+        ada@example.org
+        -----BEGIN PRIVATE KEY-----
+        synthetic payload
+        -----END PRIVATE KEY-----
+        Normal output
+        """
+        let result = ScreenPrivacy.redact(source)
+        XCTAssertTrue(result.contains("legitimate technical question"))
+        XCTAssertTrue(result.contains("Normal output"))
+        for hidden in ["example-value", "example.org", "synthetic payload", "PRIVATE KEY"] {
+            XCTAssertFalse(result.contains(hidden))
+        }
+        let lines = source.components(separatedBy: "\n").enumerated().map { index, text in
+            ScreenLine(text: text, bounds: CGRect(x: 0, y: index, width: 1, height: 1))
+        }
+        XCTAssertEqual(ScreenPrivacy.sensitiveBounds(in: lines).map(\.origin.y), [1, 2, 3, 4, 5])
+    }
+
+    func testProblemAndDiagnosticSignalsUseSanitizedText() {
+        let source = ["def solve(numbers):", "Given an array of integers", "error: unexpected indent", "api_key: example-value"]
+        let (text, summary) = ScreenStructure.describe(source.map { ScreenLine(text: $0, bounds: .zero) })
+        XCTAssertTrue(summary.contains("Python"))
+        XCTAssertTrue(summary.contains("Given an array"))
+        XCTAssertTrue(summary.contains("unexpected indent"))
+        XCTAssertFalse(text.contains("example-value"))
+        XCTAssertFalse(summary.contains("example-value"))
+    }
+
+    func testSpeechGateAndQuestionBoundary() async {
+        var gate = SpeechGate()
+        XCTAssertEqual(gate.sample(rms: 0.0001, time: 0), .idle)
+        XCTAssertEqual(gate.sample(rms: 0.08, time: 0.1), .begin)
+        XCTAssertEqual(gate.sample(rms: 0.05, time: 0.5), .append)
+        XCTAssertEqual(gate.sample(rms: 0.001, time: 1.0), .append)
+        XCTAssertEqual(gate.sample(rms: 0.001, time: 1.6), .end)
+        XCTAssertEqual(gate.sample(rms: 0.001, time: 1.7), .idle)
+        let questions = await MainActor.run {
+            [CaptureController.resemblesQuestion("Explain binary search"), CaptureController.resemblesQuestion("क्या यह सही है?"), CaptureController.resemblesQuestion("A statement.")]
+        }
+        XCTAssertEqual(questions, [true, true, false])
+    }
+
+    func testStartsPrivateAndFreezeRequiresSelection() async {
+        await MainActor.run {
+            let capture = CaptureController()
+            capture.freezeImage()
+            XCTAssertNil(capture.frozenJPEG)
+            XCTAssertFalse(capture.isMicrophoneActive)
+            XCTAssertFalse(capture.isSystemAudioActive)
+            XCTAssertFalse(capture.isScreenActive)
+            capture.stopAll()
+            XCTAssertTrue(capture.transcript.isEmpty)
+        }
+    }
+
+    func testVisionReadsOnlySelectedRegionAndMasksFrozenImage() throws {
+        let buffer = try syntheticFrame()
+        let analyzer = ScreenFrameAnalyzer()
+        let full = try XCTUnwrap(analyzer.read(buffer, region: unit, revision: 0))
+        XCTAssertTrue(full.text.contains("Binary search"), full.text)
+        XCTAssertTrue(full.text.contains("Hidden panel"), full.text)
+        XCTAssertFalse(full.text.contains("example.org"))
+        XCTAssertTrue(full.text.contains("[redacted]"))
+        XCTAssertNil(try analyzer.read(buffer, region: unit, revision: 0))
+        let left = CGRect(x: 0, y: 0, width: 0.5, height: 1)
+        let selected = try XCTUnwrap(analyzer.read(buffer, region: left, revision: 1))
+        XCTAssertTrue(selected.text.contains("Binary search"))
+        XCTAssertFalse(selected.text.contains("Hidden panel"))
+        let frozen = try XCTUnwrap(analyzer.frozenImage(revision: 1))
+        XCTAssertLessThanOrEqual(frozen.count, 512_000)
+        let imageSource = try XCTUnwrap(CGImageSourceCreateWithData(frozen as CFData, nil))
+        let image = try XCTUnwrap(CGImageSourceCreateImageAtIndex(imageSource, 0, nil))
+        XCTAssertEqual(image.width, 480)
+        XCTAssertEqual(image.height, 300)
+        // A solid mask covers the email line. Text glyphs alone never fill this width.
+        let strip = try XCTUnwrap(image.cropping(to: CGRect(x: 48, y: 300 - 190, width: 190, height: 2)))
+        let bytes = try XCTUnwrap(strip.dataProvider?.data)
+        let pixels = try XCTUnwrap(CFDataGetBytePtr(bytes))
+        let components = strip.bitsPerPixel / 8
+        let darkest = (0..<strip.width).filter { pixels[$0 * components] < 32 }.count
+        XCTAssertGreaterThan(darkest, 180)
+        XCTAssertNil(analyzer.frozenImage(revision: 2))
+        analyzer.reset()
+        XCTAssertNil(analyzer.frozenImage(revision: 1))
+    }
+
+    private func syntheticFrame() throws -> CVPixelBuffer {
+        var optional: CVPixelBuffer?
+        let attrs = [kCVPixelBufferCGImageCompatibilityKey: true, kCVPixelBufferCGBitmapContextCompatibilityKey: true] as CFDictionary
+        XCTAssertEqual(CVPixelBufferCreate(nil, 960, 300, kCVPixelFormatType_32BGRA, attrs, &optional), kCVReturnSuccess)
+        let buffer = try XCTUnwrap(optional)
+        CVPixelBufferLockBaseAddress(buffer, [])
+        defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
+        let bitmap = CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
+        let context = try XCTUnwrap(CGContext(data: CVPixelBufferGetBaseAddress(buffer), width: 960, height: 300, bitsPerComponent: 8,
+                                              bytesPerRow: CVPixelBufferGetBytesPerRow(buffer), space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: bitmap))
+        context.setFillColor(CGColor(gray: 1, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: 960, height: 300))
+        let attributes: [NSAttributedString.Key: Any] = [
+            NSAttributedString.Key(kCTFontAttributeName as String): CTFontCreateWithName("Helvetica" as CFString, 30, nil),
+            NSAttributedString.Key(kCTForegroundColorAttributeName as String): CGColor(gray: 0, alpha: 1)
+        ]
+        for (text, x, y) in [("Binary search", 34, 240), ("ada@example.org", 34, 180), ("Hidden panel", 535, 230)] {
+            let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: attributes))
+            context.textPosition = CGPoint(x: x, y: y)
+            CTLineDraw(line, context)
+        }
+        return buffer
+    }
+}

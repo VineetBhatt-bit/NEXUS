@@ -1,0 +1,242 @@
+// Copyright (c) 2026 Vineet Bhatt
+import AppKit
+import SwiftUI
+import NexusCapture
+import NexusIntelligence
+import NexusStorage
+import NexusVerification
+
+enum Page: String, CaseIterable, Identifiable {
+    case dashboard = "Dashboard", live = "Live session", coding = "Coding workspace", mock = "Mock studio"
+    case knowledge = "Knowledge base", history = "Session history", analytics = "Analytics"
+    case models = "Models", privacy = "Privacy", api = "API configuration", performance = "Performance", about = "About"
+    var id: Self { self }
+    var symbol: String {
+        switch self {
+        case .dashboard: return "square.grid.2x2"
+        case .live: return "waveform"
+        case .coding: return "chevron.left.forwardslash.chevron.right"
+        case .mock: return "person.2"
+        case .knowledge: return "books.vertical"
+        case .history: return "clock.arrow.circlepath"
+        case .analytics: return "chart.bar"
+        case .models: return "cpu"
+        case .privacy: return "hand.raised"
+        case .api: return "network"
+        case .performance: return "gauge.with.dots.needle.50percent"
+        case .about: return "info.circle"
+        }
+    }
+}
+
+@MainActor
+final class Workspace: ObservableObject {
+    @Published var page: Page = .dashboard
+    @Published var question = "", answer = "", route = "", message = ""
+    @Published var mode: InterviewMode = .technical
+    @Published var config = InferenceConfiguration()
+    @Published var models = [LocalModel](), modelStatus = "Inventory has not been checked."
+    @Published var loadingModels = false, busy = false
+    @Published var authorized = false, useProfile = false, useOCR = false, useImage = false
+    @Published var sessionProfile = "", profile = ""
+    @Published var history = [SessionEntry](), current = [SessionEntry]()
+    @Published var failures = 0, requests = 0
+    @Published var consentToSave = UserDefaults.standard.bool(forKey: "saveHistory") {
+        didSet { UserDefaults.standard.set(consentToSave, forKey: "saveHistory") }
+    }
+    @Published var retention = UserDefaults.standard.object(forKey: "retention") as? Int ?? 7 {
+        didSet { UserDefaults.standard.set(retention, forKey: "retention") }
+    }
+    @Published var language = CodingLanguage.python
+    @Published var draftCode = "", caseRows = [CaseRow()]
+    @Published var report: VerificationReport?, checking = false
+    @Published var mockTopic: InterviewMode = .technical, mockIndex = 0, candidate = ""
+    @Published var mockReviews = [MockReview]()
+    @Published var runKind: Page = .live
+    let capture = CaptureController()
+    let engine = InferenceEngine()
+    private var vault: Vault?
+    private var generation: Task<Void, Never>?, checkTask: Task<Void, Never>?
+    private var serial = UUID()
+    private var storageGeneration = UUID()
+
+    init() {
+        config.cloudEndpoint = UserDefaults.standard.string(forKey: "endpoint") ?? ""
+        config.cloudModel = UserDefaults.standard.string(forKey: "cloudModel") ?? ""
+        config.localModel = UserDefaults.standard.string(forKey: "localModel") ?? ""
+    }
+    func bootstrap() async {
+        await refreshModels()
+        if consentToSave || UserDefaults.standard.bool(forKey: "hasVault") { await reload() }
+    }
+    func refreshModels() async {
+        guard !loadingModels else { return }
+        loadingModels = true
+        defer { loadingModels = false }
+        do {
+            models = try await engine.localModels()
+            modelStatus = models.isEmpty ? "No compatible model in Ollama." : "\(models.count) local model\(models.count == 1 ? "" : "s") available"
+        } catch {
+            models = []
+            modelStatus = "Ollama unavailable. Start Ollama and refresh."
+        }
+    }
+    func database() async throws -> Vault {
+        if let vault { return vault }
+        let opened = try await Task.detached { try Vault.openDefault() }.value
+        vault = opened
+        UserDefaults.standard.set(true, forKey: "hasVault")
+        return opened
+    }
+    func reload() async {
+        do {
+            let store = try await database()
+            try await store.expire(before: Date().addingTimeInterval(-Double(retention) * 86400))
+            history = try await store.sessions()
+            profile = try await store.profile()
+            sessionProfile = profile
+        } catch { message = error.localizedDescription }
+    }
+    func saveProfile() async {
+        do {
+            let text = profile
+            let store = try await database()
+            try await store.saveProfile(text)
+            sessionProfile = text
+            message = "Confirmed profile saved in the encrypted vault."
+        } catch { message = error.localizedDescription }
+    }
+    func deleteEntry(_ entry: SessionEntry) async {
+        do {
+            let store = try await database()
+            try await store.delete(entry.id)
+            history.removeAll { $0.id == entry.id }
+            current.removeAll { $0.id == entry.id }
+            await engine.clearCache()
+        } catch { message = error.localizedDescription }
+    }
+    func erase() async {
+        end()
+        do {
+            let store = try await database()
+            try await store.clear()
+            profile = ""; sessionProfile = ""; history = []
+            message = "Saved sessions and profile deleted."
+        } catch { message = error.localizedDescription }
+    }
+    func saveProvider(key: String, changeKey: Bool) async {
+        let endpoint = config.cloudEndpoint.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let url = URL(string: endpoint), url.scheme == "https", url.host != nil, url.user == nil,
+              url.password == nil, url.query == nil, url.fragment == nil, url.path.count > 1 else {
+            message = "Enter the full HTTPS chat completions endpoint."; return
+        }
+        do {
+            if changeKey { try await Task.detached { try Credentials.saveAPIKey(key, endpoint: endpoint) }.value }
+            UserDefaults.standard.set(endpoint, forKey: "endpoint")
+            UserDefaults.standard.set(config.cloudModel, forKey: "cloudModel")
+            message = "Saved provider settings."
+        } catch { message = error.localizedDescription }
+    }
+
+    func ask(_ prompt: String, as interviewMode: InterviewMode, page origin: Page, image: Data? = nil) {
+        guard !busy, !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        if interviewMode == .live && !authorized { message = "Confirm that live assistance is authorized."; return }
+        let captured = useOCR ? [capture.screenSummary, capture.screenText].joined(separator: "\n") : ""
+        let request = InterviewRequest(question: prompt, mode: interviewMode, language: language.displayName,
+            history: current.suffix(6).map { InterviewTurn(question: $0.question, answer: $0.answer) },
+            resume: useProfile ? sessionProfile : "", screen: captured, image: useImage ? image : nil)
+        let selectedConfig = config
+        let run = UUID()
+        serial = run; busy = true; runKind = origin; answer = ""; message = ""; route = "Selecting model"
+        requests += 1
+        let selectedMock = mockQuestion
+        let selectedReply = candidate
+        let keepRecord = consentToSave
+        generation = Task {
+            let start = ProcessInfo.processInfo.systemUptime
+            let timing = TokenTiming()
+            do {
+                var settings = selectedConfig
+                if settings.mode != .local && settings.cloudConsent {
+                    let endpoint = settings.cloudEndpoint
+                    settings.cloudAPIKey = try await Task.detached { try Credentials.apiKey(endpoint: endpoint) }.value
+                }
+                try await engine.answer(request, configuration: settings) { [weak self] event in
+                    await self?.receive(event, run: run, timing: timing, start: start)
+                }
+                try Task.checkCancellation()
+                guard serial == run else { return }
+                let entry = SessionEntry(mode: interviewMode.rawValue, question: prompt, answer: answer, model: route,
+                    firstTokenMS: timing.first, elapsedMS: (ProcessInfo.processInfo.systemUptime - start) * 1000)
+                current.append(entry)
+                if current.count > 100 { current.removeFirst() }
+                if origin == .mock { mockReviews.append(MockReview(question: selectedMock, response: selectedReply, feedback: answer)) }
+                if keepRecord && consentToSave {
+                    let store = try await database()
+                    guard serial == run && consentToSave else { return }
+                    try await store.save(entry)
+                    guard serial == run else { return }
+                    history = try await store.sessions()
+                }
+                message = "Generated response"
+            } catch {
+                if serial == run && !Task.isCancelled { message = error.localizedDescription; failures += 1 }
+            }
+            if serial == run { busy = false; generation = nil }
+        }
+    }
+    private func receive(_ event: InferenceEvent, run: UUID, timing: TokenTiming, start: Double) {
+        guard run == serial else { return }
+        switch event {
+        case .route(let name): route = name
+        case .token(let text):
+            if timing.first == nil && !text.isEmpty { timing.first = (ProcessInfo.processInfo.systemUptime - start) * 1000 }
+            answer += text
+        }
+    }
+    func cancelAnswer() {
+        serial = UUID(); generation?.cancel(); generation = nil
+        if busy { message = "Cancelled. Displayed text may be partial." }
+        busy = false
+    }
+    func end() {
+        cancelAnswer(); cancelCheck(); capture.stopAll(); capture.clearTranscript()
+        question = ""; answer = ""; route = ""; current = []; authorized = false
+        useOCR = false; useImage = false; useProfile = false; config.cloudConsent = false; config.cloudContext = []
+        config.mode = .local
+        candidate = ""; mockReviews = []; mockIndex = 0
+        draftCode = ""; caseRows = [CaseRow()]; report = nil
+        message = "Session ended."
+        Task { await engine.clearCache() }
+    }
+    func verify() {
+        guard !checking else { return }
+        let cases = caseRows.map { VerificationCase(input: $0.input, expectedOutput: $0.expected) }
+        let source = draftCode, lang = language
+        checking = true; report = nil
+        checkTask = Task {
+            let result = await CodeVerifier().verify(language: lang, source: source, cases: cases)
+            guard !Task.isCancelled else { return }
+            report = result; checking = false
+        }
+    }
+    func cancelCheck() { checkTask?.cancel(); checkTask = nil; checking = false }
+}
+@MainActor private final class TokenTiming { var first: Double? }
+struct CaseRow: Identifiable { let id = UUID(); var input = ""; var expected = "" }
+struct MockReview: Identifiable { let id = UUID(); let question, response, feedback: String }
+
+extension Workspace {
+    var mockQuestion: String {
+        let questions: [String]
+        switch mockTopic {
+        case .hr, .behavioral: questions = ["Tell me about a time you changed your mind after a disagreement.", "How did you handle a deadline that was at risk?", "Describe feedback that changed how you work."]
+        case .systemDesign, .cloudComputing: questions = ["Design a notification service that can recover from a regional outage.", "How would you keep a read-heavy service consistent?", "How would you reduce the cost of a bursty workload?"]
+        case .machineLearning, .mlops, .research: questions = ["Your offline evaluation improved but production results fell. How would you investigate?", "Design an experiment that separates signal from data leakage.", "How would you monitor a model after launch?"]
+        case .cybersecurity: questions = ["How would you protect credentials in a desktop app?", "Walk through a threat model for a file import feature.", "How would you detect and contain a compromised service account?"]
+        case .algorithms: questions = ["Find the longest substring with no repeated characters. Explain your invariant.", "How would you detect a cycle in a directed graph?", "How would you merge overlapping intervals?"]
+        default: questions = ["How would you investigate a slow database query?", "Explain a concurrency bug and how you would test the fix.", "When would you choose a queue over a direct service call?"]
+        }
+        return questions[mockIndex % questions.count]
+    }
+}
