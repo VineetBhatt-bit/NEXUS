@@ -7,29 +7,42 @@ This is the agent-independent continuity file. Any coding agent (Claude Code, Co
 | | |
 |---|---|
 | Last updated | 2026-11-29, by Claude Code |
-| Current phase | Phase 1.2 complete with this commit; Phase 1.3 next |
-| Overall completion | ≈ 32 % (see [PROJECT_STATUS.md](PROJECT_STATUS.md)) |
+| Current phase | Phase 1.3 complete with this commit; Phase 1.4 next |
+| Overall completion | ≈ 33 % (see [PROJECT_STATUS.md](PROJECT_STATUS.md)) |
 
 ## Current project status
 
 - **All targets compile.**
 - **`scripts/build-app.sh` builds an ad-hoc-signed `dist/NEXUS AI.app`.** It launches and shows its main window.
-- **Individual pages and permission-gated features** (microphone, speech, screen) have not been exercised in the running app.
+- **Real local inference works through the engine.** An opt-in integration test streams an answer from `qwen3-coder:30b` via `InferenceEngine` (Phase 1.3).
+- **Not yet exercised in the running app:** individual pages, and the permission-gated features (microphone, speech, screen).
 - **Isolated code execution** has never run end to end, because no runner image has been built.
-- **Real model inference** has never been exercised through the engine. The app only reads the Ollama model list at startup.
+- **Cloud providers** have never been called; the cloud path is mock-tested only.
 - **Licence:** none adopted. **Publishing:** none.
 
 Full findings: [PROJECT_AUDIT.md](PROJECT_AUDIT.md). That file is a snapshot of the Codex baseline and is not updated.
 
 ## Last completed task
 
-Phase 1.2: built the app bundle and ran a launch smoke test. Three files were added:
+Phase 1.3: first real end-to-end inference.
 
-| File | What it does |
-|---|---|
-| `scripts/build-app.sh [release\|debug]` | Builds `NexusDesktop` for arm64, assembles `dist/NEXUS AI.app` with `packaging/Info.plist` and a generated `Nexus.icns`, and signs it ad hoc with the hardened runtime and `packaging/entitlements.plist`. |
-| `scripts/make-icon.swift` | Renders `assets/mark.svg` into an `.iconset` using AppKit's built-in SVG support, with no third-party tools. `iconutil` then makes the `.icns`. |
-| `script/build_and_run.sh [debug\|release]` | The command behind the Codex "Run" action. It builds the bundle, quits a running copy (waiting up to 5 s for it to exit), and opens the new build. |
+- **New test:** `Tests/NexusIntelligenceTests/LiveOllamaTests.swift`, skipped unless `NEXUS_LIVE_OLLAMA=1`.
+- **What it exercises:** the production `InferenceEngine()` through its public API only, with no mocks. It reads the real Ollama inventory, asks one short technical question in local mode with the cache off, and asserts that the answer routes to Ollama, streams in several fragments, is non-empty, and mentions logarithmic time.
+
+### Observations (2026-11-29)
+
+These are single runs, not benchmarks. Question: "In two sentences: what is the time complexity of binary search on a sorted array, and why?" Model: `qwen3-coder:30b` (30.5B mixture-of-experts, Q4_K_M, 18.6 GB on disk). Ollama 0.34.2 on an M4 Pro with 24 GB.
+
+| Run | Condition | First text | Total | Fragments | Result |
+|---|---|---|---|---|---|
+| 1 | Cold: model loaded on demand | 21.99 s | 25.81 s | 129 | Pass; answer "O(log n)" with explanation |
+| 2 | Warm, right after the cold load, under memory pressure | 5.39 s | 7.09 s | 73 | Pass |
+| 3 | Warm, identical prompt repeated | 0.12 s | 2.03 s | 99 | Pass. Ollama likely reused its prompt cache, so this is **not** representative of a new question. |
+
+**Other findings:**
+- **Context size.** Ollama loaded the model with a **4,096-token context**, using 18.9 GB, of which 17.9 GB was on the GPU. The engine never sets `num_ctx`, so longer prompts would be cut silently. This confirms INT-2.
+- **Memory.** Free memory fell from 67% to 14% during the cold load, and swap grew from 2.7 GB to 11.6 GB. After the test, the model was unloaded with `keep_alive: 0`, and free memory returned to 80%.
+- **Instruction following.** The model added bold headings despite the "two sentences" instruction. This is a minor point.
 
 ## Latest successful build
 
@@ -38,47 +51,36 @@ Phase 1.2: built the app bundle and ran a launch smoke test. Three files were ad
 - `./scripts/swift.sh build` compiles all targets, with 2 pre-existing warnings:
   - `LibraryPanel.swift:30` (DESK-15)
   - `Workspace.swift:179`
-- `./scripts/build-app.sh release` finishes in about 13 s.
-- **What the bundle check found:**
-
-  | Check | Result |
-  |---|---|
-  | Architecture | arm64 only |
-  | Bundle ID | `dev.vineetbhatt.nexusai` |
-  | Usage strings | All four present (microphone, speech, screen, system audio) |
-  | Signature | Ad hoc, flags `adhoc,runtime` |
-  | Entitlements | `com.apple.security.device.audio-input` |
-  | Icon | 121 KB `.icns` |
-  | `codesign --verify --strict` | Passes |
-  | Gatekeeper (`spctl --assess`) | Rejects it, as expected for ad hoc. A locally built copy still opens because it carries no quarantine flag. |
-
-## Launch smoke test (2026-11-29)
-
-**Verified:**
-- `open "dist/NEXUS AI.app"` starts `NexusDesktop` (about 130 MB resident).
-- The window server lists an on-screen 1180×790 window, the size the code requests.
-- The app holds a loopback connection to Ollama at `127.0.0.1:11434` (its startup inventory read) and no other TCP connections.
-- No crash reports were produced.
-
-**Not verified:**
-- **Visual content:** the window contents and the 12 sidebar pages. This shell has no Screen Recording or Accessibility permission, and none was requested.
-- **The unified log:** `log show` returns nothing from this shell, even for WindowServer.
-- **A real permission prompt.**
-
-**Observation:** in the first `script/build_and_run.sh` run, the newly opened copy exited within about 4 s and left no crash report. It did not reproduce in three further runs, including the same release-to-debug sequence. The cause is unknown. One possibility: the window was closed by hand, and the app quits when its last window closes (`NexusApp.swift`).
+- `./scripts/build-app.sh release` produces `dist/NEXUS AI.app`: arm64, ad-hoc signed with the hardened runtime, 4 usage strings embedded. It passes `codesign --verify --strict`.
 
 ## Latest verified tests
 
-2026-11-29, full suite in the repository via `./scripts/swift.sh test`:
+2026-11-29, full suite via `./scripts/swift.sh test`:
 
-- 23 XCTest cases: 22 passed, 1 skipped (`testLiveContainerCases`, opt-in), 0 failed.
-- No real Ollama, Docker or cloud call has been tested. The 4 engine-level inference tests use a `URLProtocol` fixture.
+- **Default run:** 24 XCTest cases, 22 passed, 2 skipped (`testLiveContainerCases` and `testStreamsARealLocalAnswer`, both opt-in), 0 failed.
+- **Live Ollama test** with `NEXUS_LIVE_OLLAMA=1`: 3 of 3 runs passed (see the table above).
+- **Never tested:** Docker execution and cloud providers.
+
+## Launch smoke test (Phase 1.2, 2026-11-29)
+
+**Verified:**
+- The app starts, and an on-screen 1180×790 window appears.
+- Its only TCP connection is to the Ollama inventory on loopback.
+- No crash reports.
+
+**Not verified:**
+- Window contents and pages.
+- A live permission prompt.
+- The unified log, which this shell cannot read.
+
+**Observation:** in the first scripted relaunch, the new copy exited within about 4 s. This did not reproduce in three further runs. The cause is unknown; see the Phase 1.2 commit message.
 
 ## Recent commits
 
 | Commit | Summary |
 |---|---|
-| (this commit) | Add app bundle, icon and build-and-run scripts |
+| (this commit) | Add opt-in live Ollama integration test |
+| `6da4fe6` | Add app bundle, icon and build-and-run scripts |
 | `4bd7e5c` | Fix desktop build: regex literal and multi-variable property wrappers |
 | `f7d2138` | Add audit, status, roadmap and agent handover documents |
 | `c0a5e81` | Harden .gitignore for signing material and local state |
@@ -86,7 +88,7 @@ Phase 1.2: built the app bundle and ran a launch smoke test. Three files were ad
 
 ## Active architectural decisions
 
-- **SwiftPM-only project, no Xcode project.** `scripts/build-app.sh` assembles the `.app` bundle. The icon is generated from the SVG at build time, so no binary icon is committed.
+- **SwiftPM-only project, no Xcode project.** `scripts/build-app.sh` assembles the `.app` bundle. The icon is generated from the SVG at build time.
 - **Module boundaries:**
   - capture: no network, no writes
   - intelligence: the only module with network access
@@ -96,15 +98,16 @@ Phase 1.2: built the app bundle and ran a launch smoke test. Three files were ad
 - **Local first.** Ollama on loopback for inference, and Apple on-device Speech and Vision for transcription and OCR. Cloud use needs explicit session-level consent (checked on every request) and per-source context scope.
 - **Isolated execution.** Untrusted code runs only in hardened, network-less containers. The dedicated Colima `nexus` VM is preferred, but the runtime currently falls back to any local Docker socket it finds.
 - **Storage.** Record payloads are encrypted with AES-GCM; the key is held in the Keychain.
+- **Testing.** Live tests (Ollama, Docker) are opt-in through environment variables and kept in separate test cases from mocked tests.
 - **Code style.** Existing code is not mass-reformatted. Code that is touched gets one statement per line.
 
 ## Remaining tasks
 
 See [DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md). The next items in order:
 
-1. Run one real end-to-end answer from `qwen3-coder:30b` (Phase 1.3).
-2. Fix the priority privacy and data-loss defects: CAP-1 (high); STO-1/DESK-8, STO-4, DESK-6 (medium) (Phase 1.4).
-3. Click through every page, and trigger the microphone and screen permission prompts once by hand, recording the results.
+1. Phase 1.4: fix the priority privacy and data-loss defects, each with regression tests: CAP-1 (high); STO-1/DESK-8, STO-4, DESK-6 (medium).
+2. Click through every page, and trigger the microphone and screen permission prompts once by hand, recording the results.
+3. Phase 5 work on INT-2: set `num_ctx` deliberately, now that a 4,096-token default has been observed.
 
 ## Known bugs (most important)
 
@@ -114,6 +117,7 @@ See [DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md). The next items in order:
 | STO-1, DESK-8 | Silent re-keying makes history unreadable. |
 | STO-4 | Erase is not a cryptographic erase. |
 | DESK-6 | Context toggles leak OCR and profile text into Coding and Mock requests. |
+| INT-2 | No context-window management. Ollama runs with a 4,096-token context (observed). |
 | VER-5 | An empty test case passes vacuously. |
 | CAP-3 | Steady background noise keeps the speech gate open, so utterances end only at the 40 s cap. |
 | INT-4 | Hybrid fallback silently drops images. |
@@ -128,20 +132,23 @@ Fixed: DESK-1 and DESK-2 (build) in Phase 1.1; DESK-3/CAP-9 (no bundle) in Phase
 - **Cloud provider keys** (owner). None configured; only needed for live cloud tests.
 - **GitHub remote.** Not configured. Do not add one or push without owner approval.
 
-## Exact next steps (Phase 1.3)
+## Exact next steps (Phase 1.4, one defect per commit)
 
-1. **Add an opt-in live test** to `Tests/NexusIntelligenceTests`, skipped unless `NEXUS_LIVE_OLLAMA=1`. It should:
-   - call `InferenceEngine.localModels()` against the real Ollama
-   - send one short technical question through `InferenceEngine.answer` in local mode
-   - assert that text fragments stream and the generation completes
-   - record time to first token and total time
-2. **Watch memory.** `qwen3-coder:30b` takes 18 GB of a 24 GB machine, and the Colima `nexus` VM holds 3 GiB. Ask the owner before stopping the VM if memory pressure appears.
-3. **Run it:** `NEXUS_LIVE_OLLAMA=1 ./scripts/swift.sh test --filter InferenceTests`. Record the model, prompt, timings and outcome here. They are single-run observations, not benchmarks.
-4. **Commit,** then update PROJECT_STATUS.md.
+1. **CAP-1: secret redaction** (`Sources/NexusCapture/ScreenAnalysis.swift:12–43`).
+   - Match credential names inside identifiers (`OPENAI_API_KEY=`, `DB_PASSWORD=`, `AWS_SECRET_ACCESS_KEY=`), since `_` defeats the current `\b`.
+   - Add token prefixes: `sk_live_`, `gsk_`, `hf_`, `glpat-`, `AIza`, `xox?-` and JWTs.
+   - First add a test corpus to `CaptureTests`, with both positive cases and negative cases such as `token_count = 3` and normal code. Then change the patterns.
+2. **STO-1 and DESK-8: silent re-keying.**
+   - When the Keychain key is missing but `sessions.sqlite` has rows, raise a distinct error instead of silently creating a new key.
+   - Make one undecryptable row not block loading the others or the profile.
+   - Test with a temporary vault directory.
+3. **STO-4: erase.** Erase should destroy the vault key and delete `sessions.sqlite` together with its `-journal`, `-wal` and `-shm` files. Exclude the vault directory from backups. Add tests.
+4. **DESK-6: context toggles.** Scope the OCR, profile and history context toggles to the page that shows them, so Coding and Mock requests do not silently include Live context. Extract the request-building logic so it can be unit-tested.
+5. **After each fix:** run `./scripts/swift.sh test`, update this file and PROJECT_STATUS.md, and commit.
 
 ## Session log
 
 | Date | Agent | Summary |
 |---|---|---|
 | 2026-11-29 | OpenAI Codex | Built the initial tree in parallel sub-sessions (about 10 minutes). Stopped before compiling the app or packaging. |
-| 2026-11-29 | Claude Code | Audit. Baseline commit `0a26599`, `.gitignore` commit `c0a5e81`, Phase 0 documents `f7d2138`, Phase 1.1 build fix `4bd7e5c`, Phase 1.2 app bundle and launch smoke test. |
+| 2026-11-29 | Claude Code | Audit. Commits `0a26599` (baseline), `c0a5e81` (.gitignore), `f7d2138` (Phase 0 documents), `4bd7e5c` (build fix), `6da4fe6` (app bundle), and Phase 1.3 (live Ollama test, 3/3 passes). |

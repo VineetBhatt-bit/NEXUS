@@ -5,10 +5,10 @@ Copyright (c) 2026 Vineet Bhatt.
 | | |
 |---|---|
 | Last updated | 2026-11-29 |
-| Based on | Phase 1.2 app-bundle commit, plus the audit in [PROJECT_AUDIT.md](PROJECT_AUDIT.md) |
-| Overall weighted completion | **≈ 32 %** (judgement, ±5 points) |
+| Based on | Phase 1.3 live-inference commit, plus the audit in [PROJECT_AUDIT.md](PROJECT_AUDIT.md) |
+| Overall weighted completion | **≈ 33 %** (judgement, ±5 points) |
 | Build | All targets compile (2 warnings). `scripts/build-app.sh` produces an ad-hoc-signed `NEXUS AI.app` that launches and shows its main window. Pages and permission prompts have not been exercised yet. |
-| Tests | Full suite: 23 XCTest cases, 22 pass, 1 skipped (opt-in live Docker test), 0 failed |
+| Tests | Full suite: 24 XCTest cases, 22 pass, 2 skipped (the opt-in live Docker and live Ollama tests), 0 failed. When enabled, the live Ollama test passed 3 of 3 runs. |
 | Release readiness | Not releasable |
 
 Update this file after every development milestone. Keep [HANDOVER.md](HANDOVER.md) in step with it.
@@ -33,14 +33,14 @@ The milestone percentage is the auditor's judgement of the share of that milesto
 | M2 | Native macOS application and UI | 12 | Implemented but untested | 25 % | 3.0 | About 820 lines of SwiftUI covering 12 pages. Since Phase 1.2 the app bundle launches, its 1180×790 main window appears on screen, and it reads the Ollama inventory at startup. Individual pages not yet exercised. No menu bar extra, detected-question panel or per-answer latency display. |
 | M3 | Audio capture and transcription | 12 | Implemented but untested | 35 % | 4.2 | Mic, speech detection, on-device Apple Speech, system audio all written. Only the speech gate and question heuristic are tested (synthetic values), plus the controller's idle state. No pause/resume. CAP-3 and CAP-8 open. |
 | M4 | Screen intelligence and OCR | 10 | Partially implemented | 40 % | 4.0 | Vision OCR and masked freeze tested on generated frames. ScreenCaptureKit stream never run. CAP-1, CAP-2 and CAP-5 open. |
-| M5 | AI reasoning and provider integration | 15 | Partially implemented | 30 % | 4.5 | Ollama plus one OpenAI-compatible endpoint, mock-tested. No native Anthropic, Gemini or Groq. Routing by keywords and file size. No backoff or token management. |
+| M5 | AI reasoning and provider integration | 15 | Partially implemented | 33 % | 4.95 | Ollama plus one OpenAI-compatible endpoint. The local streaming path is verified against the real `qwen3-coder:30b` (Phase 1.3); the cloud path is mock-tested only. No native Anthropic, Gemini or Groq. Routing by keywords and file size. No backoff or token management. |
 | M6 | Coding intelligence | 10 | Partially implemented | 30 % | 3.0 | Coding prompts. Docker verifier with host side tested and container side never run. 2 practice exercises. Keyword-only highlighting. VER-5 open. |
 | M7 | Interview preparation and context | 7 | Partially implemented | 20 % | 1.4 | 12 interview modes sharing 10 instruction prompts, 3 fixed questions per track, profile import, encrypted history. No scoring, STAR builder, reports or token budgeting. |
-| M8 | Local AI and offline functionality | 6 | Partially implemented | 30 % | 1.8 | Ollama inventory and streaming (mock-tested). On-device speech and OCR. Warm-up unused. No MLX or whisper.cpp. Fixed Ollama host. |
+| M8 | Local AI and offline functionality | 6 | Partially implemented | 40 % | 2.4 | Ollama inventory and streaming verified live with `qwen3-coder:30b`. Ollama loaded it with a 4,096-token context because the engine never sets one (INT-2). On-device speech and OCR. Warm-up unused. No MLX or whisper.cpp. Fixed Ollama host. |
 | M9 | Security and privacy | 7 | Partially implemented | 40 % | 2.8 | Consent gating, encryption, parameterised SQL, container hardening. Redaction, key-handling and erase gaps (CAP-1, STO-1, STO-2, STO-4). No SECURITY, PRIVACY or THREAT_MODEL docs. |
-| M10 | Testing and performance | 7 | Partially implemented | 20 % | 1.4 | 23 unit tests. No UI or integration tests, no CI, no recorded benchmark results. |
+| M10 | Testing and performance | 7 | Partially implemented | 25 % | 1.75 | 23 unit tests plus one opt-in live Ollama integration test. No UI tests, no CI, and no benchmark results (only single-run observations in HANDOVER.md). |
 | M11 | Documentation, packaging and release | 6 | Partially implemented | 20 % | 1.2 | Module docs and audit/status docs. Ad-hoc-signed `.app` build script with generated icon. No README, `.dmg`, notarisation, CI or adopted licence. |
-| | **Total** | **100** | | | **31.7** | |
+| | **Total** | **100** | | | **33.1** | |
 
 ## Feature status against the specification
 
@@ -84,7 +84,7 @@ Legend: ✅ complete · 🟡 partially implemented · 🧪 implemented but untes
 | Fallback | 🟡 INT-4 |
 | Cancellation, timeouts | 🧪 |
 | Retries with backoff | 🟡 local only |
-| Streaming | 🟡 mock-tested |
+| Streaming | 🟡 local Ollama path verified live; cloud path mock-tested |
 | Prompt-injection separation | 🟡 transcript not isolated (INT-3) |
 
 ### Coding intelligence
@@ -132,7 +132,7 @@ Legend: ✅ complete · 🟡 partially implemented · 🧪 implemented but untes
 
 | Feature | Status |
 |---|---|
-| Ollama | 🟡 |
+| Ollama | 🟡 inventory and streaming verified live; fixed host; context size not set (INT-2) |
 | On-device speech | 🧪 |
 | MLX | ⬜ |
 | Model health check | 🟡 inventory only |
@@ -152,4 +152,5 @@ Legend: ✅ complete · 🟡 partially implemented · 🧪 implemented but untes
 |---|---|---|
 | 2026-11-29 | `c0a5e81` | Initial status from the Claude Code takeover audit. |
 | 2026-11-29 | `4bd7e5c` | Desktop target compiles; full suite 22 pass, 1 skipped. M1 50 → 55 %; M2 status Blocked → Implemented but untested. Total 30.1 → 30.5. |
-| 2026-11-29 | Phase 1.2 commit | Ad-hoc-signed app bundle builds and launches; main window on screen. M2 20 → 25 %; M11 10 → 20 %; blocked UI features now implemented but untested. Total 30.5 → 31.7. |
+| 2026-11-29 | `6da4fe6` | Ad-hoc-signed app bundle builds and launches; main window on screen. M2 20 → 25 %; M11 10 → 20 %; blocked UI features now implemented but untested. Total 30.5 → 31.7. |
+| 2026-11-29 | Phase 1.3 commit | Real local answer streamed through `InferenceEngine` from `qwen3-coder:30b` (opt-in live test, 3/3 passes). M5 30 → 33 %; M8 30 → 40 %; M10 20 → 25 %. Total 31.7 → 33.1. |

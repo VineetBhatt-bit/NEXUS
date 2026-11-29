@@ -30,6 +30,7 @@ The bundle carries `packaging/Info.plist`. macOS needs its usage strings before 
 - `swift test` builds every target, so a compile error in `NexusDesktop` blocks all tests.
 - The first run of the Vision OCR test takes about 30 s.
 - Live container tests are opt-in. They need a built runner image (`scripts/verification-build.sh core|full`) and `NEXUS_VERIFY_LIVE=core|full`.
+- The live Ollama integration test is opt-in: `NEXUS_LIVE_OLLAMA=1 ./scripts/swift.sh test --filter LiveOllamaTests`. Pin a model with `NEXUS_LIVE_OLLAMA_MODEL=<name>`. Loading `qwen3-coder:30b` (about 19 GB) causes heavy swapping on this 24 GB Mac. Unload it afterwards with `curl -s http://127.0.0.1:11434/api/generate -d '{"model":"qwen3-coder:30b","keep_alive":0}'`.
 - The live inference benchmark is `scripts/benchmark-inference.sh [trials]`. It needs a running Ollama.
 
 ## Layout

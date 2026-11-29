@@ -34,8 +34,8 @@ These are not made by a coding agent. Each phase that depends on one says so.
 | 0.3 | Audit and continuity documents | PROJECT_AUDIT, PROJECT_STATUS, DEVELOPMENT_ROADMAP, CLAUDE.md, HANDOVER committed | Done (`f7d2138`) |
 | 1.1 | Fix DESK-1 and DESK-2; make `scripts/swift.sh` executable | `bash scripts/swift.sh build` succeeds; full `swift test` passes | Done (22 pass, 1 skipped) |
 | 1.2 | App bundle script: assemble `NEXUS AI.app` with Info.plist, entitlements, icon generated from `assets/mark.svg`, ad-hoc signature; create the `script/build_and_run.sh` that the Codex "Run" action references | The app launches, renders its window, and permission prompts show NEXUS AI's usage strings | Done: launches and shows its window; usage strings embedded; a live permission prompt is not yet observed |
-| 1.3 | First end-to-end check with local `qwen3-coder:30b` | One real answer streamed through the engine, recorded in HANDOVER.md | Next |
-| 1.4 | Fix priority privacy and data-loss defects: CAP-1 (high); STO-1 with DESK-8, STO-4, DESK-6 (medium) | New regression tests for each | |
+| 1.3 | First end-to-end check with local `qwen3-coder:30b` | One real answer streamed through the engine, recorded in HANDOVER.md | Done: `LiveOllamaTests`, 3/3 passes |
+| 1.4 | Fix priority privacy and data-loss defects: CAP-1 (high); STO-1 with DESK-8, STO-4, DESK-6 (medium) | New regression tests for each | Next |
 
 ## Phase 2 — Application foundation
 
@@ -76,7 +76,7 @@ These are not made by a coding agent. Each phase that depends on one says so.
   - an ordered fallback chain, with fallback limited to real availability failures (INT-4)
   - configurable Ollama host (INT-14)
 - **Reliability:** retries with exponential backoff and `Retry-After` handling, and surfaced provider error bodies (INT-7, INT-8).
-- **Context management:** read `context_length`, set `num_ctx`, budget tokens per context source, and make the output cap configurable (INT-2, INT-5).
+- **Context management:** read `context_length`, set `num_ctx`, budget tokens per context source, and make the output cap configurable (INT-2, INT-5). Observed in Phase 1.3: Ollama loaded `qwen3-coder:30b` with a 4,096-token context, so longer prompts are cut silently today. Pick `num_ctx` with memory in mind: on this 24 GB Mac, the model alone pushed swap to about 11.6 GB.
 - **Routing:** consider memory, latency, cost and privacy alongside the current classifier (INT-9). Scope history per page and mode (INT-18, DESK-6).
 - **Tests:** contract tests per provider against recorded fixtures, plus opt-in live tests gated by environment variables.
 
