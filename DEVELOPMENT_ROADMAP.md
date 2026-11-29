@@ -58,7 +58,7 @@ These are not made by a coding agent. Each phase that depends on one says so.
 ## Phase 4 — Screen intelligence
 
 - **Redaction.** The credential classifier and token formats were rewritten in Phase 1.4 (CAP-1, `RedactionTests`). Remaining work:
-  - **Over-redaction of ordinary code:** the digit-run rule erases constants, sample inputs, timestamps and floats (CAP-2). The email rule spans line breaks and matches Python `@` matrix multiplication, decorators and `git@host:` remotes (CAP-17). The Bearer rule matches prose and spans line breaks (CAP-18).
+  - **Over-redaction of ordinary code:** fixed (CAP-2, CAP-17, CAP-18). About 3% of rows of four 4-digit numbers still look like valid cards.
   - **Known leaks:**
     - two-line pairs (Kubernetes `- name:` / `value:`, plist `<key>` / `<string>`)
     - OCR misspellings (`PASSW0RD`, `API_ KEY`)
@@ -68,6 +68,8 @@ These are not made by a coding agent. Each phase that depends on one says so.
     - XML elements
     - PGP and non-dash PEM headers
     - plain-word values for weak names (`secret: supersecretvalue`)
+    - US numbers without separators or a label; unlabelled Indian 5-5 numbers; PAN, SSN and passport numbers; obfuscated emails; all-lowercase or all-digit Bearer values
+  - **A shared redaction corpus.** The adversarial probe corpora were not committed because they contain realistic fake secrets. Consider a scrubbed version as committed fixtures.
   - **Prompt-side redaction** in `NexusIntelligence` (INT-12) still uses its own narrower patterns. Share one implementation.
 - **Change detection:** hash only the region, plus an adaptive OCR rate. Measure real-frame OCR latency (CAP-5).
 - **Capture configuration:** free-form region selection, configurable capture frequency, and stream resize handling (CAP-11).

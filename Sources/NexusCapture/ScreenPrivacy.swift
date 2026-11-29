@@ -46,9 +46,14 @@ public enum ScreenPrivacy {
         for pattern in patterns {
             for match in pattern.expression.matches(in: text, range: whole) {
                 let range = match.range(at: pattern.group)
-                if range.location != NSNotFound && range.length > 0 {
-                    ranges.append(range)
+                guard range.location != NSNotFound && range.length > 0 else { continue }
+                if let accept = pattern.accept, !accept(nsText.substring(with: range)) {
+                    continue
                 }
+                if pattern.skipOnExampleLines && isExampleLine(containing: range, in: nsText) {
+                    continue
+                }
+                ranges.append(range)
             }
         }
 
@@ -106,10 +111,18 @@ public enum ScreenPrivacy {
         let expression: NSRegularExpression
         /// The capture group to hide. Group 0 hides the whole match.
         let group: Int
+        /// A further check on the text to hide. A match that fails it is left alone.
+        let accept: ((String) -> Bool)?
+        /// Coding-problem examples (`Input:`, `Output:`) often contain phone numbers and
+        /// email addresses as test data, as in "Masking Personal Information" problems.
+        let skipOnExampleLines: Bool
 
-        init(_ pattern: String, hiding group: Int = 0) {
+        init(_ pattern: String, hiding group: Int = 0, accept: ((String) -> Bool)? = nil,
+             skipOnExampleLines: Bool = false) {
             expression = try! NSRegularExpression(pattern: pattern)
             self.group = group
+            self.accept = accept
+            self.skipOnExampleLines = skipOnExampleLines
         }
     }
 
@@ -117,8 +130,9 @@ public enum ScreenPrivacy {
     private static let patterns: [Pattern] = [
         // PEM private key blocks, including blocks cut off at the end of the region.
         Pattern(#"(?is)-{2,}\s*BEGIN\s+[A-Z ]*PRIVATE\s+KEY\s*-{2,}.*?(?:-{2,}\s*END\s+[A-Z ]*PRIVATE\s+KEY\s*-{2,}|\z)"#),
-        // HTTP bearer credentials.
-        Pattern(#"(?i)\bBearer\s+[A-Za-z0-9._~+/-]+=*"#),
+        // HTTP bearer credentials. Only a value that looks generated is hidden, so prose such
+        // as "Bearer tokens are…" stays readable (CAP-18). Never crosses a line break.
+        Pattern(#"(?i)\bBearer[ \t]+([A-Za-z0-9._~+/|%-]+=*)"#, hiding: 1, accept: ScreenPrivacy.isBearerCredential),
         // GitHub, OpenAI-style `sk-`, AWS access key IDs and Slack tokens.
         Pattern(#"\b(?:gh[pousr]_[A-Za-z0-9_]{12,}|github_pat_[A-Za-z0-9_]{12,}|sk-[A-Za-z0-9_-]{12,}|(?:AKIA|ASIA)[A-Z0-9]{16}|xox[baprs]-[A-Za-z0-9-]{10,})\b"#),
         // Stripe, Groq, Hugging Face, GitLab, Google, npm and PyPI tokens.
@@ -142,11 +156,285 @@ public enum ScreenPrivacy {
         Pattern(#"(?:^|\s)(?:-u|--user)(?:[ \t]+|=)['"]?[^\s:'"]+:([^\s'"]+)"#, hiding: 1),
         // Credential flags: --password VALUE, --api-key=VALUE. Not stdin (`-`) or `$VARIABLE`.
         Pattern(#"(?i)(?:^|\s)--?(?:[a-z0-9]+-)*(?:password|passwd|pass|token|secret|api-?key|access-?key|auth-?token)(?:[ \t]+|=)(?!['"]?[-$])['"]?([^\s'"]+)"#, hiding: 1),
-        // Email addresses, tolerating OCR spaces around the @.
-        Pattern(#"[A-Za-z0-9._%+\-]+\s*@\s*[A-Za-z0-9.\-]+\.[A-Za-z]{2,}"#),
-        // Long digit runs such as phone or card numbers.
-        Pattern(#"(?<!\d)(?:\+?\d[ ()\-]*){10,19}(?!\d)"#),
+
+        // Email addresses (CAP-17). OCR may add up to two spaces on either side of the @, but
+        // never a line break (decorators). The ending must be a real domain ending
+        // (`isEmailAddress`), which rules out `q @ k.T`, `x@self.weight`, `@user.save` and
+        // `@click.prevent`. Not matched: ssh targets, `[user@host]`
+        // prompts, `scheme://user@host`, `git@…`, and a domain followed by `(`, `_`, another
+        // label, or `:` and a path.
+        Pattern(#"(?<![A-Za-z0-9._%+\-])(?<!://)(?<!\[)(?<!(?:ssh|scp|sftp|mosh|rsync) )(?!git@)[A-Za-z0-9_][A-Za-z0-9._%+\-]*[ \t]{0,2}@[ \t]{0,2}[A-Za-z0-9](?:[A-Za-z0-9\-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9\-]*[A-Za-z0-9])?)*\.[A-Za-z]{2,}(?![A-Za-z0-9_(]|:[\w.~\-]*/|\.[A-Za-z0-9])"#,
+                accept: ScreenPrivacy.isEmailAddress, skipOnExampleLines: true),
+        // The password in an `email:password` line.
+        Pattern(#"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}:([^\s/:@]{4,})(?=[\s,;]|$)"#,
+                hiding: 1, accept: ScreenPrivacy.looksGenerated),
+        // UPI IDs built from a mobile number (9876543210@upi) and WhatsApp links.
+        Pattern(#"(?<![\w.\-])(\d{10})@[A-Za-z]{2,}(?![A-Za-z0-9])"#, hiding: 1),
+        Pattern(#"(?i)\bwa\.me/(\d{8,15})"#, hiding: 1),
+
+        // Numbers (CAP-2). Only card-, phone- and ID-shaped numbers are hidden; constants,
+        // constraints, sample inputs, timestamps, decimals and IDs are left alone. A match
+        // may be followed by a full stop, but not by a decimal digit.
+        // Payment cards in groups of four (a CVV or expiry may follow).
+        Pattern(#"(?<!\w)(?<![\d.\-][.\-])(?<!\d[ \-])(\d{4}( {1,2}|-)\d{4}\2\d{4}\2\d{4})(?!\w|[.\-]\d)"#,
+                hiding: 1, accept: ScreenPrivacy.isPaymentCard),
+        // American Express (4-6-5) and Diners (4-6-4), and ungrouped card numbers.
+        Pattern(#"(?<!\w)(?<![\d.\-][.\-])(\d{4}([ \-])\d{6}\2\d{4,5}|\d{13,19})(?!\w|[.\-]\d)"#,
+                hiding: 1, accept: ScreenPrivacy.isPaymentCard),
+        // A card number after a card label, even if OCR misread a digit and Luhn fails.
+        Pattern(#"(?i)(?<![a-z])(?:card|cc|visa|mastercard|amex|rupay|debit|credit)(?![a-z])[^\n\d]{0,20}(\d{4,5}[ \-]?\d{3,6}[ \-]?\d{4,5}(?:[ \-]?\d{1,4})?)(?![\w\-]|\.\d)"#,
+                hiding: 1, accept: ScreenPrivacy.hasCardLength),
+        // International phone numbers: +91 98765 43210, +1 (415) 555-0132, +44 7700 900123x12.
+        Pattern(#"(?<![\w+])\+\d[\d ()\-]{6,18}\d(?!(?!x\d)\w|\.\d)"#,
+                accept: ScreenPrivacy.isInternationalPhone, skipOnExampleLines: true),
+        // North American numbers: 1-415-555-0132, (415) 555-0132, 415.555.0132x12.
+        Pattern(#"(?<![\w.\-])(?:1[\-. ])?(?:\([2-9]\d{2}\)[ \-.]?|[2-9]\d{2}[\-.])[2-9]\d{2}[\-.]\d{4}(?!(?!x\d)[\w\-]|\.\d)"#,
+                accept: ScreenPrivacy.hasConsistentSeparators, skipOnExampleLines: true),
+        // Indian mobile numbers with a 0 or 91 prefix: 09876543210, 098765 43210, 91 98765 43210.
+        Pattern(#"(?<![\w.\-+])(?:\+?91[ \-]?|0)[6-9]\d{4}[ \-]?\d{5}(?![\w\-]|\.\d)"#, skipOnExampleLines: true),
+        // National numbers with a leading 0: 0135-2642727, 011-23456789, 020 7946 0958,
+        // (02) 9876 5432, 07700 900123, 030 12345678.
+        Pattern(#"(?<![\w.\-+])(?:0\d{2,4}|\(0\d{1,4}\))[ \-]?\d{3,4}[ \-]?\d{3,4}(?![\w\-]|\.\d)"#,
+                accept: ScreenPrivacy.isNationalNumber, skipOnExampleLines: true),
+        // International numbers dialled with 00 (0044 7700 900123) and French 01 23 45 67 89.
+        Pattern(#"(?<![\w.\-+])00[1-9]\d{0,2}(?:[ \-]?\d{2,5}){2,4}(?![\w\-]|\.\d)"#,
+                accept: ScreenPrivacy.isInternationalPhone, skipOnExampleLines: true),
+        Pattern(#"(?<![\w.\-+])0[1-9](?:[ .\-]\d{2}){4}(?![\w\-]|\.\d)"#, skipOnExampleLines: true),
+        // Bare 10-digit Indian mobile numbers, as in contact lists and seed data. Not right
+        // after `=`, where a number is a value in code (`13! = 6227020800`); a labelled
+        // `phone = 9876543210` is caught by the label rule.
+        Pattern(#"(?<![\w.\-+=])(?<!= )[6-9]\d{9}(?![\w\-]|\.\d)"#,
+                accept: ScreenPrivacy.lacksLongRepeats, skipOnExampleLines: true),
+        // A number after a phone label, including field names: "Mobile: 98765 43210",
+        // phoneNumber, phone_no, PHONE_NUMBER, Ph#, Fax:.
+        Pattern(#"(?i)(?<![a-z])(?:phone|mobile|tel|telephone|telefon|handy|cell[ _\-]?phone|cell[ _\-.]?(?:no|num|number)|mob[ _\-.]*no|whatsapp|contact|fax|ph|手机|电话|联系电话)(?:[ _\-.]?(?:no|num|number|nr))?(?![a-z0-9])[^\n\d]{0,20}(\+?\(?\d{2,5}\)?(?:[ \-]\d{2,8}){1,4}|\+?\d{10,15})(?![\d:])"#,
+                hiding: 1, accept: ScreenPrivacy.isLabeledPhone, skipOnExampleLines: true),
+        // Aadhaar numbers: grouped and Verhoeff-valid, or after an Aadhaar or VID label.
+        // A grouped number inside a longer row of numbers (`FY 2023 2024 2025 2026`) is data.
+        Pattern(#"(?<![\w.\-])(?<!\d[ \-])([2-9]\d{3}([ \-])\d{4}\2\d{4})(?![\w\-]|\.\d|[ \-]\d)"#,
+                hiding: 1, accept: ScreenPrivacy.isAadhaar),
+        Pattern(#"(?i)(?<![a-z])(?:aadhaa?r|vid)(?![a-z])[^\n\d]{0,20}([2-9]\d{3}[ \-]?\d{4}[ \-]?\d{4}(?:[ \-]?\d{4})?)(?!\d)"#, hiding: 1),
+        // IBANs, checked with mod 97.
+        Pattern(#"\b([A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?)\b"#, hiding: 1, accept: ScreenPrivacy.isIBAN),
+        // Bank account and EPF UAN numbers after a label: "A/c No: 50100123456788",
+        // "Bank account 123456789012", "UAN: 100123456789".
+        Pattern(#"(?i)\bbank\s+account[^\n\d]{0,10}(\d{9,18})(?!\d)"#, hiding: 1),
+        Pattern(#"(?i)(?<![a-z])uan(?![a-z])[^\n\d]{0,10}(\d{12})(?!\d)"#, hiding: 1),
+        Pattern(#"(?i)(?<![a-z])(?:a/c|acct|account)[ ._\-]*(?:no\.?|num(?:ber)?|#|:)[^\n\d]{0,10}(\d{9,18})(?!\d)"#, hiding: 1),
     ]
+
+    private static func isExampleLine(containing range: NSRange, in text: NSString) -> Bool {
+        let line = lineRange(containing: range, in: text)
+        let start = text.substring(with: line).trimmingCharacters(in: .whitespaces).lowercased()
+        return exampleLinePrefixes.contains { start.hasPrefix($0) }
+    }
+
+    /// Domain endings accepted besides two-letter country codes.
+    private static let genericTopLevelDomains: Set<String> = [
+        "com", "org", "net", "edu", "gov", "mil", "int", "info", "biz", "name", "pro", "mobi", "asia", "tel",
+        "jobs", "travel", "museum", "aero", "coop", "app", "dev", "page", "cloud", "online", "site", "tech",
+        "store", "shop", "email", "live", "blog", "club", "top", "xyz", "icu", "vip", "work", "link", "website",
+        "space", "fun", "art", "design", "digital", "news", "media", "agency", "solutions", "systems", "network",
+        "services", "company", "group", "academy", "school", "university", "college", "team", "today", "world",
+        "global", "studio", "education", "consulting", "software", "codes", "health", "bank", "finance", "law",
+    ]
+
+    /// The text ends in a real domain ending, written in one case: `example.com`, `mail.co.uk`.
+    private static func isEmailAddress(_ text: String) -> Bool {
+        guard let ending = text.split(separator: ".").last.map(String.init) else { return false }
+        let oneCase = ending == ending.lowercased() || ending == ending.uppercased()
+        guard oneCase else { return false }
+        return ending.count == 2 || genericTopLevelDomains.contains(ending.lowercased())
+    }
+
+    /// 13–19 digits with a real card network's prefix and length that pass the Luhn checksum.
+    private static func isPaymentCard(_ text: String) -> Bool {
+        let digits = text.compactMap(\.wholeNumberValue)
+        guard Set(digits).count > 1, matchesCardNetwork(digits) else { return false }
+        var sum = 0
+        for (index, digit) in digits.reversed().enumerated() {
+            if index % 2 == 1 {
+                let doubled = digit * 2
+                sum += doubled > 9 ? doubled - 9 : doubled
+            } else {
+                sum += digit
+            }
+        }
+        return sum % 10 == 0
+    }
+
+    /// Issuer prefixes and lengths of the major card networks. Checking them keeps compact
+    /// timestamps (20240821115714) and rows of years from looking like cards.
+    private static func matchesCardNetwork(_ digits: [Int]) -> Bool {
+        func prefix(_ count: Int) -> Int {
+            digits.prefix(count).reduce(0) { $0 * 10 + $1 }
+        }
+        let length = digits.count
+        let two = prefix(2)
+        let three = prefix(3)
+        let four = prefix(4)
+        if prefix(1) == 4 {
+            return [13, 16, 19].contains(length)                        // Visa
+        }
+        if (51...55).contains(two) || (2221...2720).contains(four) {
+            return length == 16                                         // Mastercard
+        }
+        if two == 34 || two == 37 {
+            return length == 15                                         // American Express
+        }
+        let longCard = (16...19).contains(length)
+        if (2200...2204).contains(four) || (3528...3589).contains(four) {
+            return longCard                                             // Mir, JCB
+        }
+        if (300...305).contains(three) || [36, 38, 39].contains(two) {
+            return (14...19).contains(length)                           // Diners Club
+        }
+        if four == 6011 || (644...649).contains(three) || [60, 62, 65, 81, 82].contains(two) || three == 508 {
+            return longCard                                             // Discover, UnionPay, RuPay
+        }
+        if two == 50 || (56...58).contains(two) {
+            return (13...19).contains(length)                           // Maestro
+        }
+        return false
+    }
+
+    /// International numbers have 8 to 15 digits (ITU E.164). Signed quantities such as
+    /// "+134217728 bytes" or "+1234 -5678" are not phone numbers.
+    private static func isInternationalPhone(_ text: String) -> Bool {
+        let digitCount = text.filter(\.isNumber).count
+        guard (8...15).contains(digitCount), !text.contains(" -"), lacksLongRepeats(text) else { return false }
+        let separated = text.dropFirst().contains { " ()-".contains($0) }
+        return separated || digitCount >= 10
+    }
+
+    /// 13–19 digits after a card label.
+    private static func hasCardLength(_ text: String) -> Bool {
+        (13...19).contains(text.filter(\.isNumber).count)
+    }
+
+    /// A national number with a trunk prefix: 10 to 12 digits, with a separator or parentheses.
+    private static func isNationalNumber(_ text: String) -> Bool {
+        let digitCount = text.filter(\.isNumber).count
+        let separated = text.contains { " -()".contains($0) }
+        return (10...12).contains(digitCount) && separated && lacksLongRepeats(text)
+    }
+
+    /// 415-555-0132 or 415.555.0132, but not 415-555.0132.
+    private static func hasConsistentSeparators(_ text: String) -> Bool {
+        Set(text.filter { $0 == "-" || $0 == "." }).count <= 1
+    }
+
+    /// Phone numbers rarely repeat one digit five times; constants such as 6000000000 do.
+    private static func lacksLongRepeats(_ text: String) -> Bool {
+        var run = 0
+        var previous: Character?
+        for character in text where character.isNumber {
+            run = character == previous ? run + 1 : 1
+            previous = character
+            if run >= 5 {
+                return false
+            }
+        }
+        return true
+    }
+
+    /// A 10–13 digit number after a phone label that is not a date, an epoch time or an ID.
+    private static func isLabeledPhone(_ text: String) -> Bool {
+        let digits = text.filter(\.isNumber)
+        guard (10...15).contains(digits.count), lacksLongRepeats(text) else { return false }
+        // Epoch seconds and IDs starting with 1 are far more common after these words than
+        // phone numbers. Exceptions: a country code, and 11-digit Chinese mobile numbers.
+        let chineseMobile = digits.count == 11 && digits.hasPrefix("1") && "3456789".contains(digits.dropFirst().first ?? "0")
+        if digits.first == "1" && !text.hasPrefix("+") && !chineseMobile {
+            return false
+        }
+        return !startsWithDate(digits)
+    }
+
+    /// The first eight digits read as YYYYMMDD or DDMMYYYY.
+    private static func startsWithDate(_ digits: String) -> Bool {
+        let values = digits.prefix(8).compactMap(\.wholeNumberValue)
+        guard values.count == 8 else { return false }
+        func number(_ range: Range<Int>) -> Int {
+            values[range].reduce(0) { $0 * 10 + $1 }
+        }
+        let years = 1900...2099
+        if years.contains(number(0..<4)) && (1...12).contains(number(4..<6)) && (1...31).contains(number(6..<8)) {
+            return true
+        }
+        return (1...31).contains(number(0..<2)) && (1...12).contains(number(2..<4)) && years.contains(number(4..<8))
+    }
+
+    /// A grouped Aadhaar number: Verhoeff-valid, and not three years in a row.
+    private static func isAadhaar(_ text: String) -> Bool {
+        let groups = text.split(whereSeparator: { $0 == " " || $0 == "-" }).compactMap { Int($0) }
+        if groups.count == 3 && groups.allSatisfy({ (1900...2099).contains($0) }) {
+            return false
+        }
+        return passesVerhoeff(text)
+    }
+
+    /// The Verhoeff checksum used by Aadhaar numbers.
+    private static func passesVerhoeff(_ text: String) -> Bool {
+        let multiplication: [[Int]] = [
+            [0, 1, 2, 3, 4, 5, 6, 7, 8, 9], [1, 2, 3, 4, 0, 6, 7, 8, 9, 5], [2, 3, 4, 0, 1, 7, 8, 9, 5, 6],
+            [3, 4, 0, 1, 2, 8, 9, 5, 6, 7], [4, 0, 1, 2, 3, 9, 5, 6, 7, 8], [5, 9, 8, 7, 6, 0, 4, 3, 2, 1],
+            [6, 5, 9, 8, 7, 1, 0, 4, 3, 2], [7, 6, 5, 9, 8, 2, 1, 0, 4, 3], [8, 7, 6, 5, 9, 3, 2, 1, 0, 4],
+            [9, 8, 7, 6, 5, 4, 3, 2, 1, 0],
+        ]
+        let permutation: [[Int]] = [
+            [0, 1, 2, 3, 4, 5, 6, 7, 8, 9], [1, 5, 7, 6, 2, 8, 3, 0, 9, 4], [5, 8, 0, 3, 7, 9, 6, 1, 4, 2],
+            [8, 9, 1, 6, 0, 4, 3, 5, 2, 7], [9, 4, 5, 3, 1, 2, 6, 8, 7, 0], [4, 2, 8, 6, 5, 7, 3, 9, 0, 1],
+            [2, 7, 9, 3, 8, 0, 6, 4, 1, 5], [7, 0, 4, 6, 9, 1, 3, 2, 5, 8],
+        ]
+        var check = 0
+        for (index, digit) in text.compactMap(\.wholeNumberValue).reversed().enumerated() {
+            check = multiplication[check][permutation[index % 8][digit]]
+        }
+        return check == 0
+    }
+
+    /// The IBAN mod-97 check (ISO 13616).
+    private static func isIBAN(_ text: String) -> Bool {
+        let compact = text.filter { !$0.isWhitespace }
+        guard (15...34).contains(compact.count) else { return false }
+        let rearranged = compact.dropFirst(4) + compact.prefix(4)
+        var remainder = 0
+        for character in rearranged {
+            guard let value = character.wholeNumberValue ?? character.asciiValue.map({ Int($0) - 55 }) else {
+                return false
+            }
+            for digit in String(value) {
+                remainder = (remainder * 10 + (digit.wholeNumberValue ?? 0)) % 97
+            }
+        }
+        return remainder == 1
+    }
+
+    /// A Bearer value that looks generated: 16+ characters with digits or mixed case, or a
+    /// 12+ character hex string. CamelCase type names (`AuthenticationScheme`) are not.
+    private static func isBearerCredential(_ text: String) -> Bool {
+        if isPlaceholder(text) {
+            return false
+        }
+        let isHex = text.count >= 12
+            && text.allSatisfy(\.isHexDigit)
+            && text.contains(where: \.isNumber)
+            && text.contains(where: \.isLetter)
+        if isHex {
+            return true
+        }
+        guard text.count >= 16, looksGenerated(text) else { return false }
+        return !isCamelCaseName(text)
+    }
+
+    /// `AuthenticationScheme`, `OAuth2AccessToken`: words that each start with a capital.
+    private static func isCamelCaseName(_ text: String) -> Bool {
+        guard !text.contains(where: { "._~+/=|%-".contains($0) }) else { return false }
+        let digitRuns = text.split(whereSeparator: { !$0.isNumber }).count
+        guard digitRuns < 2 else { return false }
+        return text.range(of: #"^(?:[A-Z]+[a-z]{2,}|[A-Z]{2,}|\d+)+$"#, options: .regularExpression) != nil
+    }
 
     // MARK: - Credential assignments
 
@@ -265,6 +553,10 @@ public enum ScreenPrivacy {
             removed += 1
         }
         if strongEndings.contains(where: { parts.ends(with: $0) }) {
+            return .strong
+        }
+        // Custom HTTP headers such as `x-functions-key` or `X-Vault-Token` carry credentials.
+        if parts.count >= 2, parts.first == "X", let last = parts.last, ["KEY", "TOKEN", "SECRET"].contains(last) {
             return .strong
         }
         if let last = parts.last, !last.hasPrefix("NO") {
@@ -401,7 +693,7 @@ public enum ScreenPrivacy {
         if token.isEmpty {
             return .empty
         }
-        if isReference(token) || isPlaceholder(token) {
+        if isReference(token, braceSlots: !configuration) || isPlaceholder(token) {
             return .code
         }
         if token.count <= 6 && Int(token) != nil {
@@ -448,6 +740,10 @@ public enum ScreenPrivacy {
         if content.isEmpty {
             return .empty
         }
+        // `"Bearer " + token`: the literal is only the scheme; the credential is a variable.
+        if authSchemes.contains(content.lowercased()) {
+            return .code
+        }
         let words = content.split(separator: " ").map(String.init)
         if words.count >= 2, authSchemes.contains(words[0].lowercased()) {
             content = words.dropFirst().joined(separator: " ")
@@ -487,11 +783,15 @@ public enum ScreenPrivacy {
 
     /// Shell, template, SQL and format-string references: `$TOKEN`, `${KEY}`, `%s`, `?`,
     /// `:name`, `{}`, `{0}`.
-    private static func isReference(_ text: String) -> Bool {
+    private static func isReference(_ text: String, braceSlots: Bool = true) -> Bool {
         if text == "?" || text.contains("${") || text.contains("$(") || text.contains("{{") || text.contains("\\(") {
             return true
         }
+        // Format and template slots: `{}`, `{0}`, `{token}`.
         if text.contains("{}") || text.range(of: #"\{\d+\}"#, options: .regularExpression) != nil {
+            return true
+        }
+        if braceSlots && text.range(of: #"\{[A-Za-z_][A-Za-z0-9_]*\}"#, options: .regularExpression) != nil {
             return true
         }
         guard let first = text.first, text.count >= 2 else { return false }
@@ -519,6 +819,15 @@ public enum ScreenPrivacy {
             return true
         }
         if ["changeme", "change_me", "change-me", "placeholder", "todo", "[redacted]"].contains(lower) {
+            return true
+        }
+        // Documentation stand-ins: `Bearer TOKEN`, `ACCESS_TOKEN`, `MY_API_KEY_123`, `jwt`.
+        if ["token", "jwt", "apikey", "api_key", "accesstoken", "access_token"].contains(lower) {
+            return true
+        }
+        let upperSnake = text.range(of: #"^(?:MY_|YOUR_)?[A-Z0-9_]*(?:TOKEN|KEY|SECRET|JWT|PASSWORD)[A-Z0-9_]*$"#,
+                                    options: .regularExpression) != nil
+        if upperSnake {
             return true
         }
         if lower.hasPrefix("your") {

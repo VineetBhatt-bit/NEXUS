@@ -16,22 +16,34 @@ Choose one window, application, or display in the macOS system picker. Frames ar
 
 The preview includes OCR text and inferred indicators for programming languages, compiler diagnostics, problem statements, and aligned table rows. Language and table labels are heuristic. For a graph or diagram, a user can freeze the region, review the image and attach it to a model with vision support. A still is cropped to the selected region, scaled to a maximum edge of 1,280 pixels and encoded as a JPEG of at most 512,000 bytes.
 
-Before the preview reaches the app, the text is redacted (`Sources/NexusCapture/ScreenPrivacy.swift`). Three kinds of content are hidden:
+Before the preview reaches the app, the text is redacted (`Sources/NexusCapture/ScreenPrivacy.swift`). Four kinds of content are hidden:
 
-- **Known token formats:** GitHub, OpenAI, Stripe, Groq, Hugging Face, GitLab, Google, AWS, Slack, npm, PyPI, SendGrid, Vault, JWTs and webhook URLs.
-- **Credential values in place:** URL passwords, credential command-line flags, query-string keys and `IDENTIFIED BY` clauses.
+- **Known token formats:** GitHub, OpenAI, Stripe, Groq, Hugging Face, GitLab, Google, AWS, Slack, npm, PyPI, SendGrid, Vault, JWTs, Bearer tokens that look generated, and webhook URLs.
+- **Credential values in place:** URL passwords, credential command-line flags, query-string keys, `IDENTIFIED BY` clauses and `email:password` lines.
 - **Whole lines that assign a credential:** `.env`, YAML, JSON and code forms such as `DB_PASSWORD=…`, `"apiKey": "…"` and `let apiKey: String = "…"`.
+- **Personal data:**
+  - email addresses ending in a real domain
+  - payment cards (network prefix, length and Luhn check)
+  - phone numbers with a `+` or `00` prefix, a national `0` prefix, the North American format, Indian mobile formats, or a phone label (including `phoneNumber`, 手机, Telefon)
+  - Aadhaar numbers (Verhoeff check) and IBANs (mod-97)
+  - labelled bank account and EPF UAN numbers
 
-Lines that only pass a credential around in code (`self.password = password`, `password = input("Password: ")`) are kept, so coding problems stay intact. Private key blocks, emails and long numbers are also hidden.
+Ordinary code and coding problems are kept: constants such as `1000000007`, constraints, sample input, timestamps, decimals, IDs, Python `q @ k`, decorators, `git@host:` remotes, ssh targets, and prose about Bearer authentication. Lines that only pass a credential around (`self.password = password`) are kept too. Lines starting with `Input:`, `Output:` or `Example` keep phone numbers and email addresses, because those are test data in problems such as "Masking Personal Information".
 
-The frozen image covers the corresponding OCR boxes. Some content may still remain visible:
+The frozen image covers the corresponding OCR boxes.
 
+**Known gaps:**
 - unreadable text, split tokens and OCR misspellings
 - two-line YAML or plist pairs
-- non-English labels
-- unusual formats, faces and graphical codes
+- non-English labels other than those listed
+- US numbers written without separators or a label
+- Indian numbers split 5-5 without a label or prefix
+- PAN, SSN and passport numbers
+- obfuscated emails ("name at domain dot com")
+- all-lowercase or all-digit Bearer values
+- faces and graphical codes
 
-The long-number rule also hides some ordinary numbers in coding problems (CAP-2). Review every image and avoid sharing sensitive documents. The capture module opens no network connections, writes no recordings, and cannot execute instructions from recognized text. Stopping or changing the selection discards the frozen image.
+About 3% of rows of four 4-digit numbers form a valid card number and are hidden. Review every image and avoid sharing sensitive documents. The capture module opens no network connections, writes no recordings, and cannot execute instructions from recognized text. Stopping or changing the selection discards the frozen image.
 
 ## Interactive validation on the release build
 

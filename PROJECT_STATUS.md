@@ -5,10 +5,10 @@ Copyright (c) 2026 Vineet Bhatt.
 | | |
 |---|---|
 | Last updated | 2026-11-29 |
-| Based on | Phase 1.4 DESK-6 commit, plus the audit in [PROJECT_AUDIT.md](PROJECT_AUDIT.md) |
+| Based on | CAP-2/17/18 redaction commit, plus the audit in [PROJECT_AUDIT.md](PROJECT_AUDIT.md) |
 | Overall weighted completion | **≈ 35 %** (judgement, ±5 points) |
 | Build | All targets compile (2 warnings). `scripts/build-app.sh` produces an ad-hoc-signed `NEXUS AI.app` that launches and shows its main window. Pages and permission prompts have not been exercised yet. |
-| Tests | Full suite: 51 XCTest cases, 49 pass, 2 skipped (the opt-in live Docker and live Ollama tests), 0 failed. When enabled, the live Ollama test passed 3 of 3 runs. |
+| Tests | Full suite: 54 XCTest cases, 52 pass, 2 skipped (the opt-in live Docker and live Ollama tests), 0 failed. When enabled, the live Ollama test passed 3 of 3 runs. |
 | Release readiness | Not releasable |
 
 Update this file after every development milestone. Keep [HANDOVER.md](HANDOVER.md) in step with it.
@@ -32,15 +32,15 @@ The milestone percentage is the auditor's judgement of the share of that milesto
 | M1 | Architecture and foundation | 8 | Partially implemented | 55 % | 4.4 | Clean module split. Whole package compiles and the full test suite runs. Git history exists since `0a26599`. No CI, no provider protocol, `Workspace` is a god object. |
 | M2 | Native macOS application and UI | 12 | Implemented but untested | 25 % | 3.0 | About 820 lines of SwiftUI covering 12 pages. Since Phase 1.2 the app bundle launches, its 1180×790 main window appears on screen, and it reads the Ollama inventory at startup. Individual pages not yet exercised. No menu bar extra, detected-question panel or per-answer latency display. |
 | M3 | Audio capture and transcription | 12 | Implemented but untested | 35 % | 4.2 | Mic, speech detection, on-device Apple Speech, system audio all written. Only the speech gate and question heuristic are tested (synthetic values), plus the controller's idle state. No pause/resume. CAP-3 and CAP-8 open. |
-| M4 | Screen intelligence and OCR | 10 | Partially implemented | 40 % | 4.0 | Vision OCR and masked freeze tested on generated frames. ScreenCaptureKit stream never run. CAP-1, CAP-2 and CAP-5 open. |
+| M4 | Screen intelligence and OCR | 10 | Partially implemented | 45 % | 4.5 | Vision OCR and masked freeze tested on generated frames. Redaction no longer damages code or problem data (CAP-2, CAP-17, CAP-18 fixed; measured on about 3,800 probe lines). ScreenCaptureKit stream never run. CAP-5 open. |
 | M5 | AI reasoning and provider integration | 15 | Partially implemented | 33 % | 4.95 | Ollama plus one OpenAI-compatible endpoint. The local streaming path is verified against the real `qwen3-coder:30b` (Phase 1.3); the cloud path is mock-tested only. No native Anthropic, Gemini or Groq. Routing by keywords and file size. No backoff or token management. |
 | M6 | Coding intelligence | 10 | Partially implemented | 30 % | 3.0 | Coding prompts. Docker verifier with host side tested and container side never run. 2 practice exercises. Keyword-only highlighting. VER-5 open. |
 | M7 | Interview preparation and context | 7 | Partially implemented | 22 % | 1.54 | 12 interview modes sharing 10 instruction prompts, 3 fixed questions per track, profile import, encrypted history, history scoped per page (INT-18). No scoring, STAR builder, reports or token budgeting. |
 | M8 | Local AI and offline functionality | 6 | Partially implemented | 40 % | 2.4 | Ollama inventory and streaming verified live with `qwen3-coder:30b`. Ollama loaded it with a 4,096-token context because the engine never sets one (INT-2). On-device speech and OCR. Warm-up unused. No MLX or whisper.cpp. Fixed Ollama host. |
-| M9 | Security and privacy | 7 | Partially implemented | 60 % | 4.2 | Consent gating, encryption, parameterised SQL, container hardening. Screen-text redaction rewritten (CAP-1). Lost key no longer replaced (STO-1, DESK-8). Erase destroys the key and deletes the files, and the vault is excluded from Time Machine (STO-4). Screen text, images and the profile attach only to Live requests (DESK-6). Open: the key is in the backed-up login keychain (STO-2, needs signing); no SECURITY, PRIVACY or THREAT_MODEL docs. |
+| M9 | Security and privacy | 7 | Partially implemented | 62 % | 4.34 | Consent gating, encryption, parameterised SQL, container hardening. Screen-text redaction rewritten (CAP-1). Lost key no longer replaced (STO-1, DESK-8). Erase destroys the key and deletes the files, and the vault is excluded from Time Machine (STO-4). Screen text, images and the profile attach only to Live requests (DESK-6). Redaction now also covers Aadhaar, IBAN, bank account and UAN numbers and national phone formats. Open: the key is in the backed-up login keychain (STO-2, needs signing); no SECURITY, PRIVACY or THREAT_MODEL docs. |
 | M10 | Testing and performance | 7 | Partially implemented | 25 % | 1.75 | 23 unit tests plus one opt-in live Ollama integration test. No UI tests, no CI, and no benchmark results (only single-run observations in HANDOVER.md). |
 | M11 | Documentation, packaging and release | 6 | Partially implemented | 20 % | 1.2 | Module docs and audit/status docs. Ad-hoc-signed `.app` build script with generated icon. No README, `.dmg`, notarisation, CI or adopted licence. |
-| | **Total** | **100** | | | **34.64** | |
+| | **Total** | **100** | | | **35.28** | |
 
 ## Feature status against the specification
 
@@ -157,4 +157,5 @@ Legend: ✅ complete · 🟡 partially implemented · 🧪 implemented but untes
 | 2026-11-29 | `6d031c5` | Screen-text redaction rewritten (`ScreenPrivacy.swift`) with a 6-test regression corpus. On 459 adversarial probe lines it redacts 133 of 207 leak cases (Codex: 43) and alters 68 of 252 ordinary lines (Codex: 158; all 68 come from the separate CAP-2, CAP-17 and CAP-18 rules). M9 40 → 45 %. Total 33.1 → 33.45. |
 | 2026-11-29 | `382bc02` | A lost Keychain key is no longer silently replaced; unreadable records are skipped and counted; the app warns, retries and can delete an unreadable vault. VaultTests 1 → 10. M9 45 → 50 %. Total 33.45 → 33.8. |
 | 2026-11-29 | `5ac7856` | Erase destroys the key first, then deletes the files (never folders); the vault is excluded from Time Machine; the app texts are honest about older backups. VaultTests 10 → 16. M9 50 → 55 %. Total 33.8 → 34.15. |
-| 2026-11-29 | Phase 1.4 DESK-6 commit | Context and history scoped to their page through a tested pure `RequestBuilder`; deleting an answer removes it from later prompts. Phase 1.4 complete. M7 20 → 22 %; M9 55 → 60 %. Total 34.15 → 34.64. |
+| 2026-11-29 | `3f419a4` | Context and history scoped to their page through a tested pure `RequestBuilder`; deleting an answer removes it from later prompts. Phase 1.4 complete. M7 20 → 22 %; M9 55 → 60 %. Total 34.15 → 34.64. |
+| 2026-11-29 | CAP-2/17/18 commit | Redaction rules for numbers, email and Bearer narrowed and broadened after two adversarial rounds: ordinary-line damage 158/252 → 0, 294/448 → 12, 3000/3000 → 55; leak lines caught 43/207 → 134. M4 40 → 45 %; M9 60 → 62 %. Total 34.64 → 35.28. |
