@@ -32,15 +32,26 @@ enum Page: String, CaseIterable, Identifiable {
 @MainActor
 final class Workspace: ObservableObject {
     @Published var page: Page = .dashboard
-    @Published var question = "", answer = "", route = "", message = ""
+    @Published var question = ""
+    @Published var answer = ""
+    @Published var route = ""
+    @Published var message = ""
     @Published var mode: InterviewMode = .technical
     @Published var config = InferenceConfiguration()
-    @Published var models = [LocalModel](), modelStatus = "Inventory has not been checked."
-    @Published var loadingModels = false, busy = false
-    @Published var authorized = false, useProfile = false, useOCR = false, useImage = false
-    @Published var sessionProfile = "", profile = ""
-    @Published var history = [SessionEntry](), current = [SessionEntry]()
-    @Published var failures = 0, requests = 0
+    @Published var models = [LocalModel]()
+    @Published var modelStatus = "Inventory has not been checked."
+    @Published var loadingModels = false
+    @Published var busy = false
+    @Published var authorized = false
+    @Published var useProfile = false
+    @Published var useOCR = false
+    @Published var useImage = false
+    @Published var sessionProfile = ""
+    @Published var profile = ""
+    @Published var history = [SessionEntry]()
+    @Published var current = [SessionEntry]()
+    @Published var failures = 0
+    @Published var requests = 0
     @Published var consentToSave = UserDefaults.standard.bool(forKey: "saveHistory") {
         didSet { UserDefaults.standard.set(consentToSave, forKey: "saveHistory") }
     }
@@ -48,9 +59,13 @@ final class Workspace: ObservableObject {
         didSet { UserDefaults.standard.set(retention, forKey: "retention") }
     }
     @Published var language = CodingLanguage.python
-    @Published var draftCode = "", caseRows = [CaseRow()]
-    @Published var report: VerificationReport?, checking = false
-    @Published var mockTopic: InterviewMode = .technical, mockIndex = 0, candidate = ""
+    @Published var draftCode = ""
+    @Published var caseRows = [CaseRow()]
+    @Published var report: VerificationReport?
+    @Published var checking = false
+    @Published var mockTopic: InterviewMode = .technical
+    @Published var mockIndex = 0
+    @Published var candidate = ""
     @Published var mockReviews = [MockReview]()
     @Published var runKind: Page = .live
     let capture = CaptureController()

@@ -5,7 +5,9 @@ import NexusIntelligence
 struct SettingsPanel: View {
     let page: Page
     @EnvironmentObject var studio: Workspace
-    @State private var confirmErase = false, key = "", editKey = false
+    @State private var confirmErase = false
+    @State private var key = ""
+    @State private var editKey = false
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             switch page {

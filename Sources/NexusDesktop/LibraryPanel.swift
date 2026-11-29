@@ -7,7 +7,8 @@ import NexusStorage
 struct LibraryPanel: View {
     let page: Page
     @EnvironmentObject var studio: Workspace
-    @State private var importing = false, confirmProfile = false
+    @State private var importing = false
+    @State private var confirmProfile = false
     @State private var deleting: SessionEntry?
     @State private var search = ""
     var body: some View {

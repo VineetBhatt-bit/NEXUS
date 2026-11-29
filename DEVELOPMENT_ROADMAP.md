@@ -31,9 +31,9 @@ These are not made by a coding agent. Each phase that depends on one says so.
 |---|---|---|---|
 | 0.1 | Import the Codex tree unchanged into git | Commit `0a26599` | Done |
 | 0.2 | Harden `.gitignore` | Commit `c0a5e81` | Done |
-| 0.3 | Audit and continuity documents | PROJECT_AUDIT, PROJECT_STATUS, DEVELOPMENT_ROADMAP, CLAUDE.md, HANDOVER committed | This commit |
-| 1.1 | Fix DESK-1 and DESK-2; make `scripts/swift.sh` executable | `bash scripts/swift.sh build` succeeds; full `swift test` passes | Next |
-| 1.2 | App bundle script: assemble `NEXUS AI.app` with Info.plist, entitlements, icon generated from `assets/mark.svg`, ad-hoc signature; create the `script/build_and_run.sh` that the Codex "Run" action references | The app launches, renders its window, and permission prompts show NEXUS AI's usage strings | |
+| 0.3 | Audit and continuity documents | PROJECT_AUDIT, PROJECT_STATUS, DEVELOPMENT_ROADMAP, CLAUDE.md, HANDOVER committed | Done (`f7d2138`) |
+| 1.1 | Fix DESK-1 and DESK-2; make `scripts/swift.sh` executable | `bash scripts/swift.sh build` succeeds; full `swift test` passes | Done (22 pass, 1 skipped) |
+| 1.2 | App bundle script: assemble `NEXUS AI.app` with Info.plist, entitlements, icon generated from `assets/mark.svg`, ad-hoc signature; create the `script/build_and_run.sh` that the Codex "Run" action references | The app launches, renders its window, and permission prompts show NEXUS AI's usage strings | Next |
 | 1.3 | First end-to-end check with local `qwen3-coder:30b` | One real answer streamed through the engine, recorded in HANDOVER.md | |
 | 1.4 | Fix priority privacy and data-loss defects: CAP-1 (high); STO-1 with DESK-8, STO-4, DESK-6 (medium) | New regression tests for each | |
 

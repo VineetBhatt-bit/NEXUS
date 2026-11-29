@@ -7,43 +7,54 @@ This is the agent-independent continuity file. Any coding agent (Claude Code, Co
 | | |
 |---|---|
 | Last updated | 2026-11-29, by Claude Code |
-| Current phase | Phase 0 complete with this commit; Phase 1 next |
+| Current phase | Phase 1.1 complete with this commit; Phase 1.2 next |
 | Overall completion | ≈ 30 % (see [PROJECT_STATUS.md](PROJECT_STATUS.md)) |
 
 ## Current project status
 
-- **Four library modules** exist and compile: capture, intelligence, verification and storage.
-- **The SwiftUI desktop app** (`NexusDesktop`) is written but **does not compile**, so it has never run.
+- **All targets compile,** including the SwiftUI desktop app (`NexusDesktop`).
+- **The desktop app has never been launched.** It has no `.app` bundle, so it has no Info.plist usage strings, and macOS permission requests for the microphone, speech and screen are expected to fail (DESK-3).
 - **Isolated code execution** has never run end to end, because no runner image has been built.
 - **Real model inference** has never been exercised through the engine.
 - **Licence:** none adopted. **Publishing:** none.
 
-Full findings: [PROJECT_AUDIT.md](PROJECT_AUDIT.md).
+Full findings: [PROJECT_AUDIT.md](PROJECT_AUDIT.md). That file is a snapshot of the Codex baseline and is not updated.
 
 ## Last completed task
 
-Phase 0: the codebase was audited and the continuity documents were written. That produced PROJECT_AUDIT.md, PROJECT_STATUS.md, DEVELOPMENT_ROADMAP.md, CLAUDE.md and this file.
+Phase 1.1: fixed the desktop build.
+
+- Changed the bare regex literal in `SessionViews.swift` to `#/…/#`.
+- Split 13 multi-variable property-wrapper declarations into one per line:
+  - `Workspace.swift`: 10
+  - `SessionViews.swift`: 1
+  - `LibraryPanel.swift`: 1
+  - `SettingsPanel.swift`: 1
+- Made `scripts/swift.sh` executable.
 
 ## Latest successful build
 
-2026-11-29, Swift 6.4.2 with the Xcode 27.2 SDK, via `bash scripts/swift.sh build`.
+2026-11-29, Swift 6.4.2 with the Xcode 27.2 SDK, via `./scripts/swift.sh build`.
 
-- **Succeeds:** NexusStorage, NexusCapture, NexusIntelligence, NexusVerification, NexusBench.
-- **Fails:** NexusDesktop (DESK-1, DESK-2).
-- **Fix verified on a scratch copy:** the 14 code edits in steps 1–2 of "Exact next steps" (1 regex, 13 declarations) make the full package compile, with 2 warnings.
+- **Result:** all targets compile.
+- **Two warnings remain**, both pre-existing:
+  - `Sources/NexusDesktop/LibraryPanel.swift:30`: a main-actor static method is called from `Task.detached`. This becomes an error in Swift 6 language mode (DESK-15).
+  - `Sources/NexusDesktop/Workspace.swift:179`: a `[weak self]` capture inside a task that already captures `self` strongly.
 
 ## Latest verified tests
 
-2026-11-29, on a scratch copy with the desktop target removed from the manifest:
+2026-11-29, full suite in the repository via `./scripts/swift.sh test`:
 
 - 23 XCTest cases: 22 passed, 1 skipped (`testLiveContainerCases`, opt-in), 0 failed.
-- All inference tests use mocked transport. No real Ollama, Docker or cloud call has been tested.
+- The Vision OCR test took 28.1 s on its first run and 0.19 s once macOS had loaded its OCR model.
+- No real Ollama, Docker or cloud call has been tested. The 4 engine-level inference tests use a `URLProtocol` fixture.
 
 ## Recent commits
 
 | Commit | Summary |
 |---|---|
-| (this commit) | Add audit, status, roadmap, CLAUDE.md and handover documents |
+| (this commit) | Fix desktop build: regex literal and multi-variable property wrappers |
+| `f7d2138` | Add audit, status, roadmap and agent handover documents |
 | `c0a5e81` | Harden .gitignore for signing material and local state |
 | `0a26599` | Import Codex baseline unchanged |
 
@@ -65,16 +76,14 @@ Phase 0: the codebase was audited and the continuity documents were written. Tha
 
 See [DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md). The next items in order:
 
-1. Fix the desktop build and make `scripts/swift.sh` executable (Phase 1.1).
-2. Write an app bundle script and do a launch smoke test (Phase 1.2).
-3. Run one real end-to-end answer from `qwen3-coder:30b` (Phase 1.3).
-4. Fix the priority privacy and data-loss defects: CAP-1 (high); STO-1/DESK-8, STO-4, DESK-6 (medium) (Phase 1.4).
+1. Write an app bundle script and do a launch smoke test (Phase 1.2).
+2. Run one real end-to-end answer from `qwen3-coder:30b` (Phase 1.3).
+3. Fix the priority privacy and data-loss defects: CAP-1 (high); STO-1/DESK-8, STO-4, DESK-6 (medium) (Phase 1.4).
 
 ## Known bugs (most important)
 
 | ID | Summary |
 |---|---|
-| DESK-1, DESK-2 | The desktop target does not compile. |
 | DESK-3 / CAP-9 | There is no app bundle, so permission usage strings are missing at runtime. |
 | CAP-1 | Secret redaction misses environment-variable style keys. |
 | STO-1, DESK-8 | Silent re-keying makes history unreadable. |
@@ -84,29 +93,34 @@ See [DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md). The next items in order:
 | CAP-3 | Steady background noise keeps the speech gate open, so utterances end only at the 40 s cap. |
 | INT-4 | Hybrid fallback silently drops images. |
 
+Fixed: DESK-1 and DESK-2 (build), in Phase 1.1.
+
 ## Outstanding dependencies and blockers
 
 - **Licence decision** (owner). AGPL-3.0 text sits in `LICENSE` as a proposal only.
-- **Apple Developer ID** (owner, paid). Needed for signing and notarisation.
+- **Apple Developer ID** (owner, paid). Needed for Developer ID signing and notarisation. Ad-hoc signing works without it.
 - **Verifier runner image.** Not built. `scripts/verification-build.sh core` needs network access to Debian mirrors.
 - **Cloud provider keys** (owner). None configured; only needed for live cloud tests.
 - **GitHub remote.** Not configured. Do not add one or push without owner approval.
 
-## Exact next steps (Phase 1.1)
+## Exact next steps (Phase 1.2)
 
-1. In `Sources/NexusDesktop/SessionViews.swift:54`, change the bare regex `/\b(func|…|package)\b/` to `#/\b(func|…|package)\b/#`.
-2. Split each multi-variable property-wrapper declaration into one declaration per line:
-   - `Workspace.swift`: lines 35, 38, 39, 40, 41, 42, 43, 51, 52, 53
-   - `SessionViews.swift:63`
-   - `LibraryPanel.swift:10`
-   - `SettingsPanel.swift:8`
-3. Make the wrapper executable: `chmod +x scripts/swift.sh`.
-4. Run `bash scripts/swift.sh build`, then `bash scripts/swift.sh test`. Expect 22 passed and 1 skipped.
-5. Commit, then update this file and PROJECT_STATUS.md.
+1. **Add `scripts/build-app.sh`.** It should:
+   - build `NexusDesktop` in release mode for arm64
+   - assemble `dist/NEXUS AI.app/Contents/{MacOS,Resources}`
+   - copy the binary and `packaging/Info.plist`
+   - sign it ad hoc with `codesign --force --options runtime --entitlements packaging/entitlements.plist --sign -`
+2. **Generate `Nexus.icns` from `assets/mark.svg`.** Render the iconset PNG sizes with a tool that is actually available on the machine; check AppKit/`NSImage`, `qlmanage` or `rsvg-convert` first. Then run `iconutil -c icns`. `Info.plist` already names `Nexus.icns`.
+3. **Create `script/build_and_run.sh`**, which `.codex/environments/environment.toml` already references. It runs the bundle script and opens the app.
+4. **Launch the app** and confirm:
+   - the main window renders and each sidebar page opens
+   - nothing errors in the unified log (`log show --predicate 'process == "NexusDesktop"' --last 5m`)
+   - a permission request shows NEXUS AI's own usage text
+5. **Record the result here and commit.** `dist/` is already ignored by git.
 
 ## Session log
 
 | Date | Agent | Summary |
 |---|---|---|
 | 2026-11-29 | OpenAI Codex | Built the initial tree in parallel sub-sessions (about 10 minutes). Stopped before compiling the app or packaging. |
-| 2026-11-29 | Claude Code | Audit. Baseline commit `0a26599`, `.gitignore` commit `c0a5e81`, Phase 0 documents. |
+| 2026-11-29 | Claude Code | Audit. Baseline commit `0a26599`, `.gitignore` commit `c0a5e81`, Phase 0 documents `f7d2138`. Phase 1.1 build fix: all targets compile, 22 pass and 1 skipped. |

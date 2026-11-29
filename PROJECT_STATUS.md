@@ -5,10 +5,10 @@ Copyright (c) 2026 Vineet Bhatt.
 | | |
 |---|---|
 | Last updated | 2026-11-29 |
-| Based on | commit `c0a5e81` plus the audit in [PROJECT_AUDIT.md](PROJECT_AUDIT.md) |
+| Based on | Phase 1.1 build-fix commit, plus the audit in [PROJECT_AUDIT.md](PROJECT_AUDIT.md) |
 | Overall weighted completion | **≈ 30 %** (judgement, ±5 points) |
-| Build | Libraries compile; **desktop app does not compile** |
-| Tests | 23 XCTest cases: 22 pass, 1 skipped (run without the desktop target) |
+| Build | All targets compile, including the desktop app (2 warnings). **The app has not been bundled or launched yet.** |
+| Tests | Full suite: 23 XCTest cases, 22 pass, 1 skipped (opt-in live Docker test), 0 failed |
 | Release readiness | Not releasable |
 
 Update this file after every development milestone. Keep [HANDOVER.md](HANDOVER.md) in step with it.
@@ -29,8 +29,8 @@ The milestone percentage is the auditor's judgement of the share of that milesto
 
 | # | Milestone | Weight | Status | Estimate | Points | Basis |
 |---|---|---|---|---|---|---|
-| M1 | Architecture and foundation | 8 | Partially implemented | 50 % | 4.0 | Clean module split. Libraries compile. Git history exists since `0a26599`. No CI, no provider protocol, `Workspace` is a god object, app target broken. |
-| M2 | Native macOS application and UI | 12 | Blocked | 20 % | 2.4 | About 820 lines of SwiftUI covering 12 pages. Never compiled or launched. No bundle, menu bar extra, detected-question panel or per-answer latency display. |
+| M1 | Architecture and foundation | 8 | Partially implemented | 55 % | 4.4 | Clean module split. Whole package compiles and the full test suite runs. Git history exists since `0a26599`. No CI, no provider protocol, `Workspace` is a god object. |
+| M2 | Native macOS application and UI | 12 | Implemented but untested | 20 % | 2.4 | About 820 lines of SwiftUI covering 12 pages. Compiles since Phase 1.1, but never bundled or launched. No bundle, menu bar extra, detected-question panel or per-answer latency display. |
 | M3 | Audio capture and transcription | 12 | Implemented but untested | 35 % | 4.2 | Mic, speech detection, on-device Apple Speech, system audio all written. Only the speech gate and question heuristic are tested (synthetic values), plus the controller's idle state. No pause/resume. CAP-3 and CAP-8 open. |
 | M4 | Screen intelligence and OCR | 10 | Partially implemented | 40 % | 4.0 | Vision OCR and masked freeze tested on generated frames. ScreenCaptureKit stream never run. CAP-1, CAP-2 and CAP-5 open. |
 | M5 | AI reasoning and provider integration | 15 | Partially implemented | 30 % | 4.5 | Ollama plus one OpenAI-compatible endpoint, mock-tested. No native Anthropic, Gemini or Groq. Routing by keywords and file size. No backoff or token management. |
@@ -40,13 +40,13 @@ The milestone percentage is the auditor's judgement of the share of that milesto
 | M9 | Security and privacy | 7 | Partially implemented | 40 % | 2.8 | Consent gating, encryption, parameterised SQL, container hardening. Redaction, key-handling and erase gaps (CAP-1, STO-1, STO-2, STO-4). No SECURITY, PRIVACY or THREAT_MODEL docs. |
 | M10 | Testing and performance | 7 | Partially implemented | 20 % | 1.4 | 23 unit tests. No UI or integration tests, no CI, no recorded benchmark results. |
 | M11 | Documentation, packaging and release | 6 | Partially implemented | 10 % | 0.6 | Module docs and audit/status docs. No README, icon, `.app`/`.dmg` script, CI or adopted licence. |
-| | **Total** | **100** | | | **30.1** | |
+| | **Total** | **100** | | | **30.5** | |
 
 ## Feature status against the specification
 
 Legend: ✅ complete · 🟡 partially implemented · 🧪 implemented but untested · ⛔ blocked · ⬜ not started
 
-**Blocked** means the code exists but cannot run until the desktop target compiles.
+**Blocked** means the code exists but cannot be exercised yet. The desktop target compiles since Phase 1.1, but there is no app bundle, so the app has not been launched and permission-gated features (microphone, speech, screen) cannot work (DESK-3).
 
 ### Real-time audio intelligence
 
@@ -140,7 +140,7 @@ Legend: ✅ complete · 🟡 partially implemented · 🧪 implemented but untes
 
 ## Open blockers
 
-1. **The desktop target does not compile** (DESK-1, DESK-2). Fix verified on a scratch copy: 14 mechanical edits (1 regex, 13 split declarations).
+1. ~~The desktop target does not compile (DESK-1, DESK-2).~~ Resolved in Phase 1.1: 14 edits (1 regex, 13 split declarations).
 2. **There is no `.app` bundle step** (DESK-3/CAP-9). Without it, macOS permission requests are expected to fail.
 3. **The Docker verifier image has never been built,** so isolated execution is unproven.
 4. **No licence decision has been made by the owner.** This blocks any public release.
@@ -151,3 +151,4 @@ Legend: ✅ complete · 🟡 partially implemented · 🧪 implemented but untes
 | Date | Commit | Change |
 |---|---|---|
 | 2026-11-29 | `c0a5e81` | Initial status from the Claude Code takeover audit. |
+| 2026-11-29 | Phase 1.1 commit | Desktop target compiles; full suite 22 pass, 1 skipped. M1 50 → 55 %; M2 status Blocked → Implemented but untested. Total 30.1 → 30.5. |

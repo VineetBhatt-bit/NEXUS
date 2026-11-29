@@ -51,7 +51,7 @@ struct FormattedAnswer: View {
     static func highlight(_ code: String) -> AttributedString {
         var result = AttributedString(code)
         guard code.utf8.count < 50_000 else { return result }
-        for match in code.matches(of: /\b(func|def|fn|let|var|class|struct|SELECT|FROM|WHERE|if|else|return|for|while|import|int|public|static|const|function|try|case|switch|enum|package)\b/) {
+        for match in code.matches(of: #/\b(func|def|fn|let|var|class|struct|SELECT|FROM|WHERE|if|else|return|for|while|import|int|public|static|const|function|try|case|switch|enum|package)\b/#) {
             if let range = Range(match.range, in: result) { result[range].foregroundColor = .teal }
         }
         return result
@@ -60,7 +60,9 @@ struct FormattedAnswer: View {
 struct LivePanel: View {
     @EnvironmentObject var studio: Workspace
     @ObservedObject var capture: CaptureController
-    @State private var locale = CaptureLanguage.automatic, systemAudio = false, region = 0
+    @State private var locale = CaptureLanguage.automatic
+    @State private var systemAudio = false
+    @State private var region = 0
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Card("Capture controls") {
