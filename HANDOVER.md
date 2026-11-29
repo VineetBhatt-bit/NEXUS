@@ -7,7 +7,7 @@ This is the agent-independent continuity file. Any coding agent (Claude Code, Co
 | | |
 |---|---|
 | Last updated | 2026-11-30, by Claude Code |
-| Current phase | Phase 2 in progress: storage, answering, coding and mock interview split out of `Workspace`; next: provider settings |
+| Current phase | Phase 2 in progress: the `Workspace` split is complete; next: navigation state, permissions onboarding and the End-session confirmation |
 | Overall completion | ≈ 36 % (see [PROJECT_STATUS.md](PROJECT_STATUS.md)) |
 
 ## Current project status
@@ -25,34 +25,52 @@ Full findings: [PROJECT_AUDIT.md](PROJECT_AUDIT.md). That file is a snapshot of 
 
 ## Last completed task
 
-Phase 2, part 3: the Mock studio's practice round moved out of `Workspace` into `Sources/NexusDesktop/MockInterview.swift`. The views are unchanged.
+Phase 2, part 4: inference settings moved out of `Workspace` into `Sources/NexusDesktop/ProviderSettings.swift`. This completes the `Workspace` split.
 
 **What changed:**
-- **`MockInterview`** holds the track (`topic`), the question number (`index`), the user's `reply` and the `reviews`. It also provides `question`, the question table, `reviewRecorder()` and `reset()`, and `MockReview` moved with it.
-- **`reviewRecorder()`** captures the question and reply when the question is asked, as the old closure in `Workspace.ask` did. `AnswerSession` still calls it only for a completed, current answer.
-- **`Workspace`** forwards `mockTopic`, `mockIndex`, `candidate`, `mockReviews` and `mockQuestion`, relays the model's change notifications, and calls `mock.reset()` from `end()`. `reset()` keeps the track, as before.
-- **Behaviour is unchanged.** The question table moved verbatim.
-- **Tests:** `MockInterviewTests` (6 tests, mocked). They cover:
-  - the questions per track, wrapping after the last one
-  - reviews kept in arrival order with the question and reply of each round
-  - no review for a cancelled answer, or for feedback that arrives after the session ended
-  - ending the session clearing the round but keeping the track
+- **`ProviderSettings`** holds `config` (`InferenceConfiguration`), `models`, `modelStatus` and `loadingModels`. It provides `refreshModels()`, `saveProvider(key:changeKey:)` with the unchanged HTTPS endpoint checks, and `endSession()`, which withdraws cloud consent and context and returns to local inference.
+  - The API key goes through an injected `APIKeyStore`; `KeychainAPIKeyStore` wraps `Credentials.saveAPIKey`.
+  - Settings live in the injected `UserDefaults`.
+- **The preferred local model** is now remembered by the model as soon as it changes. Before, the Models page's picker wrote `UserDefaults.standard` itself. That `.onChange` is removed, which is one of only two view edits. Loading the settings writes nothing back.
+- **The About card's licence sentence** now says the build is licensed AGPL-3.0-only. It still said the licence was only "proposed" and distribution awaited approval. That is the other view edit.
+- **`Workspace`** forwards `config`, `models`, `modelStatus`, `loadingModels`, `refreshModels` and `saveProvider`, relays the model's change notifications, and calls `provider.endSession()` from `end()`. It no longer keeps a `UserDefaults` of its own.
+- **Tests:** `ProviderSettingsTests` (11 tests, mocked). `FakeEngine` supplies the inventory and `FakeKeyStore` stands in for the Keychain. They cover:
+  - settings loaded with consent off, and nothing written back at launch
+  - only the chosen local model remembered at once; the endpoint and model only by Save provider; the route, consent and context scope never
+  - ten kinds of rejected endpoint, including a key pasted as the URL's user name, none of which store a key
+  - trimming
+  - the key changed only when asked, and an empty key removing it
+  - a Keychain failure saving nothing
+  - the inventory status strings, including a failed refresh clearing old models
+  - one refresh at a time, and startup reading the inventory
+  - ending the session keeping the provider but withdrawing consent
   - change notifications arriving before each change
 
-  The facade tests still pin capture at ask time, no review for coding answers, and none for failed answers. The lifetime test now also checks that the mock model is released.
+  The test doubles use `@testable import NexusIntelligence` for `LocalModel`'s internal initialiser.
 
 **Verification:**
-- **Full suite:** 106 tests, 104 passed, 2 skipped (opt-in live tests), 0 failed. The desktop tests passed 3 of 3 repeated runs.
-- **Mutation check:** 10 mutations of the mock model and its wiring, all caught: reviews using values from feedback time, no or every answer recorded, the reset clearing too little or too much, a missing relay, a fixed question, the wrong order, and lost reply edits. Two more, moving a track to another question set, are caught by the mapping test added after the review.
+- **Full suite:** 117 tests, 115 passed, 2 skipped (opt-in live tests), 0 failed. The desktop tests passed 3 of 3 repeated runs.
+- **Mutation check:** 17 mutations of the settings model and its wiring, all caught:
+  - each endpoint check removed
+  - no trimming
+  - the key changed unasked
+  - settings saved despite a Keychain failure
+  - consent or the cloud route kept after the session
+  - the local model not remembered, or rewritten on every change
+  - a second refresh allowed
+  - old models kept after a failure
+  - a missing relay
+  - two added after the review: a user-name endpoint accepted, and the cloud route written to preferences
 - **Independent review:** no behaviour change.
-  - The question table is identical to HEAD's.
-  - Capture at ask time is unchanged, and a review is recorded only for a completed, current answer.
-  - The reset keeps the track, the bindings and notification order are unchanged, and there is no retain cycle.
-  - Its own 25 mutations and 13 repeated runs held.
-  - Its one finding was a pre-existing gap: no test pinned which tracks share a question set. A test now does. The question wording is deliberately not frozen.
-- **App relaunch** with `script/build_and_run.sh`:
+  - Consent is withdrawn at the end of the session and never stored.
+  - The key is saved only for an accepted endpoint and only when asked.
+  - Local-model persistence matches the removed `.onChange`, and the bindings and status strings are unchanged.
+  - Its tests passed 100 of 100 runs and a ThreadSanitizer run.
+  - It found three gaps, all closed: no user-name-only endpoint case, no relaunch check for the route and context scope, and an over-long About-card line.
+- **App relaunch** with `script/build_and_run.sh`, before and after the review fixes:
   - The process stayed up, with only an Ollama loopback connection and no crash reports.
-  - As in step 12, the 1800×1130 main window was created but reported off the current screen; the app was not frontmost.
+  - The app's preferences held no provider keys afterwards.
+  - The 1800×1130 window was again reported off the current screen.
   - Pages were not clicked through.
 
 ## Publishing (2026-11-30)
@@ -75,6 +93,9 @@ Phase 2, part 3: the Mock studio's practice round moved out of `Workspace` into 
 
 ## Earlier in this session
 
+- **Phase 2, part 3** (`73aade1`).
+  - The Mock studio's practice round moved into `MockInterview`. The question table moved verbatim, and the review still captures the question and reply at ask time.
+  - Covered by 6 mocked tests and 12 mutations.
 - **Phase 2, part 2** (`3932c32`).
   - The Coding page's isolated test run moved into `CodingSession`, with `CodeRunner` injected.
   - Covered by 8 mocked tests and 10 mutations. The review found no behaviour change, and cancellation still reaches the container run.
@@ -84,7 +105,7 @@ Phase 2, part 3: the Mock studio's practice round moved out of `Workspace` into 
   - DESK-4 was fixed.
   - Erase races were fixed: erase now waits for opens, and every other path checks for an erase that happened meanwhile. Erase during a save was a regression from the split; the others were pre-existing.
   - Covered by 38 mocked tests, two review rounds and 25 mutations.
-  - **Caveat:** `SettingsPanel` still writes `localModel` to `UserDefaults.standard` directly.
+  - Its caveat, `SettingsPanel` writing `localModel` to `UserDefaults.standard` directly, was resolved in part 4.
   - About 4,950 empty `nexus-tests-*.plist` files left in `~/Library/Preferences` by earlier test runs can be deleted at the owner's discretion: `find ~/Library/Preferences -maxdepth 1 -name 'nexus-tests-*.plist' -delete`.
 - **CAP-2, CAP-17 and CAP-18, screen-text over-redaction** (`ffc8f0b`, `Sources/NexusCapture/ScreenPrivacy.swift`).
   - The rule that hid any 10–19 digit run is replaced by specific shapes: cards (network prefix, length, Luhn), several phone formats, Aadhaar (Verhoeff), IBAN (mod-97), and labelled bank account and UAN numbers.
@@ -131,7 +152,7 @@ Phase 2, part 3: the Mock studio's practice round moved out of `Workspace` into 
 
 2026-11-29, full suite via `./scripts/swift.sh test`:
 
-- **Default run:** 106 XCTest cases, 104 passed, 2 skipped (`testLiveContainerCases` and `testStreamsARealLocalAnswer`, both opt-in), 0 failed.
+- **Default run:** 117 XCTest cases, 115 passed, 2 skipped (`testLiveContainerCases` and `testStreamsARealLocalAnswer`, both opt-in), 0 failed.
 - **Live Ollama test** with `NEXUS_LIVE_OLLAMA=1`: 3 of 3 runs passed (Phase 1.3).
 - **Never tested:** Docker execution and cloud providers.
 
@@ -153,7 +174,8 @@ Phase 2, part 3: the Mock studio's practice round moved out of `Workspace` into 
 
 | Commit | Summary |
 |---|---|
-| (this commit) | Move the Mock studio's practice round into MockInterview (Phase 2) |
+| (this commit) | Move inference settings into ProviderSettings with an injected key store (Phase 2) |
+| `73aade1` | Move the Mock studio's practice round into MockInterview (Phase 2) |
 | `a40e1f7` | Merge GitHub's initial commit; keep the AGPL-3.0 LICENSE (first push) |
 | `57abc0d` | Adopt AGPL-3.0-only and prepare the repository for publishing |
 | `3932c32` | Move the Coding page's test run into CodingSession with an injected runner (Phase 2) |
@@ -189,7 +211,7 @@ Phase 2, part 3: the Mock studio's practice round moved out of `Workspace` into 
 
 See [DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md). The next items in order:
 
-1. Phase 2, continued: split the provider settings state out of `Workspace`.
+1. Phase 2, continued: navigation state (DESK-5, DESK-21), permissions onboarding (CAP-13) and the End-session confirmation (DESK-10).
 2. The owner clicks through every page and triggers the microphone and screen permission prompts once by hand, and the results are recorded.
 3. Phase 5 work on INT-2: set `num_ctx` deliberately, now that a 4,096-token default has been observed.
 
@@ -221,14 +243,12 @@ Fixed:
 - **Cloud provider keys** (owner). None configured; only needed for live cloud tests.
 - **GitHub remote.** `origin` is https://github.com/VineetBhatt-bit/NEXUS (public). Push only when the owner asks. Never force-push.
 
-## Exact next steps (Phase 2, continued)
+## Exact next steps (Phase 2, rest)
 
-1. **Provider settings model.** Move `config`, `models`, `modelStatus`, `loadingModels`, `saveProvider` and `refreshModels` into a model with injected `UserDefaults` and an injectable key store.
-   - Route `SettingsPanel`'s direct `UserDefaults.standard` write for `localModel` through it.
-   - Test the endpoint validation in `saveProvider`.
-   - Test that `end()` withdraws cloud consent; the facade tests already pin this.
-2. **Then the rest of Phase 2:** keep view-local state across navigation (DESK-5, DESK-21), the permissions onboarding view (CAP-13), and a confirmation before "End session" (DESK-10).
-3. **Keep the UI's behaviour unchanged.** Run the full suite, rebuild with `script/build_and_run.sh`, and smoke-launch. Push only if the owner asks.
+1. **DESK-10: confirm before "End session".** Ending a session clears answers, code, mock reviews and cloud consent at once. Add a confirmation dialog, and a test that `end()` runs only after confirming. This is a small, user-visible change, so check it by hand in the app.
+2. **DESK-5 and DESK-21: keep view-local state that must survive navigation** in the models (see PROJECT_AUDIT.md for which `@State` values are lost). The split models are where it belongs now.
+3. **CAP-13: a permissions onboarding view** showing Microphone, Speech Recognition and Screen Recording state, with links to System Settings. It needs a real permission check, so verify it from the app bundle, not from `swift run`.
+4. **Keep the rest of the UI unchanged.** Run the full suite, rebuild with `script/build_and_run.sh`, and smoke-launch. Push only if the owner asks.
 
 ## Session log
 
@@ -239,3 +259,4 @@ Fixed:
 | 2026-11-30 | Claude Code | `b3c0ddf` (Phase 2 part 1: storage and answering models; DESK-4 and erase races fixed), the Phase 2 part 2 coding model (`CodingSession`, 8 mocked tests, 10 mutations). |
 | 2026-11-30 | Claude Code | AGPL-3.0-only adopted by the owner; pre-publication audit and fixes; README; GitHub's initial commit merged; first push to the public repository `VineetBhatt-bit/NEXUS`. |
 | 2026-11-30 | Claude Code | Phase 2 part 3: mock interview model (`MockInterview`, 6 mocked tests, 10 mutations). Not pushed. |
+| 2026-11-30 | Claude Code | Phase 2 part 4: provider settings model (`ProviderSettings`, 11 mocked tests, 17 mutations); the `Workspace` split is complete. Not pushed. |

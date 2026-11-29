@@ -41,20 +41,16 @@ enum Page: String, CaseIterable, Identifiable {
 
 /// The app's view model. It holds page and editing state, and composes the models with
 /// real logic: `SavedData` (the encrypted vault), `AnswerSession` (answering),
-/// `CodingSession` (the Coding page's isolated test run) and `MockInterview` (the Mock
-/// studio's practice round). Their properties are forwarded
-/// under the names the views already use, and their change notifications are relayed, so
-/// the views observe only this object.
+/// `CodingSession` (the Coding page's isolated test run), `MockInterview` (the Mock
+/// studio's practice round) and `ProviderSettings` (inference settings and cloud consent).
+/// Their properties are forwarded under the names the views already use, and their change
+/// notifications are relayed, so the views observe only this object.
 @MainActor
 final class Workspace: ObservableObject {
     @Published var page: Page = .dashboard
     @Published var question = ""
     @Published var message = ""
     @Published var mode: InterviewMode = .technical
-    @Published var config = InferenceConfiguration()
-    @Published var models = [LocalModel]()
-    @Published var modelStatus = "Inventory has not been checked."
-    @Published var loadingModels = false
     @Published var authorized = false
     @Published var useProfile = false
     @Published var useOCR = false
@@ -64,14 +60,15 @@ final class Workspace: ObservableObject {
     let answers: AnswerSession
     let coding: CodingSession
     let mock = MockInterview()
+    let provider: ProviderSettings
     private let engine: AnswerEngine
-    private let defaults: UserDefaults
     private var subscriptions: Set<AnyCancellable> = []
 
     init(
         engine: AnswerEngine = InferenceEngine(),
         vaultService: VaultService = DefaultVaultService(),
         codeRunner: CodeRunner = CodeVerifier(),
+        keyStore: APIKeyStore = KeychainAPIKeyStore(),
         defaults: UserDefaults = .standard
     ) {
         let relay = MessageRelay()
@@ -79,12 +76,9 @@ final class Workspace: ObservableObject {
         self.saved = saved
         self.answers = AnswerSession(engine: engine, saved: saved, report: { relay.send($0) })
         self.coding = CodingSession(runner: codeRunner)
+        self.provider = ProviderSettings(engine: engine, keys: keyStore, defaults: defaults, report: { relay.send($0) })
         self.engine = engine
-        self.defaults = defaults
         relay.target = self
-        config.cloudEndpoint = defaults.string(forKey: "endpoint") ?? ""
-        config.cloudModel = defaults.string(forKey: "cloudModel") ?? ""
-        config.localModel = defaults.string(forKey: "localModel") ?? ""
         saved.objectWillChange
             .sink { [weak self] _ in self?.objectWillChange.send() }
             .store(in: &subscriptions)
@@ -95,6 +89,9 @@ final class Workspace: ObservableObject {
             .sink { [weak self] _ in self?.objectWillChange.send() }
             .store(in: &subscriptions)
         mock.objectWillChange
+            .sink { [weak self] _ in self?.objectWillChange.send() }
+            .store(in: &subscriptions)
+        provider.objectWillChange
             .sink { [weak self] _ in self?.objectWillChange.send() }
             .store(in: &subscriptions)
     }
@@ -155,6 +152,13 @@ final class Workspace: ObservableObject {
     }
     var mockReviews: [MockReview] { mock.reviews }
     var mockQuestion: String { mock.question }
+    var config: InferenceConfiguration {
+        get { provider.config }
+        set { provider.config = newValue }
+    }
+    var models: [LocalModel] { provider.models }
+    var modelStatus: String { provider.modelStatus }
+    var loadingModels: Bool { provider.loadingModels }
 
     // MARK: Lifecycle
 
@@ -166,20 +170,7 @@ final class Workspace: ObservableObject {
     }
 
     func refreshModels() async {
-        guard !loadingModels else { return }
-        loadingModels = true
-        defer { loadingModels = false }
-        do {
-            models = try await engine.localModels()
-            if models.isEmpty {
-                modelStatus = "No compatible model in Ollama."
-            } else {
-                modelStatus = "\(models.count) local model\(models.count == 1 ? "" : "s") available"
-            }
-        } catch {
-            models = []
-            modelStatus = "Ollama unavailable. Start Ollama and refresh."
-        }
+        await provider.refreshModels()
     }
 
     // MARK: Saved data
@@ -221,22 +212,7 @@ final class Workspace: ObservableObject {
     }
 
     func saveProvider(key: String, changeKey: Bool) async {
-        let endpoint = config.cloudEndpoint.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let url = URL(string: endpoint), url.scheme == "https", url.host != nil, url.user == nil,
-              url.password == nil, url.query == nil, url.fragment == nil, url.path.count > 1 else {
-            message = "Enter the full HTTPS chat completions endpoint."
-            return
-        }
-        do {
-            if changeKey {
-                try await Task.detached { try Credentials.saveAPIKey(key, endpoint: endpoint) }.value
-            }
-            defaults.set(endpoint, forKey: "endpoint")
-            defaults.set(config.cloudModel, forKey: "cloudModel")
-            message = "Saved provider settings."
-        } catch {
-            message = error.localizedDescription
-        }
+        await provider.saveProvider(key: key, changeKey: changeKey)
     }
 
     // MARK: Answering
@@ -283,9 +259,7 @@ final class Workspace: ObservableObject {
         useOCR = false
         useImage = false
         useProfile = false
-        config.cloudConsent = false
-        config.cloudContext = []
-        config.mode = .local
+        provider.endSession()
         mock.reset()
         message = "Session ended."
         let engine = self.engine

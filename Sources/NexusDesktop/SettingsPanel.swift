@@ -17,7 +17,7 @@ struct SettingsPanel: View {
                     Picker("Preferred model", selection: $studio.config.localModel) {
                         Text("Automatic routing").tag("")
                         ForEach(studio.models) { model in Text(model.name).tag(model.name) }
-                    }.onChange(of: studio.config.localModel) { _, value in UserDefaults.standard.set(value, forKey: "localModel") }
+                    }
                     ForEach(studio.models) { model in
                         HStack { Label(model.name, systemImage: "cpu"); Spacer(); Text(ByteCountFormatter.string(fromByteCount:model.size,countStyle:.file)).font(.caption.monospaced()) }
                     }
@@ -42,7 +42,9 @@ struct SettingsPanel: View {
                     LabeledContent("Development version", value: "1.0.0")
                     LabeledContent("Founder and project owner", value: "Vineet Bhatt")
                     Text("Copyright (c) 2026 Vineet Bhatt").font(.callout)
-                    Text("Private development build. AGPL-3.0 is proposed for the open-source core. Product naming and public distribution await owner approval.").foregroundStyle(.secondary)
+                    Text("Development build. Licensed under the GNU Affero General Public License, version 3 only. "
+                         + "Product naming awaits owner approval.")
+                        .foregroundStyle(.secondary)
                 }
             default:
                 Card("Local data") {

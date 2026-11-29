@@ -8,10 +8,11 @@
 // releases one fails in tearDown instead of hanging the run.
 import CryptoKit
 import Foundation
-import NexusIntelligence
 import NexusStorage
 import XCTest
 @testable import NexusDesktop
+// For `LocalModel`'s internal initialiser.
+@testable import NexusIntelligence
 // For `VerificationReport`'s internal initialiser.
 @testable import NexusVerification
 
@@ -233,12 +234,28 @@ final class GatedStore: SessionStore {
     }
 }
 
-/// An inference engine that records requests and answers at once.
+/// An inference engine that records requests and answers at once. Its model inventory
+/// can be set, or made to fail.
 actor FakeEngine: AnswerEngine {
     private(set) var requests: [InterviewRequest] = []
     private(set) var cacheClears = 0
+    private(set) var inventoryCalls = 0
     private var reply = "fake answer"
     private var failure: Error?
+    private var models: [LocalModel] = []
+    private var inventoryFailure: Error?
+
+    static func model(_ name: String) -> LocalModel {
+        LocalModel(name: name, size: 1_000_000, supportsVision: false)
+    }
+
+    func set(models: [LocalModel]) {
+        self.models = models
+    }
+
+    func set(inventoryFailure: Error?) {
+        self.inventoryFailure = inventoryFailure
+    }
 
     func set(reply: String) {
         self.reply = reply
@@ -263,7 +280,37 @@ actor FakeEngine: AnswerEngine {
     }
 
     func localModels() async throws -> [LocalModel] {
-        []
+        inventoryCalls += 1
+        if let inventoryFailure {
+            throw inventoryFailure
+        }
+        return models
+    }
+}
+
+/// An API key store that records what it is asked to save. Nothing reaches the Keychain.
+final class FakeKeyStore: APIKeyStore, @unchecked Sendable {
+    struct Saved: Equatable {
+        let key: String
+        let endpoint: String
+    }
+
+    // `lock` guards `_saved` and `_failure`.
+    private let lock = NSLock()
+    private var _saved: [Saved] = []
+    private var _failure: Error?
+
+    var saved: [Saved] { lock.withLock { _saved } }
+    var failure: Error? {
+        get { lock.withLock { _failure } }
+        set { lock.withLock { _failure = newValue } }
+    }
+
+    func saveAPIKey(_ key: String, endpoint: String) throws {
+        if let failure {
+            throw failure
+        }
+        lock.withLock { _saved.append(Saved(key: key, endpoint: endpoint)) }
     }
 }
 
@@ -395,6 +442,8 @@ class WorkspaceTestCase: XCTestCase {
     var service: TestVaultService!
     /// The code runner every `makeWorkspace` uses.
     var runner: FakeRunner!
+    /// The API key store every `makeWorkspace` uses.
+    var keyStore: FakeKeyStore!
     private var heldEngines: [HeldEngine] = []
 
     override func setUp() async throws {
@@ -407,6 +456,7 @@ class WorkspaceTestCase: XCTestCase {
         defaults = UserDefaults(suiteName: suiteName)
         service = TestVaultService(url: vaultFolder.appendingPathComponent("sessions.sqlite"))
         runner = FakeRunner()
+        keyStore = FakeKeyStore()
         heldEngines = []
     }
 
@@ -446,7 +496,7 @@ class WorkspaceTestCase: XCTestCase {
     }
 
     func makeWorkspace(engine: any AnswerEngine = FakeEngine()) -> Workspace {
-        Workspace(engine: engine, vaultService: service, codeRunner: runner, defaults: defaults)
+        Workspace(engine: engine, vaultService: service, codeRunner: runner, keyStore: keyStore, defaults: defaults)
     }
 
     func makeHeldEngine() -> HeldEngine {

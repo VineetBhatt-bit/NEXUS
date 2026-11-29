@@ -5,10 +5,10 @@ Copyright (c) 2026 Vineet Bhatt.
 | | |
 |---|---|
 | Last updated | 2026-11-29 |
-| Based on | Phase 2 mock-interview commit, plus the audit in [PROJECT_AUDIT.md](PROJECT_AUDIT.md) |
+| Based on | Phase 2 provider-settings commit, plus the audit in [PROJECT_AUDIT.md](PROJECT_AUDIT.md) |
 | Overall weighted completion | **≈ 36 %** (judgement, ±5 points) |
 | Build | All targets compile (1 warning). `scripts/build-app.sh` produces an ad-hoc-signed `NEXUS AI.app` that launches and shows its main window. Pages and permission prompts have not been exercised yet. |
-| Tests | Full suite: 106 XCTest cases, 104 pass, 2 skipped (the opt-in live Docker and live Ollama tests), 0 failed. When enabled, the live Ollama test passed 3 of 3 runs. |
+| Tests | Full suite: 117 XCTest cases, 115 pass, 2 skipped (the opt-in live Docker and live Ollama tests), 0 failed. When enabled, the live Ollama test passed 3 of 3 runs. |
 | Release readiness | Not releasable |
 
 Update this file after every development milestone. Keep [HANDOVER.md](HANDOVER.md) in step with it.
@@ -29,7 +29,7 @@ The milestone percentage is the auditor's judgement of the share of that milesto
 
 | # | Milestone | Weight | Status | Estimate | Points | Basis |
 |---|---|---|---|---|---|---|
-| M1 | Architecture and foundation | 8 | Partially implemented | 60 % | 4.8 | Clean module split. Whole package compiles and the full test suite runs. Git history exists since `0a26599`. Storage, answering, the Coding page's test run and the Mock studio's practice round split out of `Workspace` (Phase 2, parts 1 to 3); provider settings are still in it. No CI, no provider protocol. |
+| M1 | Architecture and foundation | 8 | Partially implemented | 60 % | 4.8 | Clean module split. Whole package compiles and the full test suite runs. Git history exists since `0a26599`. `Workspace` split into storage, answering, coding, mock interview and provider settings models with injected dependencies (Phase 2, parts 1 to 4); it is now a thin facade. No CI, no provider protocol. |
 | M2 | Native macOS application and UI | 12 | Implemented but untested | 25 % | 3.0 | About 820 lines of SwiftUI covering 12 pages. Since Phase 1.2 the app bundle launches, its 1180×790 main window appears on screen, and it reads the Ollama inventory at startup. Individual pages not yet exercised. No menu bar extra, detected-question panel or per-answer latency display. |
 | M3 | Audio capture and transcription | 12 | Implemented but untested | 35 % | 4.2 | Mic, speech detection, on-device Apple Speech, system audio all written. Only the speech gate and question heuristic are tested (synthetic values), plus the controller's idle state. No pause/resume. CAP-3 and CAP-8 open. |
 | M4 | Screen intelligence and OCR | 10 | Partially implemented | 45 % | 4.5 | Vision OCR and masked freeze tested on generated frames. Redaction no longer damages code or problem data (CAP-2, CAP-17, CAP-18 fixed; measured on about 3,800 probe lines). ScreenCaptureKit stream never run. CAP-5 open. |
@@ -38,7 +38,7 @@ The milestone percentage is the auditor's judgement of the share of that milesto
 | M7 | Interview preparation and context | 7 | Partially implemented | 22 % | 1.54 | 12 interview modes sharing 10 instruction prompts, 3 fixed questions per track, profile import, encrypted history, history scoped per page (INT-18). No scoring, STAR builder, reports or token budgeting. |
 | M8 | Local AI and offline functionality | 6 | Partially implemented | 40 % | 2.4 | Ollama inventory and streaming verified live with `qwen3-coder:30b`. Ollama loaded it with a 4,096-token context because the engine never sets one (INT-2). On-device speech and OCR. Warm-up unused. No MLX or whisper.cpp. Fixed Ollama host. |
 | M9 | Security and privacy | 7 | Partially implemented | 62 % | 4.34 | Consent gating, encryption, parameterised SQL, container hardening. Screen-text redaction rewritten (CAP-1). Lost key no longer replaced (STO-1, DESK-8). Erase destroys the key and deletes the files, and the vault is excluded from Time Machine (STO-4). Screen text, images and the profile attach only to Live requests (DESK-6). Redaction now also covers Aadhaar, IBAN, bank account and UAN numbers and national phone formats. Open: the key is in the backed-up login keychain (STO-2, needs signing); no SECURITY, PRIVACY or THREAT_MODEL docs. |
-| M10 | Testing and performance | 7 | Partially implemented | 30 % | 2.1 | 104 default-run tests, including 52 view-model tests with injected fakes (mocked, not end-to-end; mutation-checked), plus opt-in live Ollama and Docker tests. No UI tests, no CI, and no benchmark results (only single-run observations in HANDOVER.md). |
+| M10 | Testing and performance | 7 | Partially implemented | 30 % | 2.1 | 115 default-run tests, including 63 view-model tests with injected fakes (mocked, not end-to-end; mutation-checked), plus opt-in live Ollama and Docker tests. No UI tests, no CI, and no benchmark results (only single-run observations in HANDOVER.md). |
 | M11 | Documentation, packaging and release | 6 | Partially implemented | 20 % | 1.2 | Module docs and audit/status docs. Ad-hoc-signed `.app` build script with generated icon. No README, `.dmg`, notarisation, CI or adopted licence. |
 | | **Total** | **100** | | | **36.03** | |
 
@@ -162,3 +162,4 @@ Legend: ✅ complete · 🟡 partially implemented · 🧪 implemented but untes
 | 2026-11-29 | Phase 2 split commit | `Workspace` split into a facade over `SavedData` (injected `VaultService`) and `AnswerSession` (injected `AnswerEngine`); views unchanged. 38 mocked view-model tests cover the Phase 1.4 storage and context flows, DESK-4 (fixed), and erase racing an open, a reload, a profile save, an answer save or a delete (fixed; the save case was a regression from the split, the others were pre-existing). Mutation-checked (25 mutations); two independent review rounds. M1 55 → 60 %; M10 25 → 30 %. Total 35.28 → 36.03. |
 | 2026-11-30 | Phase 2 coding commit | The Coding page's test run moved into `CodingSession` with an injected `CodeRunner`; views unchanged. 8 mocked tests (cancellation reaching the run, one check at a time, end of session), 10 mutations, independent review. No score change: M1 and M10 already credit the Phase 2 pattern, and the container path is still unproven. |
 | 2026-11-30 | Phase 2 mock commit | The Mock studio's practice round moved into `MockInterview`; views unchanged. 6 mocked tests, 10 mutations, independent review. No score change. |
+| 2026-11-30 | Phase 2 provider commit | Inference settings moved into `ProviderSettings` with an injected key store; the `Workspace` split is complete. 11 mocked tests, 17 mutations, independent review. No score change: M1 already credits the split pattern. |

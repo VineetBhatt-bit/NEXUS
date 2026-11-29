@@ -276,6 +276,7 @@ final class WorkspaceFacadeTests: WorkspaceTestCase {
         weak var weakAnswers: AnswerSession?
         weak var weakCoding: CodingSession?
         weak var weakMock: MockInterview?
+        weak var weakProvider: ProviderSettings?
         do {
             let workspace = makeWorkspace()
             weakWorkspace = workspace
@@ -283,10 +284,12 @@ final class WorkspaceFacadeTests: WorkspaceTestCase {
             weakAnswers = workspace.answers
             weakCoding = workspace.coding
             weakMock = workspace.mock
+            weakProvider = workspace.provider
             workspace.consentToSave = true
             workspace.ask("Review my reply", as: .mock, page: .mock)
             await finish(workspace)
             await workspace.reload()
+            await workspace.refreshModels()
             workspace.draftCode = "print(1)"
             workspace.verify()
             await workspace.coding.checkInProgress?.value
@@ -294,6 +297,7 @@ final class WorkspaceFacadeTests: WorkspaceTestCase {
         }
         try await waitUntil {
             weakWorkspace == nil && weakSaved == nil && weakAnswers == nil && weakCoding == nil && weakMock == nil
+                && weakProvider == nil
         }
     }
 }
