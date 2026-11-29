@@ -274,17 +274,24 @@ final class WorkspaceFacadeTests: WorkspaceTestCase {
         weak var weakWorkspace: Workspace?
         weak var weakSaved: SavedData?
         weak var weakAnswers: AnswerSession?
+        weak var weakCoding: CodingSession?
         do {
             let workspace = makeWorkspace()
             weakWorkspace = workspace
             weakSaved = workspace.saved
             weakAnswers = workspace.answers
+            weakCoding = workspace.coding
             workspace.consentToSave = true
             workspace.ask("Review my reply", as: .mock, page: .mock)
             await finish(workspace)
             await workspace.reload()
+            workspace.draftCode = "print(1)"
+            workspace.verify()
+            await workspace.coding.checkInProgress?.value
             workspace.end()
         }
-        try await waitUntil { weakWorkspace == nil && weakSaved == nil && weakAnswers == nil }
+        try await waitUntil {
+            weakWorkspace == nil && weakSaved == nil && weakAnswers == nil && weakCoding == nil
+        }
     }
 }

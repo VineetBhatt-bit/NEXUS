@@ -7,7 +7,7 @@ This is the agent-independent continuity file. Any coding agent (Claude Code, Co
 | | |
 |---|---|
 | Last updated | 2026-11-29, by Claude Code |
-| Current phase | Phase 2 in progress: storage and answering split out of `Workspace`; next: the remaining splits |
+| Current phase | Phase 2 in progress: storage, answering and coding split out of `Workspace`; next: mock interview and provider settings |
 | Overall completion | ≈ 36 % (see [PROJECT_STATUS.md](PROJECT_STATUS.md)) |
 
 ## Current project status
@@ -25,74 +25,46 @@ Full findings: [PROJECT_AUDIT.md](PROJECT_AUDIT.md). That file is a snapshot of 
 
 ## Last completed task
 
-Phase 2, part 1: split `Workspace` (`Sources/NexusDesktop/Workspace.swift`, previously about 480 lines) without changing the views.
+Phase 2, part 2: the Coding page's isolated test run moved out of `Workspace` into `Sources/NexusDesktop/CodingSession.swift`. The views are unchanged.
 
 **What changed:**
-- **`SavedData.swift` (new).** The vault, history, profile, consent and retention settings, and erase.
-  - Files and the Keychain are reached only through an injected `VaultService` (`DefaultVaultService` in the app).
-  - Store operations go through a `SessionStore` protocol, which `Vault` conforms to.
-  - `erase(keyWasMissing:)` returns `.erased` or `.keptBecauseKeyFound`.
-- **`AnswerSession.swift` (new).** Asking, streaming, cancelling, this session's turns per page, and saving finished answers. Inference goes through an injected `AnswerEngine`, which `InferenceEngine` conforms to.
-- **`Workspace.swift`.** Now a facade. It creates both models, forwards their properties under the old names, relays their `objectWillChange`, and routes their status messages to `message`. Capture, coding, mock and provider state stay here for now. Reformatted to one statement per line.
-- **DESK-4 fixed.** `busy` is cleared by the task that owns the run, so an early return in the save path can no longer leave the app busy.
-- **Erase racing other vault work** (found by review, fixed).
-  - Every erase changes a generation value. `reload`, `saveProfile`, `saveAnswer` and `delete` show nothing from the old store afterwards: no history, no profile, no confirmation and no error.
-  - Before this, an erase during a save could put the deleted history back on the History page until the next reload. That case was a regression from the split.
-  - The reload, profile-save and delete cases existed before the split.
-  - Erase also waits for every open under way, including one that starts while it checks the Keychain. Before this, such an open could create a new key and an empty vault after the erase, or bring back the key-missing warning (pre-existing).
-- **Settings no longer written at launch.** `SavedData.init` sets its stored values directly, so the `didSet` observers do not write them back to UserDefaults.
-- **`Tests/NexusDesktopTests` (new target, 38 tests, all mocked).**
-  - `TestDoubles.swift`:
-    - an in-memory key
-    - a vault service on a temporary file, with injectable failures and gates on `open()` and on the Keychain check
-    - `StoreGate`, which holds a store operation before it runs or after it finishes
-    - `FakeEngine`, and `HeldEngine`, which holds each answer until released
-    - a shared `WorkspaceTestCase` base class
-  - Every gate gives up after 5 s and fails the test in tearDown, so no test can hang the run. Test settings live in the test's temporary folder, not in `~/Library/Preferences`.
-  - **`WorkspaceFlowTests` (26 tests):**
-    - the shared first open
-    - erase racing an open, a Keychain check, a save, a reload (history and profile), a profile save and a delete
-    - the stale-key erase guard in all three cases: the key is back, its state cannot be checked, or it is back but the vault will not open
-    - erase of unreadable history; an incomplete erase remembered across launches, and then retried
-    - init writing nothing to UserDefaults; retention expiry; the loaded profile reaching Live requests
-    - "Answer shown but not saved" not counted as a failure, DESK-4, and an answer cancelled while the vault opens not being saved
-    - a deleted answer: removed from the vault, history and session; the cache cleared; not sent again, with a positive control (DESK-6)
-    - Live-only context and the profile switch off
-    - inference errors
-  - **`WorkspaceFacadeTests` (12 tests):**
-    - change notifications from both models arriving once, synchronously and before each change (the SwiftUI contract), including a streamed token
-    - the authorization message, and the end-session and cancel messages
-    - ending a session withdrawing cloud consent, cloud context and the Live switches, and forgetting earlier turns
-    - a cancelled run that finishes late not ending the new run
-    - all erase outcomes
-    - mock reviews keeping the question and reply from when they were asked, and none for a failed answer
-    - the models being released
+- **`CodingSession`** holds `language`, `draftCode`, `caseRows`, `report` and `checking`, and does `verify`, `cancelCheck` and `reset`. Code runs only through an injected `CodeRunner`, which `CodeVerifier` conforms to. `CaseRow` moved with it.
+- **`Workspace`** forwards these under the old names, relays the model's change notifications, and calls `coding.reset()` from `end()`. Its init takes `codeRunner:` (default `CodeVerifier()`).
+- **Behaviour** is the same as before, apart from clearing the finished task. That has no visible effect, as the independent review confirmed.
+- **Tests:** `CodingSessionTests` (8 tests, mocked; `FakeRunner` starts no container). They cover:
+  - the code, language and cases sent to the runner, and the report shown
+  - an old report cleared when a check starts, and the setter the views use to clear a stale result
+  - one check at a time
+  - cancel stopping the run and showing no result
+  - a cancelled run finishing late not ending the new check
+  - ending the session stopping the check and clearing the editor while keeping the language
+  - change notifications arriving before each change
+  - the chosen language going with Coding questions
+
+  The test target now depends on `NexusVerification`, using `@testable import` for `VerificationReport`'s internal initialiser.
 
 **Verification:**
-- **Full suite:** 92 tests, 90 passed, 2 skipped (opt-in live tests), 0 failed. The desktop tests passed 3 of 3 repeated runs.
-- **Mutation check** on a scratch copy. 25 mutations each removed one fix, wiring point or reset; 23 were caught by exactly the matching tests.
-  - One survivor was a check that could not change any outcome. It was removed.
-  - The other exposed a weak test. The test now uses an empty vault and catches it.
-  - Removing the shared first open now fails its test instead of hanging the run.
-- **App relaunch after the final changes:**
-  - `script/build_and_run.sh` built and launched `dist/NEXUS AI.app`, and the process stayed up.
-  - The main window was reported on screen at 1800×1130, probably a restored size. A first check limited to on-screen windows, run 24 s after launch, found none; listing all windows found it.
+- **Full suite:** 100 tests, 98 passed, 2 skipped (opt-in live tests), 0 failed. The desktop tests passed 3 of 3 repeated runs, and the reviewer ran them 10 more times.
+- **Mutation check:** 10 mutations of the coding model and its wiring. 9 were caught at first. The survivor showed that the one-check-at-a-time test read the runner too early; that test is now deterministic and catches it.
+- **Independent review:**
+  - No behaviour change against HEAD.
+  - Cancellation still reaches the container run: a probe saw the runner's cancellation handler fire, which is how `BoundedProcess` kills the docker process.
+  - No retain cycle, and notifications arrive before each change.
+  - Two test gaps were found and closed.
+- **App relaunch** with `script/build_and_run.sh`:
+  - The process stayed up and its 1800×1130 main window was created, but this time it was reported off the current screen. The app was not frontmost; it was probably on another Space.
   - The only connection was to Ollama on loopback, and there were no crash reports.
-  - Pages were not clicked through.
-- **Independent review, first round:** confirmed no behaviour change in any public flow, no retain cycle and correct change notifications. It found the erase-during-save regression (medium), a test that could hang, init writing defaults, and missing facade tests. All are fixed above.
-- **Independent review, second round:** two reviewers (behaviour, test quality), each finding checked by a separate verifier. No production bug in the new code. 12 confirmed test gaps (for example, the relay test passed without the answer relay, and the deleted-answer test had no positive control) and 2 pre-existing erase races. All are fixed above.
-
-**Caveats:**
-- These are unit tests with fakes, not end-to-end checks of the running app.
-- `SettingsPanel` still writes `localModel` to `UserDefaults.standard` directly, because the views were left unchanged.
-- **Leftover test preference files.** Earlier runs in this session (mine and the reviewers') left about 4,950 empty `nexus-tests-*.plist` files in `~/Library/Preferences`. New runs no longer add any. Deleting them is the owner's call:
-
-  ```bash
-  find ~/Library/Preferences -maxdepth 1 -name 'nexus-tests-*.plist' -delete
-  ```
+  - Pages were not clicked through, and no real container run was tried (no runner image is built).
 
 ## Earlier in this session
 
+- **Phase 2, part 1** (`b3c0ddf`).
+  - Storage (`SavedData`, with `VaultService` and `SessionStore` injected) and answering (`AnswerSession`, with `AnswerEngine` injected) were split out of `Workspace`, which became a facade.
+  - DESK-4 was fixed.
+  - Erase races were fixed: erase now waits for opens, and every other path checks for an erase that happened meanwhile. Erase during a save was a regression from the split; the others were pre-existing.
+  - Covered by 38 mocked tests, two review rounds and 25 mutations.
+  - **Caveat:** `SettingsPanel` still writes `localModel` to `UserDefaults.standard` directly.
+  - About 4,950 empty `nexus-tests-*.plist` files left in `~/Library/Preferences` by earlier test runs can be deleted at the owner's discretion: `find ~/Library/Preferences -maxdepth 1 -name 'nexus-tests-*.plist' -delete`.
 - **CAP-2, CAP-17 and CAP-18, screen-text over-redaction** (`ffc8f0b`, `Sources/NexusCapture/ScreenPrivacy.swift`).
   - The rule that hid any 10–19 digit run is replaced by specific shapes: cards (network prefix, length, Luhn), several phone formats, Aadhaar (Verhoeff), IBAN (mod-97), and labelled bank account and UAN numbers.
   - Email needs a real domain; Bearer values must look generated; `Input:`, `Output:` and `Example` lines keep test data.
@@ -138,7 +110,7 @@ Phase 2, part 1: split `Workspace` (`Sources/NexusDesktop/Workspace.swift`, prev
 
 2026-11-29, full suite via `./scripts/swift.sh test`:
 
-- **Default run:** 92 XCTest cases, 90 passed, 2 skipped (`testLiveContainerCases` and `testStreamsARealLocalAnswer`, both opt-in), 0 failed.
+- **Default run:** 100 XCTest cases, 98 passed, 2 skipped (`testLiveContainerCases` and `testStreamsARealLocalAnswer`, both opt-in), 0 failed.
 - **Live Ollama test** with `NEXUS_LIVE_OLLAMA=1`: 3 of 3 runs passed (Phase 1.3).
 - **Never tested:** Docker execution and cloud providers.
 
@@ -160,7 +132,8 @@ Phase 2, part 1: split `Workspace` (`Sources/NexusDesktop/Workspace.swift`, prev
 
 | Commit | Summary |
 |---|---|
-| (this commit) | Split Workspace into storage and answering models with injected dependencies (Phase 2, DESK-4) |
+| (this commit) | Move the Coding page's test run into CodingSession with an injected runner (Phase 2) |
+| `b3c0ddf` | Split Workspace into storage and answering models with injected dependencies (Phase 2, DESK-4) |
 | `ffc8f0b` | Stop screen-text redaction from damaging code and problem data (CAP-2, CAP-17, CAP-18) |
 | `3f419a4` | Scope attached context and history to their page (DESK-6, INT-18, DESK-20) |
 | `5ac7856` | Erase destroys the vault key and deletes its files (STO-4) |
@@ -192,7 +165,7 @@ Phase 2, part 1: split `Workspace` (`Sources/NexusDesktop/Workspace.swift`, prev
 
 See [DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md). The next items in order:
 
-1. Phase 2, continued: split the coding and verification, mock interview and provider settings state out of `Workspace`.
+1. Phase 2, continued: split the mock interview and provider settings state out of `Workspace`.
 2. The owner clicks through every page and triggers the microphone and screen permission prompts once by hand, and the results are recorded.
 3. Phase 5 work on INT-2: set `num_ctx` deliberately, now that a 4,096-token default has been observed.
 
@@ -227,11 +200,10 @@ Fixed:
 
 ## Exact next steps (Phase 2, continued)
 
-1. **Coding and verification model.** Move `language`, `draftCode`, `caseRows`, `report`, `checking`, `checkTask`, `verify` and `cancelCheck` out of `Workspace` into a model with the verifier injected, and test cancel and the result states with a fake runner.
-2. **Mock interview model.** Move `mockTopic`, `mockIndex`, `candidate`, `mockReviews` and `mockQuestion`, and the recording of reviews (today an `onAnswer` closure in `Workspace.ask`) into a model, and test that a review is recorded only for a completed mock answer.
-3. **Provider settings model.** Move `config`, `models`, `modelStatus`, `loadingModels`, `saveProvider` and `refreshModels` into a model with injected `UserDefaults`. Route `SettingsPanel`'s direct `UserDefaults.standard` write for `localModel` through it.
-4. **Then the rest of Phase 2:** keep view-local state across navigation (DESK-5, DESK-21), the permissions onboarding view (CAP-13), and a confirmation before "End session" (DESK-10).
-5. **Keep the UI's behaviour unchanged.** Run the full suite, rebuild with `script/build_and_run.sh`, and smoke-launch.
+1. **Mock interview model.** Move `mockTopic`, `mockIndex`, `candidate`, `mockReviews` and `mockQuestion`, and the recording of reviews (today an `onAnswer` closure in `Workspace.ask`), into a model. Then test that a review is recorded only for a completed mock answer; the facade tests already pin the current behaviour.
+2. **Provider settings model.** Move `config`, `models`, `modelStatus`, `loadingModels`, `saveProvider` and `refreshModels` into a model with injected `UserDefaults`. Route `SettingsPanel`'s direct `UserDefaults.standard` write for `localModel` through it.
+3. **Then the rest of Phase 2:** keep view-local state across navigation (DESK-5, DESK-21), the permissions onboarding view (CAP-13), and a confirmation before "End session" (DESK-10).
+4. **Keep the UI's behaviour unchanged.** Run the full suite, rebuild with `script/build_and_run.sh`, and smoke-launch.
 
 ## Session log
 
@@ -239,3 +211,4 @@ Fixed:
 |---|---|---|
 | 2026-11-29 | OpenAI Codex | Built the initial tree in parallel sub-sessions (about 10 minutes). Stopped before compiling the app or packaging. |
 | 2026-11-29 | Claude Code | Audit. Commits `0a26599` (baseline), `c0a5e81` (.gitignore), `f7d2138` (Phase 0 documents), `4bd7e5c` (build fix), `6da4fe6` (app bundle), `c20ba1d` (live Ollama test, 3/3 passes), `6d031c5` (CAP-1 redaction rewrite, adversarially probed), `382bc02` (STO-1/DESK-8 lost-key refusal), `5ac7856` (STO-4 erase), `3f419a4` (DESK-6, Phase 1.4 complete), `ffc8f0b` (CAP-2/17/18: redaction no longer damages code; two adversarial rounds, about 3,800 probe lines), and the Phase 2 `Workspace` split (storage and answering models, 38 mocked tests, DESK-4 and erase races fixed, two review rounds, 25 mutations). |
+| 2026-11-30 | Claude Code | `b3c0ddf` (Phase 2 part 1: storage and answering models; DESK-4 and erase races fixed), the Phase 2 part 2 coding model (`CodingSession`, 8 mocked tests, 10 mutations). |

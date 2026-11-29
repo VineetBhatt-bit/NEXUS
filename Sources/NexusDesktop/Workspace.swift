@@ -39,10 +39,11 @@ enum Page: String, CaseIterable, Identifiable {
     }
 }
 
-/// The app's view model. It holds page and editing state, and composes the two models
-/// with real logic, `SavedData` (the encrypted vault) and `AnswerSession` (answering).
-/// Their properties are forwarded under the names the views already use, and their
-/// change notifications are relayed, so the views observe only this object.
+/// The app's view model. It holds page and editing state, and composes the models with
+/// real logic: `SavedData` (the encrypted vault), `AnswerSession` (answering) and
+/// `CodingSession` (the Coding page's isolated test run). Their properties are forwarded
+/// under the names the views already use, and their change notifications are relayed, so
+/// the views observe only this object.
 @MainActor
 final class Workspace: ObservableObject {
     @Published var page: Page = .dashboard
@@ -57,11 +58,6 @@ final class Workspace: ObservableObject {
     @Published var useProfile = false
     @Published var useOCR = false
     @Published var useImage = false
-    @Published var language = CodingLanguage.python
-    @Published var draftCode = ""
-    @Published var caseRows = [CaseRow()]
-    @Published var report: VerificationReport?
-    @Published var checking = false
     @Published var mockTopic: InterviewMode = .technical
     @Published var mockIndex = 0
     @Published var candidate = ""
@@ -69,20 +65,22 @@ final class Workspace: ObservableObject {
     let capture = CaptureController()
     let saved: SavedData
     let answers: AnswerSession
+    let coding: CodingSession
     private let engine: AnswerEngine
     private let defaults: UserDefaults
-    private var checkTask: Task<Void, Never>?
     private var subscriptions: Set<AnyCancellable> = []
 
     init(
         engine: AnswerEngine = InferenceEngine(),
         vaultService: VaultService = DefaultVaultService(),
+        codeRunner: CodeRunner = CodeVerifier(),
         defaults: UserDefaults = .standard
     ) {
         let relay = MessageRelay()
         let saved = SavedData(service: vaultService, defaults: defaults, report: { relay.send($0) })
         self.saved = saved
         self.answers = AnswerSession(engine: engine, saved: saved, report: { relay.send($0) })
+        self.coding = CodingSession(runner: codeRunner)
         self.engine = engine
         self.defaults = defaults
         relay.target = self
@@ -93,6 +91,9 @@ final class Workspace: ObservableObject {
             .sink { [weak self] _ in self?.objectWillChange.send() }
             .store(in: &subscriptions)
         answers.objectWillChange
+            .sink { [weak self] _ in self?.objectWillChange.send() }
+            .store(in: &subscriptions)
+        coding.objectWillChange
             .sink { [weak self] _ in self?.objectWillChange.send() }
             .store(in: &subscriptions)
     }
@@ -122,6 +123,23 @@ final class Workspace: ObservableObject {
     var failures: Int { answers.failures }
     var requests: Int { answers.requests }
     var runKind: Page { answers.runKind }
+    var language: CodingLanguage {
+        get { coding.language }
+        set { coding.language = newValue }
+    }
+    var draftCode: String {
+        get { coding.draftCode }
+        set { coding.draftCode = newValue }
+    }
+    var caseRows: [CaseRow] {
+        get { coding.caseRows }
+        set { coding.caseRows = newValue }
+    }
+    var report: VerificationReport? {
+        get { coding.report }
+        set { coding.report = newValue }
+    }
+    var checking: Bool { coding.checking }
 
     // MARK: Lifecycle
 
@@ -246,7 +264,7 @@ final class Workspace: ObservableObject {
 
     func end() {
         answers.reset()
-        cancelCheck()
+        coding.reset()
         capture.stopAll()
         capture.clearTranscript()
         question = ""
@@ -260,9 +278,6 @@ final class Workspace: ObservableObject {
         candidate = ""
         mockReviews = []
         mockIndex = 0
-        draftCode = ""
-        caseRows = [CaseRow()]
-        report = nil
         message = "Session ended."
         let engine = self.engine
         Task {
@@ -273,24 +288,11 @@ final class Workspace: ObservableObject {
     // MARK: Verification
 
     func verify() {
-        guard !checking else { return }
-        let cases = caseRows.map { VerificationCase(input: $0.input, expectedOutput: $0.expected) }
-        let source = draftCode
-        let lang = language
-        checking = true
-        report = nil
-        checkTask = Task {
-            let result = await CodeVerifier().verify(language: lang, source: source, cases: cases)
-            guard !Task.isCancelled else { return }
-            report = result
-            checking = false
-        }
+        coding.verify()
     }
 
     func cancelCheck() {
-        checkTask?.cancel()
-        checkTask = nil
-        checking = false
+        coding.cancelCheck()
     }
 }
 
@@ -303,12 +305,6 @@ private final class MessageRelay {
     func send(_ message: String) {
         target?.message = message
     }
-}
-
-struct CaseRow: Identifiable {
-    let id = UUID()
-    var input = ""
-    var expected = ""
 }
 
 struct MockReview: Identifiable {

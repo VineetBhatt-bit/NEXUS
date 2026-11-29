@@ -12,6 +12,8 @@ import NexusIntelligence
 import NexusStorage
 import XCTest
 @testable import NexusDesktop
+// For `VerificationReport`'s internal initialiser.
+@testable import NexusVerification
 
 let gateDeadline: UInt64 = 5_000_000_000
 
@@ -318,6 +320,71 @@ actor HeldEngine: AnswerEngine {
     }
 }
 
+/// A code runner that runs nothing. It records each call and answers with
+/// `report(forCall:)`. Calls listed in `held` wait until the test releases them.
+actor FakeRunner: CodeRunner {
+    struct Call: Sendable {
+        let language: CodingLanguage
+        let source: String
+        let cases: [VerificationCase]
+    }
+
+    private(set) var calls: [Call] = []
+    /// Whether each call's task was cancelled by the time it returned.
+    private(set) var cancelled: [Bool] = []
+    private var held: Set<Int> = []
+    private var waiting: [Int: CheckedContinuation<Void, Never>] = [:]
+    /// A call was let go by the deadline, not by the test.
+    private(set) var timedOut = false
+
+    static func report(forCall call: Int) -> VerificationReport {
+        VerificationReport(status: .tested, summary: "Run \(call) passed", details: "", passedCases: 1,
+                           totalCases: 1)
+    }
+
+    func hold(_ call: Int) {
+        held.insert(call)
+    }
+
+    func isHolding(_ call: Int) -> Bool {
+        waiting[call] != nil
+    }
+
+    func release(_ call: Int) {
+        held.remove(call)
+        waiting.removeValue(forKey: call)?.resume()
+    }
+
+    func releaseAll() {
+        held = []
+        let resumed = waiting.values
+        waiting = [:]
+        for continuation in resumed {
+            continuation.resume()
+        }
+    }
+
+    func verify(language: CodingLanguage, source: String, cases: [VerificationCase]) async -> VerificationReport {
+        let call = calls.count
+        calls.append(Call(language: language, source: source, cases: cases))
+        if held.contains(call) {
+            Task { [weak self] in
+                try? await Task.sleep(nanoseconds: gateDeadline)
+                await self?.expire(call)
+            }
+            await withCheckedContinuation { waiting[call] = $0 }
+        }
+        cancelled.append(Task.isCancelled)
+        return Self.report(forCall: call)
+    }
+
+    private func expire(_ call: Int) {
+        guard let continuation = waiting.removeValue(forKey: call) else { return }
+        timedOut = true
+        continuation.resume()
+    }
+}
+
 /// Shared set-up: a temporary vault, an in-memory key, and UserDefaults kept in the same
 /// temporary folder rather than in ~/Library/Preferences.
 @MainActor
@@ -326,6 +393,8 @@ class WorkspaceTestCase: XCTestCase {
     var suiteName: String!
     var defaults: UserDefaults!
     var service: TestVaultService!
+    /// The code runner every `makeWorkspace` uses.
+    var runner: FakeRunner!
     private var heldEngines: [HeldEngine] = []
 
     override func setUp() async throws {
@@ -337,6 +406,7 @@ class WorkspaceTestCase: XCTestCase {
         suiteName = directory.appendingPathComponent("defaults").path
         defaults = UserDefaults(suiteName: suiteName)
         service = TestVaultService(url: vaultFolder.appendingPathComponent("sessions.sqlite"))
+        runner = FakeRunner()
         heldEngines = []
     }
 
@@ -358,6 +428,9 @@ class WorkspaceTestCase: XCTestCase {
             await engine.releaseAll()
             XCTAssertFalse(timedOut, "A held answer was never released")
         }
+        let runnerTimedOut = await runner.timedOut
+        await runner.releaseAll()
+        XCTAssertFalse(runnerTimedOut, "A held code check was never released")
         defaults.removePersistentDomain(forName: suiteName)
         try? FileManager.default.removeItem(at: directory)
     }
@@ -373,7 +446,7 @@ class WorkspaceTestCase: XCTestCase {
     }
 
     func makeWorkspace(engine: any AnswerEngine = FakeEngine()) -> Workspace {
-        Workspace(engine: engine, vaultService: service, defaults: defaults)
+        Workspace(engine: engine, vaultService: service, codeRunner: runner, defaults: defaults)
     }
 
     func makeHeldEngine() -> HeldEngine {
