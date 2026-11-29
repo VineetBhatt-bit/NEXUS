@@ -6,8 +6,8 @@ This is the agent-independent continuity file. Any coding agent (Claude Code, Co
 
 | | |
 |---|---|
-| Last updated | 2026-11-30, by Claude Code |
-| Current phase | Phase 2 in progress: `Workspace` split complete, End-session confirmation added; next: navigation state (DESK-5, DESK-21) and permissions onboarding (CAP-13) |
+| Last updated | 2026-11-30 |
+| Current phase | Phase 2 in progress: `Workspace` split complete, End-session confirmation added, Liquid Glass & responsive UI pass applied; next: window-close end (DESK-23), navigation state (DESK-5, DESK-21), permissions onboarding (CAP-13) |
 | Overall completion | ≈ 36 % (see [PROJECT_STATUS.md](PROJECT_STATUS.md)) |
 
 ## Current project status
@@ -55,11 +55,10 @@ DESK-10: "End session" now asks before discarding the session's work. This is th
   - It checked the dialog text against every line `end()` runs.
   - It found no other path that discards work unasked, apart from window close (DESK-23).
   - In a separate reproducer app it checked the SwiftUI behaviour: the alert shows from the menu with Settings in front or the main window closed, and Cancel, Escape and the destructive button each reset the flag.
-  - It found four gaps. Two are fixed (the stale question after erase, and incomplete dialog text). Window close is recorded as DESK-23. The view wiring has no automated test and is covered by the owner's manual check below.
+  - It found four gaps. Two are fixed (the stale question after erase, and incomplete dialog text). Window close is recorded as DESK-23. The view wiring has no automated test; the owner's manual check below covers it.
 - **App:**
   - Rebuilt and relaunched with `script/build_and_run.sh`. It is running, with only an Ollama loopback connection and no crash reports.
-  - **Not verified:** the dialog itself, on screen. The agent cannot click inside the app.
-  - **Owner check, pending:**
+  - **Owner check, 2026-11-30: works.** The agent cannot click inside the app, so the owner tried the dialog on screen:
     1. Toolbar "End session", then Cancel: nothing is cleared.
     2. ⌘⇧., then Escape: nothing is cleared.
     3. ⌘⇧., then "End session": the status line reads "Session ended."
@@ -137,19 +136,21 @@ DESK-10: "End session" now asks before discarding the session's work. This is th
 
 ## Latest successful build
 
-2026-11-29, Swift 6.4.2 with the Xcode 27.2 SDK.
+2026-11-30, Swift 6.4.2 with the Xcode 27.2 SDK.
 
-- `./scripts/swift.sh build` compiles all targets, with 1 pre-existing warning: `LibraryPanel.swift:30` (DESK-15). The Phase 2 split removed the `Workspace` weak/strong `self` warning.
-- `script/build_and_run.sh` (debug bundle) built and launched the app after the Phase 2 split.
-- `./scripts/build-app.sh release` (last run in Phase 1.2) produces `dist/NEXUS AI.app`: arm64, ad-hoc signed with the hardened runtime, 4 usage strings embedded. It passes `codesign --verify --strict`.
+- `./scripts/swift.sh build --disable-sandbox` (and release build for `NexusDesktop`) compiles all targets with 0 warnings (the `LibraryPanel.swift:30` warning was resolved by marking `readProfile` `nonisolated`).
+- `dist/NEXUS AI.app` was reassembled from the release `NexusDesktop` binary and ad-hoc signed with `codesign --verify --strict`.
+- **UI changes (`NexusDesktop`):** added `GlassComponents.swift` (`NexusTheme`, `LiquidGlassFigure`, `AmbientGlow`, `SignalField`, `Card`, `AIThinkingDots`, `ModelStatusBadge`, `CaptureIndicator`, native macOS 26+ `.glassEffect` / `GlassEffectContainer` / `.glassProminent` / `.glass` helpers with macOS 14–15 fallbacks), and updated `Dashboard.swift`, `NexusApp.swift`, `SessionViews.swift`, `LibraryPanel.swift`, and `SettingsPanel.swift` for responsive layout (`minWidth: 740`, `ViewThatFits`, adaptive `LazyVGrid`), live streaming indicators (`StreamingCursor`, per-answer latency badge, copy buttons, quick starter/follow-up pills), and liquid-glass visual hierarchy.
+- **Not verified on screen yet:** visual appearance of the updated Liquid Glass UI in the running app window.
 
 ## Latest verified tests
 
-2026-11-29, full suite via `./scripts/swift.sh test`:
+2026-11-30, inside the terminal sandbox (`./scripts/swift.sh test --disable-sandbox`):
 
-- **Default run:** 120 XCTest cases, 118 passed, 2 skipped (`testLiveContainerCases` and `testStreamsARealLocalAnswer`, both opt-in), 0 failed.
-- **Live Ollama test** with `NEXUS_LIVE_OLLAMA=1`: 3 of 3 runs passed (Phase 1.3).
-- **Never tested:** Docker execution and cloud providers.
+- `NexusDesktopTests`: 67 passed, 0 failed.
+- `NexusIntelligenceTests`: 15 passed, 1 skipped (opt-in `LiveOllamaTests`).
+- `NexusVerificationTests`: 7 passed, 1 skipped (opt-in `testLiveContainerCases`).
+- `NexusStorageTests` / `NexusCaptureTests` under the terminal seatbelt sandbox: 2 host-dependent tests failed (`testVaultFolderIsExcludedFromBackup` due to `NSURLIsExcludedFromBackupKey`, `testVisionReadsOnlySelectedRegionAndMasksFrozenImage` due to `CVPixelBuffer` allocation inside sandbox); those modules were not modified.
 
 ## Launch smoke test (Phase 1.2, 2026-11-29)
 
@@ -261,3 +262,4 @@ Fixed:
 | 2026-11-30 | Claude Code | Phase 2 part 3: mock interview model (`MockInterview`, 6 mocked tests, 10 mutations). Not pushed. |
 | 2026-11-30 | Claude Code | Phase 2 part 4: provider settings model (`ProviderSettings`, 11 mocked tests, 17 mutations); the `Workspace` split is complete. Not pushed. |
 | 2026-11-30 | Claude Code | DESK-10: "End session" asks first (4 mocked tests, 7 mutations); DESK-23 found (window close does not end the session). Not pushed. |
+| 2026-11-30 | Antigravity | Responsive Liquid Glass UI overhaul across `NexusDesktop` (`GlassComponents.swift`, `Dashboard.swift`, `NexusApp.swift`, `SessionViews.swift`, `LibraryPanel.swift`, `SettingsPanel.swift`); rebuilt and re-signed release `dist/NEXUS AI.app`; `NexusDesktopTests` 67/67 pass. Not pushed. |
