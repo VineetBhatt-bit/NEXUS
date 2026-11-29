@@ -7,14 +7,15 @@ This is the agent-independent continuity file. Any coding agent (Claude Code, Co
 | | |
 |---|---|
 | Last updated | 2026-11-29, by Claude Code |
-| Current phase | Phase 1.4 complete; screen-text over-redaction fixed (CAP-2, CAP-17, CAP-18); next: Workspace split (Phase 2) |
-| Overall completion | ≈ 33 % (see [PROJECT_STATUS.md](PROJECT_STATUS.md)) |
+| Current phase | Phase 2 in progress: storage and answering split out of `Workspace`; next: the remaining splits |
+| Overall completion | ≈ 36 % (see [PROJECT_STATUS.md](PROJECT_STATUS.md)) |
 
 ## Current project status
 
 - **All targets compile.**
 - **`scripts/build-app.sh` builds an ad-hoc-signed `dist/NEXUS AI.app`.** It launches and shows its main window.
 - **Real local inference works through the engine.** An opt-in integration test streams an answer from `qwen3-coder:30b` via `InferenceEngine` (Phase 1.3).
+- **The storage and answering flows are unit-tested** through injected fakes (Phase 2). These tests are mocked, not end-to-end.
 - **Not yet exercised in the running app:** individual pages, and the permission-gated features (microphone, speech, screen).
 - **Isolated code execution** has never run end to end, because no runner image has been built.
 - **Cloud providers** have never been called; the cloud path is mock-tested only.
@@ -24,50 +25,85 @@ Full findings: [PROJECT_AUDIT.md](PROJECT_AUDIT.md). That file is a snapshot of 
 
 ## Last completed task
 
-Screen-text over-redaction: CAP-2 (numbers), CAP-17 (email) and CAP-18 (Bearer), in `Sources/NexusCapture/ScreenPrivacy.swift`.
+Phase 2, part 1: split `Workspace` (`Sources/NexusDesktop/Workspace.swift`, previously about 480 lines) without changing the views.
 
 **What changed:**
-- **Numbers.** The old rule hid any 10–19 digit run. It is replaced by specific shapes:
-  - payment cards, checked against network prefixes and lengths plus Luhn
-  - phones: `+` or `00` international, national `0…`, North American with valid area and exchange codes, Indian mobile, and labelled phones including field names and Chinese and German labels
-  - Aadhaar (Verhoeff), IBAN (mod-97), and labelled bank account and UAN numbers
-  - WhatsApp links and numeric UPI IDs
-- **Email.** It now requires a real domain ending in one case. That rules out `q @ k.T`, `x@self.weight`, Ruby `@user.save` and Vue `@click.prevent`. It never crosses lines, skips ssh, `scheme://` and `[user@host]` forms and `git@…`, and hides the password in `email:password` lines.
-- **Bearer.** Only values that look generated (16+ characters, or 12+ hex characters) are hidden. CamelCase type names and placeholders are not. A `"Bearer " + token` concatenation counts as code, and `{token}` slots are references, except in configuration values.
-- **Example lines.** Lines starting with `Input:`, `Output:` or `Example` keep phone numbers and emails.
+- **`SavedData.swift` (new).** The vault, history, profile, consent and retention settings, and erase.
+  - Files and the Keychain are reached only through an injected `VaultService` (`DefaultVaultService` in the app).
+  - Store operations go through a `SessionStore` protocol, which `Vault` conforms to.
+  - `erase(keyWasMissing:)` returns `.erased` or `.keptBecauseKeyFound`.
+- **`AnswerSession.swift` (new).** Asking, streaming, cancelling, this session's turns per page, and saving finished answers. Inference goes through an injected `AnswerEngine`, which `InferenceEngine` conforms to.
+- **`Workspace.swift`.** Now a facade. It creates both models, forwards their properties under the old names, relays their `objectWillChange`, and routes their status messages to `message`. Capture, coding, mock and provider state stay here for now. Reformatted to one statement per line.
+- **DESK-4 fixed.** `busy` is cleared by the task that owns the run, so an early return in the save path can no longer leave the app busy.
+- **Erase racing other vault work** (found by review, fixed).
+  - Every erase changes a generation value. `reload`, `saveProfile`, `saveAnswer` and `delete` show nothing from the old store afterwards: no history, no profile, no confirmation and no error.
+  - Before this, an erase during a save could put the deleted history back on the History page until the next reload. That case was a regression from the split.
+  - The reload, profile-save and delete cases existed before the split.
+  - Erase also waits for every open under way, including one that starts while it checks the Keychain. Before this, such an open could create a new key and an empty vault after the erase, or bring back the key-missing warning (pre-existing).
+- **Settings no longer written at launch.** `SavedData.init` sets its stored values directly, so the `didSet` observers do not write them back to UserDefaults.
+- **`Tests/NexusDesktopTests` (new target, 38 tests, all mocked).**
+  - `TestDoubles.swift`:
+    - an in-memory key
+    - a vault service on a temporary file, with injectable failures and gates on `open()` and on the Keychain check
+    - `StoreGate`, which holds a store operation before it runs or after it finishes
+    - `FakeEngine`, and `HeldEngine`, which holds each answer until released
+    - a shared `WorkspaceTestCase` base class
+  - Every gate gives up after 5 s and fails the test in tearDown, so no test can hang the run. Test settings live in the test's temporary folder, not in `~/Library/Preferences`.
+  - **`WorkspaceFlowTests` (26 tests):**
+    - the shared first open
+    - erase racing an open, a Keychain check, a save, a reload (history and profile), a profile save and a delete
+    - the stale-key erase guard in all three cases: the key is back, its state cannot be checked, or it is back but the vault will not open
+    - erase of unreadable history; an incomplete erase remembered across launches, and then retried
+    - init writing nothing to UserDefaults; retention expiry; the loaded profile reaching Live requests
+    - "Answer shown but not saved" not counted as a failure, DESK-4, and an answer cancelled while the vault opens not being saved
+    - a deleted answer: removed from the vault, history and session; the cache cleared; not sent again, with a positive control (DESK-6)
+    - Live-only context and the profile switch off
+    - inference errors
+  - **`WorkspaceFacadeTests` (12 tests):**
+    - change notifications from both models arriving once, synchronously and before each change (the SwiftUI contract), including a streamed token
+    - the authorization message, and the end-session and cancel messages
+    - ending a session withdrawing cloud consent, cloud context and the Live switches, and forgetting earlier turns
+    - a cancelled run that finishes late not ending the new run
+    - all erase outcomes
+    - mock reviews keeping the question and reply from when they were asked, and none for a failed answer
+    - the models being released
 
 **Verification:**
-- `RedactionTests` has 9 tests.
-- **First adversarial round.** Two reviewers probed the first narrowing with 3,778 lines. It removed most damage, but it introduced leaks:
-  - cards next to a CVV
-  - numbers at the end of a sentence
-  - `phoneNumber` field names
-  - national formats
-  - Aadhaar, IBAN and account numbers
-  - email followed by `:`
+- **Full suite:** 92 tests, 90 passed, 2 skipped (opt-in live tests), 0 failed. The desktop tests passed 3 of 3 repeated runs.
+- **Mutation check** on a scratch copy. 25 mutations each removed one fix, wiring point or reset; 23 were caught by exactly the matching tests.
+  - One survivor was a check that could not change any outcome. It was removed.
+  - The other exposed a weak test. The test now uses an empty vault and catches it.
+  - Removing the shared first open now fails its test instead of hanging the run.
+- **App relaunch after the final changes:**
+  - `script/build_and_run.sh` built and launched `dist/NEXUS AI.app`, and the process stayed up.
+  - The main window was reported on screen at 1800×1130, probably a restored size. A first check limited to on-screen windows, run 24 s after launch, found none; listing all windows found it.
+  - The only connection was to Ollama on loopback, and there were no crash reports.
+  - Pages were not clicked through.
+- **Independent review, first round:** confirmed no behaviour change in any public flow, no retain cycle and correct change notifications. It found the erase-during-save regression (medium), a test that could hang, init writing defaults, and missing facade tests. All are fixed above.
+- **Independent review, second round:** two reviewers (behaviour, test quality), each finding checked by a separate verifier. No production bug in the new code. 12 confirmed test gaps (for example, the relay test passed without the answer relay, and the deleted-answer test had no positive control) and 2 pre-existing erase races. All are fixed above.
 
-  It also left some damage: dates after "contact", and `"Bearer " + token`. All of these are fixed.
-- **Final result on all reviewer corpora:**
+**Caveats:**
+- These are unit tests with fakes, not end-to-end checks of the running app.
+- `SettingsPanel` still writes `localModel` to `UserDefaults.standard` directly, because the views were left unchanged.
+- **Leftover test preference files.** Earlier runs in this session (mine and the reviewers') left about 4,950 empty `nexus-tests-*.plist` files in `~/Library/Preferences`. New runs no longer add any. Deleting them is the owner's call:
 
-  | Corpus | Codex | Final |
-  |---|---|---|
-  | Ordinary lines altered | 158 / 252, 294 / 448, 3000 / 3000 | 0, 12, 55 |
-  | Leak lines changed | 43 / 207, 244 / 294 | 134, 229 |
-
-  The 12 remaining are mostly intended redactions: fixture emails, a Basic credential, real phones. The 55 are rows of four 4-digit numbers that happen to form valid cards, about 3%.
-- **Probe corpora** (`scratchpad/probe/`) are not committed. They contain realistic fake secrets that could trip secret scanning.
-- **Remaining known gaps** are listed in `docs/CAPTURE.md`.
+  ```bash
+  find ~/Library/Preferences -maxdepth 1 -name 'nexus-tests-*.plist' -delete
+  ```
 
 ## Earlier in this session
 
+- **CAP-2, CAP-17 and CAP-18, screen-text over-redaction** (`ffc8f0b`, `Sources/NexusCapture/ScreenPrivacy.swift`).
+  - The rule that hid any 10–19 digit run is replaced by specific shapes: cards (network prefix, length, Luhn), several phone formats, Aadhaar (Verhoeff), IBAN (mod-97), and labelled bank account and UAN numbers.
+  - Email needs a real domain; Bearer values must look generated; `Input:`, `Output:` and `Example` lines keep test data.
+  - After two adversarial rounds, ordinary lines altered fell from 158/252, 294/448 and 3000/3000 (Codex) to 0, 12 and 55. Leak lines caught: 134 of 207. The 55 are rows of four 4-digit numbers that form valid cards, about 3%.
+  - Probe corpora (`scratchpad/probe/`) are not committed, because they contain realistic fake secrets. Remaining gaps are in `docs/CAPTURE.md`.
 - **DESK-6, context scoped per page** (`3f419a4`). `RequestBuilder` attaches screen text, image and profile only to Live requests. History is per page. Deleting an answer removes it from later prompts. This completed Phase 1.4.
 - **STO-4, erase** (`5ac7856`). The key is destroyed first, then the files are deleted, never folders. The vault is excluded from Time Machine. Older backups still hold the database and the key (STO-2).
 - **STO-1 and DESK-8, lost vault key and unreadable records** (`382bc02`).
   - A new key is created only when the store definitely has no records; otherwise `vaultKeyMissing`.
   - Unreadable records are skipped and counted.
   - The app warns, offers Check again, and loads history and profile independently.
-## Earlier in this session
-
 - **CAP-1, screen-text redaction** (`6d031c5`). Moved into `Sources/NexusCapture/ScreenPrivacy.swift`, with token formats, in-place value redaction and an assignment classifier. Covered by `RedactionTests`.
 
   On 459 adversarial probe lines:
@@ -94,16 +130,15 @@ Screen-text over-redaction: CAP-2 (numbers), CAP-17 (email) and CAP-18 (Bearer),
 
 2026-11-29, Swift 6.4.2 with the Xcode 27.2 SDK.
 
-- `./scripts/swift.sh build` compiles all targets, with 2 pre-existing warnings:
-  - `LibraryPanel.swift:30` (DESK-15)
-  - `Workspace.swift:326` (the weak/strong `self` capture in the generation task)
-- `./scripts/build-app.sh release` produces `dist/NEXUS AI.app`: arm64, ad-hoc signed with the hardened runtime, 4 usage strings embedded. It passes `codesign --verify --strict`.
+- `./scripts/swift.sh build` compiles all targets, with 1 pre-existing warning: `LibraryPanel.swift:30` (DESK-15). The Phase 2 split removed the `Workspace` weak/strong `self` warning.
+- `script/build_and_run.sh` (debug bundle) built and launched the app after the Phase 2 split.
+- `./scripts/build-app.sh release` (last run in Phase 1.2) produces `dist/NEXUS AI.app`: arm64, ad-hoc signed with the hardened runtime, 4 usage strings embedded. It passes `codesign --verify --strict`.
 
 ## Latest verified tests
 
 2026-11-29, full suite via `./scripts/swift.sh test`:
 
-- **Default run:** 54 XCTest cases, 52 passed, 2 skipped (`testLiveContainerCases` and `testStreamsARealLocalAnswer`, both opt-in), 0 failed.
+- **Default run:** 92 XCTest cases, 90 passed, 2 skipped (`testLiveContainerCases` and `testStreamsARealLocalAnswer`, both opt-in), 0 failed.
 - **Live Ollama test** with `NEXUS_LIVE_OLLAMA=1`: 3 of 3 runs passed (Phase 1.3).
 - **Never tested:** Docker execution and cloud providers.
 
@@ -125,7 +160,8 @@ Screen-text over-redaction: CAP-2 (numbers), CAP-17 (email) and CAP-18 (Bearer),
 
 | Commit | Summary |
 |---|---|
-| (this commit) | Stop screen-text redaction from damaging code and problem data (CAP-2, CAP-17, CAP-18) |
+| (this commit) | Split Workspace into storage and answering models with injected dependencies (Phase 2, DESK-4) |
+| `ffc8f0b` | Stop screen-text redaction from damaging code and problem data (CAP-2, CAP-17, CAP-18) |
 | `3f419a4` | Scope attached context and history to their page (DESK-6, INT-18, DESK-20) |
 | `5ac7856` | Erase destroys the vault key and deletes its files (STO-4) |
 | `382bc02` | Refuse to replace a lost vault key; skip unreadable records (STO-1, DESK-8) |
@@ -156,7 +192,7 @@ Screen-text over-redaction: CAP-2 (numbers), CAP-17 (email) and CAP-18 (Bearer),
 
 See [DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md). The next items in order:
 
-1. Phase 2: split `Workspace` into focused models with injected dependencies. This lets the untested storage and context flows from Phase 1.4 get unit tests.
+1. Phase 2, continued: split the coding and verification, mock interview and provider settings state out of `Workspace`.
 2. The owner clicks through every page and triggers the microphone and screen permission prompts once by hand, and the results are recorded.
 3. Phase 5 work on INT-2: set `num_ctx` deliberately, now that a 4,096-token default has been observed.
 
@@ -179,6 +215,7 @@ Fixed:
 - STO-4 (erase) in Phase 1.4, for this Mac. See STO-2 for backups.
 - DESK-6, INT-18 and DESK-20 (context and history scoped to their page) in Phase 1.4.
 - CAP-2, CAP-17 and CAP-18 (over-redaction of numbers, `@` and Bearer prose) after Phase 1.4. Known gaps are in docs/CAPTURE.md.
+- DESK-4 (`busy` stuck after an early return in the save path) in Phase 2, with a regression test.
 
 ## Outstanding dependencies and blockers
 
@@ -188,24 +225,17 @@ Fixed:
 - **Cloud provider keys** (owner). None configured; only needed for live cloud tests.
 - **GitHub remote.** Not configured. Do not add one or push without owner approval.
 
-## Exact next steps (Phase 2: split `Workspace`)
+## Exact next steps (Phase 2, continued)
 
-1. **Split the view model.** `Sources/NexusDesktop/Workspace.swift` (about 450 lines, about 40 published properties) becomes focused models: session/answer, capture bindings, coding/verification, mock interview, provider settings, and storage (vault, history, profile, erase).
-2. **Inject dependencies through small protocols,** so each model can be unit-tested without the app, the real Keychain or Ollama:
-   - the inference engine
-   - `VaultKeySource` and the vault URL
-   - the capture controller
-3. **Write unit tests for the flows from Phase 1.4** that are verified only by reading so far:
-   - the shared first open, and the open-during-erase generation check (STO-1/STO-4)
-   - the stale-key erase guard
-   - "Answer shown but not saved" not counting as a failure
-   - deleting an answer removing its turn from `conversation` (DESK-6)
-   - DESK-4: the `busy` flag stuck after an early return in the save path
-4. **Keep the UI's behaviour unchanged.** Rebuild with `./scripts/build-app.sh` and smoke-launch.
+1. **Coding and verification model.** Move `language`, `draftCode`, `caseRows`, `report`, `checking`, `checkTask`, `verify` and `cancelCheck` out of `Workspace` into a model with the verifier injected, and test cancel and the result states with a fake runner.
+2. **Mock interview model.** Move `mockTopic`, `mockIndex`, `candidate`, `mockReviews` and `mockQuestion`, and the recording of reviews (today an `onAnswer` closure in `Workspace.ask`) into a model, and test that a review is recorded only for a completed mock answer.
+3. **Provider settings model.** Move `config`, `models`, `modelStatus`, `loadingModels`, `saveProvider` and `refreshModels` into a model with injected `UserDefaults`. Route `SettingsPanel`'s direct `UserDefaults.standard` write for `localModel` through it.
+4. **Then the rest of Phase 2:** keep view-local state across navigation (DESK-5, DESK-21), the permissions onboarding view (CAP-13), and a confirmation before "End session" (DESK-10).
+5. **Keep the UI's behaviour unchanged.** Run the full suite, rebuild with `script/build_and_run.sh`, and smoke-launch.
 
 ## Session log
 
 | Date | Agent | Summary |
 |---|---|---|
 | 2026-11-29 | OpenAI Codex | Built the initial tree in parallel sub-sessions (about 10 minutes). Stopped before compiling the app or packaging. |
-| 2026-11-29 | Claude Code | Audit. Commits `0a26599` (baseline), `c0a5e81` (.gitignore), `f7d2138` (Phase 0 documents), `4bd7e5c` (build fix), `6da4fe6` (app bundle), `c20ba1d` (live Ollama test, 3/3 passes), `6d031c5` (CAP-1 redaction rewrite, adversarially probed), `382bc02` (STO-1/DESK-8 lost-key refusal), `5ac7856` (STO-4 erase), `3f419a4` (DESK-6, Phase 1.4 complete), and CAP-2/17/18 (redaction no longer damages code; two adversarial rounds, about 3,800 probe lines). |
+| 2026-11-29 | Claude Code | Audit. Commits `0a26599` (baseline), `c0a5e81` (.gitignore), `f7d2138` (Phase 0 documents), `4bd7e5c` (build fix), `6da4fe6` (app bundle), `c20ba1d` (live Ollama test, 3/3 passes), `6d031c5` (CAP-1 redaction rewrite, adversarially probed), `382bc02` (STO-1/DESK-8 lost-key refusal), `5ac7856` (STO-4 erase), `3f419a4` (DESK-6, Phase 1.4 complete), `ffc8f0b` (CAP-2/17/18: redaction no longer damages code; two adversarial rounds, about 3,800 probe lines), and the Phase 2 `Workspace` split (storage and answering models, 38 mocked tests, DESK-4 and erase races fixed, two review rounds, 25 mutations). |

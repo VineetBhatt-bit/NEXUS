@@ -39,10 +39,12 @@ These are not made by a coding agent. Each phase that depends on one says so.
 
 ## Phase 2 — Application foundation
 
-- **Split `Workspace`** into focused models (session, capture, coding, mock, provider settings, storage) with injected dependencies, so they can be unit-tested. The storage flows added in Phase 1.4 need tests once this lands: the shared first open, the stale-key erase guard, and save-error reporting.
+- **Split `Workspace`** into focused models with injected dependencies, so they can be unit-tested.
+  - **Done:** storage (`SavedData`, injected `VaultService`) and answering (`AnswerSession`, injected `AnswerEngine`). `Workspace` is now a facade, and the views are unchanged. `WorkspaceFlowTests` and `WorkspaceFacadeTests` (38 mocked tests) cover the Phase 1.4 flows: the shared first open, erase racing an open, a save, a reload, a profile save or a delete, the stale-key erase guard, an incomplete erase, save-error reporting, a deleted answer leaving later prompts, and the facade's change notifications and messages.
+  - **Remaining:** coding and verification, mock interview, and provider settings. `SettingsPanel` still writes `localModel` to `UserDefaults.standard` directly.
 - **Move view-local state that must survive navigation** into models: DESK-5, DESK-21.
 - **Add a permissions onboarding view** showing Microphone, Speech Recognition and Screen Recording state, with links to System Settings (CAP-13).
-- **Fix the session controls:** confirm before "End session" (DESK-10), and fix the `busy` early return (DESK-4).
+- **Fix the session controls:** confirm before "End session" (DESK-10). The `busy` early return (DESK-4) is fixed, with a regression test.
 - **Formatting:** reformat touched files to one statement per line. No mass reformat of untouched files.
 
 ## Phase 3 — Audio and transcription

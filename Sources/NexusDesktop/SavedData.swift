@@ -1,0 +1,323 @@
+// Copyright (c) 2026 Vineet Bhatt
+import Foundation
+import NexusStorage
+
+/// The vault operations this model uses. `Vault` provides them; tests wrap a `Vault` so
+/// that an operation can be held at a chosen point.
+protocol SessionStore: AnyObject, Sendable {
+    func save(_ entry: SessionEntry) async throws
+    func sessions() async throws -> SessionHistory
+    func saveProfile(_ text: String) async throws
+    func profile() async throws -> String
+    func delete(_ id: UUID) async throws
+    func expire(before date: Date) async throws
+}
+
+extension Vault: SessionStore {}
+
+/// Opens and erases the encrypted vault. Production uses the default location and the
+/// login keychain; tests use a temporary file and an in-memory key.
+protocol VaultService: Sendable {
+    func open() throws -> any SessionStore
+    func erase() throws
+    /// True when no vault key exists. Throws when the key's state cannot be checked.
+    func keyIsAbsent() throws -> Bool
+}
+
+struct DefaultVaultService: VaultService {
+    func open() throws -> any SessionStore {
+        try Vault.openDefault()
+    }
+
+    func erase() throws {
+        try Vault.erase(at: Vault.defaultURL(), keys: KeychainVaultKeys())
+    }
+
+    func keyIsAbsent() throws -> Bool {
+        try KeychainVaultKeys().existingKey() == nil
+    }
+}
+
+/// What an erase did.
+enum EraseOutcome: Equatable {
+    case erased
+    /// The key turned up after the warning that led to the confirmation, so nothing was
+    /// deleted.
+    case keptBecauseKeyFound
+}
+
+/// Saved answers and the profile in the encrypted vault, and the state of that vault.
+///
+/// Messages for the status line go through `report`. Everything that touches files or the
+/// Keychain goes through the injected `VaultService`, so this model can be unit-tested.
+@MainActor
+final class SavedData: ObservableObject {
+    enum Keys {
+        static let saveHistory = "saveHistory"
+        static let retention = "retention"
+        static let hasVault = "hasVault"
+        static let eraseIncomplete = "eraseIncomplete"
+    }
+
+    @Published var history = [SessionEntry]()
+    @Published var profile = ""
+    /// The profile as last saved or loaded: what Live requests may attach.
+    @Published var sessionProfile = ""
+    @Published var consentToSave = false {
+        didSet { defaults.set(consentToSave, forKey: Keys.saveHistory) }
+    }
+    @Published var retention = 7 {
+        didSet { defaults.set(retention, forKey: Keys.retention) }
+    }
+    /// Saved history exists but its Keychain key is gone (STO-1). Saving is unavailable
+    /// until the key is restored or the unreadable history is deleted.
+    @Published var vaultKeyMissing = false
+    /// An erase destroyed the key but could not delete every file. Persisted so the next
+    /// launch does not suggest restoring a key that was destroyed on purpose.
+    @Published var eraseIncomplete = false {
+        didSet { defaults.set(eraseIncomplete, forKey: Keys.eraseIncomplete) }
+    }
+
+    private let service: VaultService
+    private let defaults: UserDefaults
+    private let report: @MainActor (String) -> Void
+    private var vault: (any SessionStore)?
+    private var opening: Task<any SessionStore, Error>?
+    private var erasing = false
+    /// Changed by every erase. Work that started before the change must not put anything
+    /// from the old store on screen afterwards, or install its connection, because the
+    /// store's files are deleted.
+    private var storageGeneration = UUID()
+
+    init(service: VaultService, defaults: UserDefaults, report: @escaping @MainActor (String) -> Void) {
+        self.service = service
+        self.defaults = defaults
+        self.report = report
+        // Set the stored values directly, so the `didSet` observers do not write the
+        // values just read back to UserDefaults.
+        _consentToSave = Published(initialValue: defaults.bool(forKey: Keys.saveHistory))
+        _retention = Published(initialValue: defaults.object(forKey: Keys.retention) as? Int ?? 7)
+        _eraseIncomplete = Published(initialValue: defaults.bool(forKey: Keys.eraseIncomplete))
+    }
+
+    /// A vault has been opened on this Mac before, so history may exist.
+    var hasVault: Bool {
+        defaults.bool(forKey: Keys.hasVault)
+    }
+
+    /// This model holds an open connection. For tests.
+    var isOpen: Bool {
+        vault != nil
+    }
+
+    func database() async throws -> any SessionStore {
+        if let vault {
+            return vault
+        }
+        guard !erasing else { throw StorageError.database("Saved data is being erased.") }
+        let generationAtStart = storageGeneration
+        // Callers that arrive while the vault is opening share that one open, so two
+        // first-time opens cannot race each other.
+        if let opening {
+            let opened = try await opening.value
+            try checkNotErased(since: generationAtStart)
+            return opened
+        }
+        let service = self.service
+        let task = Task.detached { try service.open() }
+        opening = task
+        defer { opening = nil }
+        let keyWasMissing = vaultKeyMissing
+        do {
+            let opened = try await task.value
+            try checkNotErased(since: generationAtStart)
+            vault = opened
+            vaultKeyMissing = false
+            eraseIncomplete = false
+            defaults.set(true, forKey: Keys.hasVault)
+            if keyWasMissing {
+                report("The encryption key was found. Saved history is readable again.")
+            }
+            return opened
+        } catch StorageError.vaultKeyMissing(let records) {
+            vaultKeyMissing = true
+            throw StorageError.vaultKeyMissing(records: records)
+        }
+    }
+
+    /// Wait until no open is under way, including opens that start while waiting.
+    private func finishOpens() async {
+        var finished: Task<any SessionStore, Error>?
+        while let current = opening, current != finished {
+            _ = try? await current.value
+            finished = current
+        }
+    }
+
+    private func checkNotErased(since generation: UUID) throws {
+        guard generation == storageGeneration else {
+            throw StorageError.database("Saved data was erased while it was being opened.")
+        }
+    }
+
+    /// No erase has started since `generation` was read.
+    private func unchanged(since generation: UUID) -> Bool {
+        generation == storageGeneration
+    }
+
+    /// Load history and the profile independently, so that a problem with one does not
+    /// hide the other (DESK-8). Nothing is shown if saved data is erased meanwhile.
+    func reload() async {
+        let store: any SessionStore
+        do {
+            store = try await database()
+        } catch {
+            report(error.localizedDescription)
+            return
+        }
+        let generation = storageGeneration
+        var problems: [String] = []
+        do {
+            try await store.expire(before: Date().addingTimeInterval(-Double(retention) * 86400))
+            let loaded = try await store.sessions()
+            guard unchanged(since: generation) else { return }
+            history = loaded.entries
+            let skipped = loaded.unreadableCount
+            if skipped > 0 {
+                let noun = skipped == 1 ? "answer could" : "answers could"
+                problems.append("\(skipped) saved \(noun) not be read and \(skipped == 1 ? "was" : "were") skipped.")
+            }
+        } catch {
+            problems.append(error.localizedDescription)
+        }
+        do {
+            let text = try await store.profile()
+            guard unchanged(since: generation) else { return }
+            profile = text
+            sessionProfile = text
+        } catch StorageError.invalidRecord {
+            problems.append("The saved profile could not be decrypted.")
+        } catch {
+            problems.append(error.localizedDescription)
+        }
+        guard unchanged(since: generation) else { return }
+        if !problems.isEmpty {
+            report(problems.joined(separator: " "))
+        }
+    }
+
+    func saveProfile() async {
+        let text = profile
+        let store: any SessionStore
+        do {
+            store = try await database()
+        } catch {
+            report(error.localizedDescription)
+            return
+        }
+        // If saved data is erased meanwhile, the erase deleted what was written and its
+        // own message stands, so neither a confirmation nor an error is shown.
+        let generation = storageGeneration
+        do {
+            try await store.saveProfile(text)
+        } catch {
+            if unchanged(since: generation) {
+                report(error.localizedDescription)
+            }
+            return
+        }
+        guard unchanged(since: generation) else { return }
+        sessionProfile = text
+        report("Confirmed profile saved in the encrypted vault.")
+    }
+
+    /// Save a completed answer, unless saving was switched off or the caller no longer
+    /// wants it (the run was cancelled) while the vault was opening. The refreshed
+    /// history is shown only if the caller still wants it and nothing was erased meanwhile.
+    func saveAnswer(_ entry: SessionEntry, stillWanted: @MainActor () -> Bool) async throws {
+        guard consentToSave else { return }
+        let store = try await database()
+        guard consentToSave && stillWanted() else { return }
+        let generation = storageGeneration
+        let entries: [SessionEntry]
+        do {
+            try await store.save(entry)
+            entries = try await store.sessions().entries
+        } catch {
+            // An erase meanwhile deleted the store, so a failure here is expected.
+            guard unchanged(since: generation) else { return }
+            throw error
+        }
+        guard unchanged(since: generation) && stillWanted() else { return }
+        history = entries
+    }
+
+    func delete(_ entry: SessionEntry) async throws {
+        let store = try await database()
+        let generation = storageGeneration
+        do {
+            try await store.delete(entry.id)
+        } catch {
+            // An erase meanwhile deleted the whole store, and reports that itself.
+            guard unchanged(since: generation) else { return }
+            throw error
+        }
+        history.removeAll { $0.id == entry.id }
+    }
+
+    /// Erase saved data: destroy the vault key, then delete the database files (STO-4).
+    /// This works whatever state the store is in, because it never needs to read it.
+    ///
+    /// `keyWasMissing` is the state the user saw when confirming. If the key was missing
+    /// then but is back now, or its state cannot be checked, nothing is deleted.
+    func erase(keyWasMissing: Bool) async throws -> EraseOutcome {
+        if keyWasMissing && !eraseIncomplete {
+            do {
+                _ = try await database()
+                await reload()
+                return .keptBecauseKeyFound
+            } catch StorageError.vaultKeyMissing {
+                // Still unreadable: erase as confirmed.
+            } catch {
+                let service = self.service
+                let keyAbsent = try await Task.detached { try service.keyIsAbsent() }.value
+                guard keyAbsent else { throw error }
+            }
+        }
+        // Let every open under way finish first, including one that started while the key
+        // was being checked. Otherwise it could create a new key and an empty vault after
+        // the old ones are deleted. There is no suspension between this and `erasing`.
+        await finishOpens()
+        // From here on, no open may start, or install a connection to the files being
+        // deleted.
+        erasing = true
+        storageGeneration = UUID()
+        vault = nil
+        defer {
+            erasing = false
+            storageGeneration = UUID()
+            vault = nil
+        }
+        let service = self.service
+        do {
+            try await Task.detached { try service.erase() }.value
+        } catch StorageError.eraseIncomplete(let reason) {
+            // The key is gone, so nothing saved can be shown again.
+            clearFromScreen()
+            eraseIncomplete = true
+            vaultKeyMissing = true
+            throw StorageError.eraseIncomplete(reason)
+        }
+        clearFromScreen()
+        vaultKeyMissing = false
+        eraseIncomplete = false
+        defaults.set(false, forKey: Keys.hasVault)
+        return .erased
+    }
+
+    private func clearFromScreen() {
+        profile = ""
+        sessionProfile = ""
+        history = []
+    }
+}
