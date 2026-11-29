@@ -1,11 +1,41 @@
+# macOS
 .DS_Store
+
+# Swift / Xcode build output
 .build/
 .swiftpm/
-dist/
-.env
-.env.*
-*.p12
-*.p8
-*.sqlite*
+DerivedData/
 *.xcuserstate
 xcuserdata/
+
+# Release artifacts (built locally or in CI, never committed)
+dist/
+*.app/
+*.dmg
+*.xcarchive/
+*.cdx.json
+
+# Secrets and environment (keep the template)
+.env
+.env.*
+!.env.example
+
+# Signing material
+*.p12
+*.p8
+*.pem
+*.key
+*.cer
+*.mobileprovision
+*.provisionprofile
+*.keychain
+*.keychain-db
+
+# Local user data
+*.sqlite*
+
+# Local coding-agent and editor state
+.claude/worktrees/
+.claude/settings.local.json
+.idea/
+.vscode/
