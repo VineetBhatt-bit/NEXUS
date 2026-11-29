@@ -27,6 +27,15 @@ enum Page: String, CaseIterable, Identifiable {
         case .about: return "info.circle"
         }
     }
+    /// The pages that send questions. Other pages never do.
+    var requestOrigin: RequestOrigin? {
+        switch self {
+        case .live: return .live
+        case .coding: return .coding
+        case .mock: return .mock
+        default: return nil
+        }
+    }
 }
 
 @MainActor
@@ -81,6 +90,9 @@ final class Workspace: ObservableObject {
     }
     private var opening: Task<Vault, Error>?
     private var erasing = false
+    /// Completed turns of this session, tagged with their page, so each page's requests
+    /// see only that page's history.
+    private var conversation: [ConversationTurn] = []
     private var generation: Task<Void, Never>?, checkTask: Task<Void, Never>?
     private var serial = UUID()
     /// Changed by every erase. An open that started before the change must not install its
@@ -196,6 +208,8 @@ final class Workspace: ObservableObject {
             try await store.delete(entry.id)
             history.removeAll { $0.id == entry.id }
             current.removeAll { $0.id == entry.id }
+            // A deleted answer must not be sent as an earlier turn again.
+            conversation.removeAll { $0.id == entry.id }
             await engine.clearCache()
         } catch { message = error.localizedDescription }
     }
@@ -278,10 +292,21 @@ final class Workspace: ObservableObject {
     func ask(_ prompt: String, as interviewMode: InterviewMode, page origin: Page, image: Data? = nil) {
         guard !busy, !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         if interviewMode == .live && !authorized { message = "Confirm that live assistance is authorized."; return }
-        let captured = useOCR ? [capture.screenSummary, capture.screenText].joined(separator: "\n") : ""
-        let request = InterviewRequest(question: prompt, mode: interviewMode, language: language.displayName,
-            history: current.suffix(6).map { InterviewTurn(question: $0.question, answer: $0.answer) },
-            resume: useProfile ? sessionProfile : "", screen: captured, image: useImage ? image : nil)
+        guard let requestOrigin = origin.requestOrigin else { return }
+        // The Live page's switches attach context to Live requests only (DESK-6).
+        let attachments = LiveAttachments(
+            screen: useOCR ? [capture.screenSummary, capture.screenText].joined(separator: "\n") : "",
+            image: useImage ? image : nil,
+            profile: useProfile ? sessionProfile : ""
+        )
+        let request = RequestBuilder.request(
+            question: prompt,
+            mode: interviewMode,
+            language: language.displayName,
+            origin: requestOrigin,
+            conversation: conversation,
+            live: attachments
+        )
         let selectedConfig = config
         let run = UUID()
         serial = run; busy = true; runKind = origin; answer = ""; message = ""; route = "Selecting model"
@@ -307,6 +332,9 @@ final class Workspace: ObservableObject {
                     firstTokenMS: timing.first, elapsedMS: (ProcessInfo.processInfo.systemUptime - start) * 1000)
                 current.append(entry)
                 if current.count > 100 { current.removeFirst() }
+                conversation.append(ConversationTurn(id: entry.id, origin: requestOrigin,
+                                                     turn: InterviewTurn(question: prompt, answer: answer)))
+                if conversation.count > 100 { conversation.removeFirst() }
                 if origin == .mock { mockReviews.append(MockReview(question: selectedMock, response: selectedReply, feedback: answer)) }
                 var saveProblem: String?
                 if keepRecord && consentToSave {
@@ -347,7 +375,7 @@ final class Workspace: ObservableObject {
     }
     func end() {
         cancelAnswer(); cancelCheck(); capture.stopAll(); capture.clearTranscript()
-        question = ""; answer = ""; route = ""; current = []; authorized = false
+        question = ""; answer = ""; route = ""; current = []; conversation = []; authorized = false
         useOCR = false; useImage = false; useProfile = false; config.cloudConsent = false; config.cloudContext = []
         config.mode = .local
         candidate = ""; mockReviews = []; mockIndex = 0
