@@ -18,6 +18,15 @@ bash scripts/swift.sh test
 bash scripts/swift.sh test --filter InferenceTests
 ```
 
+To build and run the app bundle (ad-hoc signed, output in the git-ignored `dist/`):
+
+```bash
+./scripts/build-app.sh            # release build of "dist/NEXUS AI.app"
+./script/build_and_run.sh         # debug build; quits a running copy, then opens the new one
+```
+
+The bundle carries `packaging/Info.plist`. macOS needs its usage strings before it will grant microphone, speech or screen access, so test permission-gated features from the bundle, not from `swift run`.
+
 - `swift test` builds every target, so a compile error in `NexusDesktop` blocks all tests.
 - The first run of the Vision OCR test takes about 30 s.
 - Live container tests are opt-in. They need a built runner image (`scripts/verification-build.sh core|full`) and `NEXUS_VERIFY_LIVE=core|full`.

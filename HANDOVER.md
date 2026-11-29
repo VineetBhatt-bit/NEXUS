@@ -7,60 +7,86 @@ This is the agent-independent continuity file. Any coding agent (Claude Code, Co
 | | |
 |---|---|
 | Last updated | 2026-11-29, by Claude Code |
-| Current phase | Phase 1.1 complete with this commit; Phase 1.2 next |
-| Overall completion | ≈ 30 % (see [PROJECT_STATUS.md](PROJECT_STATUS.md)) |
+| Current phase | Phase 1.2 complete with this commit; Phase 1.3 next |
+| Overall completion | ≈ 32 % (see [PROJECT_STATUS.md](PROJECT_STATUS.md)) |
 
 ## Current project status
 
-- **All targets compile,** including the SwiftUI desktop app (`NexusDesktop`).
-- **The desktop app has never been launched.** It has no `.app` bundle, so it has no Info.plist usage strings, and macOS permission requests for the microphone, speech and screen are expected to fail (DESK-3).
+- **All targets compile.**
+- **`scripts/build-app.sh` builds an ad-hoc-signed `dist/NEXUS AI.app`.** It launches and shows its main window.
+- **Individual pages and permission-gated features** (microphone, speech, screen) have not been exercised in the running app.
 - **Isolated code execution** has never run end to end, because no runner image has been built.
-- **Real model inference** has never been exercised through the engine.
+- **Real model inference** has never been exercised through the engine. The app only reads the Ollama model list at startup.
 - **Licence:** none adopted. **Publishing:** none.
 
 Full findings: [PROJECT_AUDIT.md](PROJECT_AUDIT.md). That file is a snapshot of the Codex baseline and is not updated.
 
 ## Last completed task
 
-Phase 1.1: fixed the desktop build.
+Phase 1.2: built the app bundle and ran a launch smoke test. Three files were added:
 
-- Changed the bare regex literal in `SessionViews.swift` to `#/…/#`.
-- Split 13 multi-variable property-wrapper declarations into one per line:
-  - `Workspace.swift`: 10
-  - `SessionViews.swift`: 1
-  - `LibraryPanel.swift`: 1
-  - `SettingsPanel.swift`: 1
-- Made `scripts/swift.sh` executable.
+| File | What it does |
+|---|---|
+| `scripts/build-app.sh [release\|debug]` | Builds `NexusDesktop` for arm64, assembles `dist/NEXUS AI.app` with `packaging/Info.plist` and a generated `Nexus.icns`, and signs it ad hoc with the hardened runtime and `packaging/entitlements.plist`. |
+| `scripts/make-icon.swift` | Renders `assets/mark.svg` into an `.iconset` using AppKit's built-in SVG support, with no third-party tools. `iconutil` then makes the `.icns`. |
+| `script/build_and_run.sh [debug\|release]` | The command behind the Codex "Run" action. It builds the bundle, quits a running copy (waiting up to 5 s for it to exit), and opens the new build. |
 
 ## Latest successful build
 
-2026-11-29, Swift 6.4.2 with the Xcode 27.2 SDK, via `./scripts/swift.sh build`.
+2026-11-29, Swift 6.4.2 with the Xcode 27.2 SDK.
 
-- **Result:** all targets compile.
-- **Two warnings remain**, both pre-existing:
-  - `Sources/NexusDesktop/LibraryPanel.swift:30`: a main-actor static method is called from `Task.detached`. This becomes an error in Swift 6 language mode (DESK-15).
-  - `Sources/NexusDesktop/Workspace.swift:179`: a `[weak self]` capture inside a task that already captures `self` strongly.
+- `./scripts/swift.sh build` compiles all targets, with 2 pre-existing warnings:
+  - `LibraryPanel.swift:30` (DESK-15)
+  - `Workspace.swift:179`
+- `./scripts/build-app.sh release` finishes in about 13 s.
+- **What the bundle check found:**
+
+  | Check | Result |
+  |---|---|
+  | Architecture | arm64 only |
+  | Bundle ID | `dev.vineetbhatt.nexusai` |
+  | Usage strings | All four present (microphone, speech, screen, system audio) |
+  | Signature | Ad hoc, flags `adhoc,runtime` |
+  | Entitlements | `com.apple.security.device.audio-input` |
+  | Icon | 121 KB `.icns` |
+  | `codesign --verify --strict` | Passes |
+  | Gatekeeper (`spctl --assess`) | Rejects it, as expected for ad hoc. A locally built copy still opens because it carries no quarantine flag. |
+
+## Launch smoke test (2026-11-29)
+
+**Verified:**
+- `open "dist/NEXUS AI.app"` starts `NexusDesktop` (about 130 MB resident).
+- The window server lists an on-screen 1180×790 window, the size the code requests.
+- The app holds a loopback connection to Ollama at `127.0.0.1:11434` (its startup inventory read) and no other TCP connections.
+- No crash reports were produced.
+
+**Not verified:**
+- **Visual content:** the window contents and the 12 sidebar pages. This shell has no Screen Recording or Accessibility permission, and none was requested.
+- **The unified log:** `log show` returns nothing from this shell, even for WindowServer.
+- **A real permission prompt.**
+
+**Observation:** in the first `script/build_and_run.sh` run, the newly opened copy exited within about 4 s and left no crash report. It did not reproduce in three further runs, including the same release-to-debug sequence. The cause is unknown. One possibility: the window was closed by hand, and the app quits when its last window closes (`NexusApp.swift`).
 
 ## Latest verified tests
 
 2026-11-29, full suite in the repository via `./scripts/swift.sh test`:
 
 - 23 XCTest cases: 22 passed, 1 skipped (`testLiveContainerCases`, opt-in), 0 failed.
-- The Vision OCR test took 28.1 s on its first run and 0.19 s once macOS had loaded its OCR model.
 - No real Ollama, Docker or cloud call has been tested. The 4 engine-level inference tests use a `URLProtocol` fixture.
 
 ## Recent commits
 
 | Commit | Summary |
 |---|---|
-| (this commit) | Fix desktop build: regex literal and multi-variable property wrappers |
+| (this commit) | Add app bundle, icon and build-and-run scripts |
+| `4bd7e5c` | Fix desktop build: regex literal and multi-variable property wrappers |
 | `f7d2138` | Add audit, status, roadmap and agent handover documents |
 | `c0a5e81` | Harden .gitignore for signing material and local state |
 | `0a26599` | Import Codex baseline unchanged |
 
 ## Active architectural decisions
 
-- **SwiftPM-only project, no Xcode project.** A script will assemble the `.app` bundle (Phase 1.2).
+- **SwiftPM-only project, no Xcode project.** `scripts/build-app.sh` assembles the `.app` bundle. The icon is generated from the SVG at build time, so no binary icon is committed.
 - **Module boundaries:**
   - capture: no network, no writes
   - intelligence: the only module with network access
@@ -76,15 +102,14 @@ Phase 1.1: fixed the desktop build.
 
 See [DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md). The next items in order:
 
-1. Write an app bundle script and do a launch smoke test (Phase 1.2).
-2. Run one real end-to-end answer from `qwen3-coder:30b` (Phase 1.3).
-3. Fix the priority privacy and data-loss defects: CAP-1 (high); STO-1/DESK-8, STO-4, DESK-6 (medium) (Phase 1.4).
+1. Run one real end-to-end answer from `qwen3-coder:30b` (Phase 1.3).
+2. Fix the priority privacy and data-loss defects: CAP-1 (high); STO-1/DESK-8, STO-4, DESK-6 (medium) (Phase 1.4).
+3. Click through every page, and trigger the microphone and screen permission prompts once by hand, recording the results.
 
 ## Known bugs (most important)
 
 | ID | Summary |
 |---|---|
-| DESK-3 / CAP-9 | There is no app bundle, so permission usage strings are missing at runtime. |
 | CAP-1 | Secret redaction misses environment-variable style keys. |
 | STO-1, DESK-8 | Silent re-keying makes history unreadable. |
 | STO-4 | Erase is not a cryptographic erase. |
@@ -93,7 +118,7 @@ See [DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md). The next items in order:
 | CAP-3 | Steady background noise keeps the speech gate open, so utterances end only at the 40 s cap. |
 | INT-4 | Hybrid fallback silently drops images. |
 
-Fixed: DESK-1 and DESK-2 (build), in Phase 1.1.
+Fixed: DESK-1 and DESK-2 (build) in Phase 1.1; DESK-3/CAP-9 (no bundle) in Phase 1.2, although a live permission prompt has not been observed yet.
 
 ## Outstanding dependencies and blockers
 
@@ -103,24 +128,20 @@ Fixed: DESK-1 and DESK-2 (build), in Phase 1.1.
 - **Cloud provider keys** (owner). None configured; only needed for live cloud tests.
 - **GitHub remote.** Not configured. Do not add one or push without owner approval.
 
-## Exact next steps (Phase 1.2)
+## Exact next steps (Phase 1.3)
 
-1. **Add `scripts/build-app.sh`.** It should:
-   - build `NexusDesktop` in release mode for arm64
-   - assemble `dist/NEXUS AI.app/Contents/{MacOS,Resources}`
-   - copy the binary and `packaging/Info.plist`
-   - sign it ad hoc with `codesign --force --options runtime --entitlements packaging/entitlements.plist --sign -`
-2. **Generate `Nexus.icns` from `assets/mark.svg`.** Render the iconset PNG sizes with a tool that is actually available on the machine; check AppKit/`NSImage`, `qlmanage` or `rsvg-convert` first. Then run `iconutil -c icns`. `Info.plist` already names `Nexus.icns`.
-3. **Create `script/build_and_run.sh`**, which `.codex/environments/environment.toml` already references. It runs the bundle script and opens the app.
-4. **Launch the app** and confirm:
-   - the main window renders and each sidebar page opens
-   - nothing errors in the unified log (`log show --predicate 'process == "NexusDesktop"' --last 5m`)
-   - a permission request shows NEXUS AI's own usage text
-5. **Record the result here and commit.** `dist/` is already ignored by git.
+1. **Add an opt-in live test** to `Tests/NexusIntelligenceTests`, skipped unless `NEXUS_LIVE_OLLAMA=1`. It should:
+   - call `InferenceEngine.localModels()` against the real Ollama
+   - send one short technical question through `InferenceEngine.answer` in local mode
+   - assert that text fragments stream and the generation completes
+   - record time to first token and total time
+2. **Watch memory.** `qwen3-coder:30b` takes 18 GB of a 24 GB machine, and the Colima `nexus` VM holds 3 GiB. Ask the owner before stopping the VM if memory pressure appears.
+3. **Run it:** `NEXUS_LIVE_OLLAMA=1 ./scripts/swift.sh test --filter InferenceTests`. Record the model, prompt, timings and outcome here. They are single-run observations, not benchmarks.
+4. **Commit,** then update PROJECT_STATUS.md.
 
 ## Session log
 
 | Date | Agent | Summary |
 |---|---|---|
 | 2026-11-29 | OpenAI Codex | Built the initial tree in parallel sub-sessions (about 10 minutes). Stopped before compiling the app or packaging. |
-| 2026-11-29 | Claude Code | Audit. Baseline commit `0a26599`, `.gitignore` commit `c0a5e81`, Phase 0 documents `f7d2138`. Phase 1.1 build fix: all targets compile, 22 pass and 1 skipped. |
+| 2026-11-29 | Claude Code | Audit. Baseline commit `0a26599`, `.gitignore` commit `c0a5e81`, Phase 0 documents `f7d2138`, Phase 1.1 build fix `4bd7e5c`, Phase 1.2 app bundle and launch smoke test. |
