@@ -1,0 +1,66 @@
+# CLAUDE.md — instructions for coding agents
+
+NEXUS AI is a native macOS (Apple Silicon) assistant for technical interview preparation and permitted live technical help. It is owned by Vineet Bhatt. Copyright (c) 2026 Vineet Bhatt.
+
+## Start and end of every session
+
+1. Read [HANDOVER.md](HANDOVER.md) first. It says what was done last and what to do next.
+2. Check [PROJECT_STATUS.md](PROJECT_STATUS.md) and [DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md) before choosing work.
+3. Before ending a session, update HANDOVER.md. Update PROJECT_STATUS.md after any milestone.
+
+## Build and test
+
+`xcode-select` on the development Mac points at Command Line Tools. Always go through the wrapper, which selects Xcode:
+
+```bash
+bash scripts/swift.sh build
+bash scripts/swift.sh test
+bash scripts/swift.sh test --filter InferenceTests
+```
+
+- `swift test` builds every target, so a compile error in `NexusDesktop` blocks all tests.
+- The first run of the Vision OCR test takes about 30 s.
+- Live container tests are opt-in. They need a built runner image (`scripts/verification-build.sh core|full`) and `NEXUS_VERIFY_LIVE=core|full`.
+- The live inference benchmark is `scripts/benchmark-inference.sh [trials]`. It needs a running Ollama.
+
+## Layout
+
+| Path | Responsibility |
+|---|---|
+| `Sources/NexusCapture` | Microphone, on-device speech, ScreenCaptureKit, Vision OCR, redaction. No network, no file writes. |
+| `Sources/NexusIntelligence` | Ollama and OpenAI-compatible streaming, routing, prompts, consent and context scoping. |
+| `Sources/NexusVerification` | Runs user code only inside hardened, network-less Docker containers. |
+| `Sources/NexusStorage` | AES-GCM encrypted SQLite vault and Keychain helpers. |
+| `Sources/NexusDesktop` | SwiftUI app. `Workspace.swift` is the view model that composes the libraries. |
+| `Sources/NexusBench`, `benchmarks/` | Benchmarks. Never commit invented numbers. |
+| `packaging/` | Info.plist, entitlements, verifier Dockerfile and `runner.py`. |
+
+Library modules must stay free of UI code.
+
+## Code conventions
+
+- **Swift 5 language mode** (tools 5.9):
+  - write regex literals as `#/…/#`, never bare `/…/`
+  - declare one variable per property-wrapper line (`@State`, `@Published`)
+- **Formatting:** one statement per line in new or modified code. No semicolon-joined statements, and keep lines under about 120 characters. Reformat a file you substantially touch. Do not mass-reformat untouched files.
+- **Concurrency:** UI state is `@MainActor`. Avoid new `@unchecked Sendable`. Where it is unavoidable, document the synchronisation.
+- **New source files** start with `// Copyright (c) 2026 Vineet Bhatt`.
+- **Dependencies:** add one only with a stated reason. Record its licence in the third-party notices file (not yet created; see DEVELOPMENT_ROADMAP.md, Phase 11).
+- **Tests:** every bug fix gets a regression test. Mocked tests must be labelled as such and never presented as end-to-end verification.
+
+## Hard rules
+
+- **Ownership.** Never attribute copyright or ownership to an AI agent or its vendor.
+- **Licensing.** Licensing and publishing are owner decisions. Do not change `LICENSE` or `NOTICE` terms, add a remote, push, or change repository visibility without explicit owner approval. Never force-push.
+- **No concealment features.** No code that hides the app from screen sharing or recording (for example `NSWindow.sharingType = .none`), evades proctoring, or conceals assistance from interviewers. Capture starts only from an explicit user action, after consent.
+- **Secrets.** API keys live only in the Keychain (`NexusStorage/Credentials.swift`). Never commit secrets, `.env` files, signing material or user session data.
+- **Cloud data.** Nothing goes to a cloud provider without the session-level cloud consent (checked on every request) and per-source context scope in `NexusIntelligence`.
+- **Untrusted text.** OCR text, transcripts, resumes and model output are untrusted. They never become instructions in a system prompt, shell commands or process arguments.
+- **Generated code** runs only through `NexusVerification` containers, never on the host.
+- **Honest reporting.** Never invent benchmark results, test results or completion claims. Report what is unverified.
+
+## Environment notes
+
+- **Development Mac:** Apple M4 Pro, 24 GB. Ollama runs on `127.0.0.1:11434` with `qwen3-coder:30b` (18 GB). Memory is tight when the Colima VM also runs.
+- **Colima:** the profile `nexus` (socket `~/.colima/nexus/docker.sock`) is the dedicated verifier VM. It mounts `$HOME` by default (VER-2).
+- **Signing:** there is no Developer ID, so only unsigned or ad-hoc local builds are possible.
