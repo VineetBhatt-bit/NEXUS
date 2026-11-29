@@ -7,6 +7,9 @@ public enum StorageError: LocalizedError {
     case keychain(OSStatus), database(String), invalidRecord
     /// The vault holds encrypted records, but its key is missing from the Keychain.
     case vaultKeyMissing(records: Int)
+    /// Erasing destroyed the key, but some files could not be deleted. They can no longer
+    /// be decrypted on this Mac.
+    case eraseIncomplete(String)
     public var errorDescription: String? {
         switch self {
         case .keychain(let status): return "Keychain access failed (\(status))."
@@ -18,6 +21,9 @@ public enum StorageError: LocalizedError {
                 + "(item “dev.vineetbhatt.nexusai”, account “vault-key-v1”). No new key was created, so the "
                 + "\(records) encrypted \(noun) on disk, including any saved profile, are unchanged. Restore the "
                 + "Keychain item and choose Check again in Privacy settings, or delete the unreadable history there."
+        case .eraseIncomplete(let reason):
+            return "The encryption key was destroyed, so saved data can no longer be read on this Mac, but some "
+                + "of its files could not be deleted (\(reason)). Choose Delete saved data again to retry."
         }
     }
 }
@@ -66,6 +72,14 @@ public enum Credentials {
         }
         guard status == errSecSuccess else { throw StorageError.keychain(status) }
         return key
+    }
+
+    /// Delete the vault key. Succeeds when there is no key to delete.
+    public static func deleteEncryptionKey() throws {
+        let status = SecItemDelete(query(vaultKeyAccount) as CFDictionary)
+        guard status == errSecSuccess || status == errSecItemNotFound else {
+            throw StorageError.keychain(status)
+        }
     }
 
     // Destination-specific account names prevent forwarding a saved key after an endpoint change.

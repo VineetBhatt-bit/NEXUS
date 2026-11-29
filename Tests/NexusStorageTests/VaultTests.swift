@@ -8,6 +8,8 @@ import XCTest
 private final class MemoryKeys: VaultKeySource {
     var stored: SymmetricKey?
     private(set) var created = 0
+    /// When set, `deleteKey()` fails as a Keychain error would.
+    var failDelete = false
 
     init(_ key: SymmetricKey? = nil) {
         stored = key
@@ -22,6 +24,13 @@ private final class MemoryKeys: VaultKeySource {
         let key = SymmetricKey(size: .bits256)
         stored = key
         return key
+    }
+
+    func deleteKey() throws {
+        if failDelete {
+            throw StorageError.keychain(-25308)
+        }
+        stored = nil
     }
 }
 
@@ -217,6 +226,104 @@ final class VaultTests: XCTestCase {
         let history = try await vault.sessions()
         XCTAssertEqual(history.entries.map(\.id), [older.id])
         XCTAssertEqual(history.unreadableCount, 600)
+    }
+
+    // STO-4: erasing destroys the key as well as the files, so copies elsewhere are unreadable.
+    func testEraseDestroysKeyAndFiles() async throws {
+        let keys = MemoryKeys()
+        let vault = try Vault.open(at: store, keys: keys)
+        try await vault.save(entry())
+        try await vault.saveProfile("profile text")
+        // A copy of the database taken before erasing, as a backup or snapshot would hold.
+        let backup = directory.appendingPathComponent("backup.sqlite")
+        try FileManager.default.copyItem(at: store, to: backup)
+
+        try Vault.erase(at: store, keys: keys)
+        XCTAssertNil(keys.stored, "The key survived the erase")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: store.path))
+
+        // The next open starts a fresh, empty vault with a new key.
+        let fresh = try Vault.open(at: store, keys: keys)
+        XCTAssertEqual(keys.created, 2)
+        let freshHistory = try await fresh.sessions()
+        XCTAssertTrue(freshHistory.entries.isEmpty)
+
+        // The backup copy cannot be read with the key the app now holds.
+        let newKey = try XCTUnwrap(keys.stored)
+        let restored = try Vault(url: backup, key: newKey)
+        let restoredHistory = try await restored.sessions()
+        XCTAssertTrue(restoredHistory.entries.isEmpty)
+        XCTAssertEqual(restoredHistory.unreadableCount, 1)
+        do {
+            _ = try await restored.profile()
+            XCTFail("The backup's profile was readable after erase")
+        } catch StorageError.invalidRecord {
+            // Expected.
+        }
+    }
+
+    func testEraseKeepsEverythingWhenTheKeyCannotBeDestroyed() async throws {
+        let keys = MemoryKeys()
+        let vault = try Vault.open(at: store, keys: keys)
+        try await vault.save(entry())
+        keys.failDelete = true
+
+        XCTAssertThrowsError(try Vault.erase(at: store, keys: keys))
+        XCTAssertNotNil(keys.stored)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: store.path), "Files were deleted while the key survived")
+    }
+
+    func testEraseDestroysTheKeyEvenWhenFilesCannotBeDeleted() async throws {
+        let folder = directory.appendingPathComponent("readonly", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let readonlyStore = folder.appendingPathComponent("sessions.sqlite")
+        let keys = MemoryKeys()
+        let vault = try Vault.open(at: readonlyStore, keys: keys)
+        try await vault.save(entry())
+
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path) }
+        XCTAssertThrowsError(try Vault.erase(at: readonlyStore, keys: keys)) { error in
+            guard case StorageError.eraseIncomplete = error else {
+                return XCTFail("Unexpected error: \(error)")
+            }
+        }
+        // The files remain, but without the key they can no longer be decrypted.
+        XCTAssertNil(keys.stored)
+
+        // A folder that cannot be marked for backup exclusion must not block opening or erasing.
+        XCTAssertNoThrow(try Vault.prepareDirectory(at: folder))
+    }
+
+    // Found in review: a store path that is a symlink to a folder must never delete the folder.
+    func testRemoveStoreRefusesToDeleteAFolder() throws {
+        let precious = directory.appendingPathComponent("Documents", isDirectory: true)
+        try FileManager.default.createDirectory(at: precious, withIntermediateDirectories: true)
+        let thesis = precious.appendingPathComponent("thesis.txt")
+        FileManager.default.createFile(atPath: thesis.path, contents: Data("work".utf8))
+        try FileManager.default.createSymbolicLink(at: store, withDestinationURL: precious)
+
+        XCTAssertThrowsError(try Vault.removeStore(at: store))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: thesis.path), "A folder outside the vault was deleted")
+        XCTAssertNotNil(try? FileManager.default.attributesOfItem(atPath: store.path), "Something was deleted")
+
+        let keys = MemoryKeys(SymmetricKey(size: .bits256))
+        XCTAssertThrowsError(try Vault.erase(at: store, keys: keys))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: thesis.path), "Erase deleted a folder outside the vault")
+    }
+
+    func testEraseWithoutAKeyStillRemovesFiles() throws {
+        FileManager.default.createFile(atPath: store.path, contents: Data("x".utf8))
+        let keys = MemoryKeys()
+        try Vault.erase(at: store, keys: keys)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: store.path))
+    }
+
+    func testVaultFolderIsExcludedFromBackup() throws {
+        let folder = directory.appendingPathComponent("support", isDirectory: true)
+        try Vault.prepareDirectory(at: folder)
+        let values = try folder.resourceValues(forKeys: [.isExcludedFromBackupKey])
+        XCTAssertEqual(values.isExcludedFromBackup, true)
     }
 
     func testRemoveStoreDeletesDatabaseAndJournalFiles() throws {

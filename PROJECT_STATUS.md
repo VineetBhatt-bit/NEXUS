@@ -5,10 +5,10 @@ Copyright (c) 2026 Vineet Bhatt.
 | | |
 |---|---|
 | Last updated | 2026-11-29 |
-| Based on | Phase 1.4 STO-1/DESK-8 commit, plus the audit in [PROJECT_AUDIT.md](PROJECT_AUDIT.md) |
-| Overall weighted completion | **≈ 33 %** (judgement, ±5 points) |
+| Based on | Phase 1.4 STO-4 commit, plus the audit in [PROJECT_AUDIT.md](PROJECT_AUDIT.md) |
+| Overall weighted completion | **≈ 34 %** (judgement, ±5 points) |
 | Build | All targets compile (2 warnings). `scripts/build-app.sh` produces an ad-hoc-signed `NEXUS AI.app` that launches and shows its main window. Pages and permission prompts have not been exercised yet. |
-| Tests | Full suite: 39 XCTest cases, 37 pass, 2 skipped (the opt-in live Docker and live Ollama tests), 0 failed. When enabled, the live Ollama test passed 3 of 3 runs. |
+| Tests | Full suite: 45 XCTest cases, 43 pass, 2 skipped (the opt-in live Docker and live Ollama tests), 0 failed. When enabled, the live Ollama test passed 3 of 3 runs. |
 | Release readiness | Not releasable |
 
 Update this file after every development milestone. Keep [HANDOVER.md](HANDOVER.md) in step with it.
@@ -37,10 +37,10 @@ The milestone percentage is the auditor's judgement of the share of that milesto
 | M6 | Coding intelligence | 10 | Partially implemented | 30 % | 3.0 | Coding prompts. Docker verifier with host side tested and container side never run. 2 practice exercises. Keyword-only highlighting. VER-5 open. |
 | M7 | Interview preparation and context | 7 | Partially implemented | 20 % | 1.4 | 12 interview modes sharing 10 instruction prompts, 3 fixed questions per track, profile import, encrypted history. No scoring, STAR builder, reports or token budgeting. |
 | M8 | Local AI and offline functionality | 6 | Partially implemented | 40 % | 2.4 | Ollama inventory and streaming verified live with `qwen3-coder:30b`. Ollama loaded it with a 4,096-token context because the engine never sets one (INT-2). On-device speech and OCR. Warm-up unused. No MLX or whisper.cpp. Fixed Ollama host. |
-| M9 | Security and privacy | 7 | Partially implemented | 50 % | 3.5 | Consent gating, encryption, parameterised SQL, container hardening. Screen-text redaction rewritten and tested (CAP-1 fixed). A lost vault key is no longer silently replaced, and unreadable records no longer hide readable ones (STO-1, DESK-8 fixed). Open: erase is not a cryptographic erase (STO-4); keychain accessibility class (STO-2). No SECURITY, PRIVACY or THREAT_MODEL docs. |
+| M9 | Security and privacy | 7 | Partially implemented | 55 % | 3.85 | Consent gating, encryption, parameterised SQL, container hardening. Screen-text redaction rewritten (CAP-1). Lost key no longer replaced (STO-1, DESK-8). Erase destroys the key and deletes the files, and the vault is excluded from Time Machine (STO-4). Open: the key is in the backed-up login keychain (STO-2, needs signing); no SECURITY, PRIVACY or THREAT_MODEL docs. |
 | M10 | Testing and performance | 7 | Partially implemented | 25 % | 1.75 | 23 unit tests plus one opt-in live Ollama integration test. No UI tests, no CI, and no benchmark results (only single-run observations in HANDOVER.md). |
 | M11 | Documentation, packaging and release | 6 | Partially implemented | 20 % | 1.2 | Module docs and audit/status docs. Ad-hoc-signed `.app` build script with generated icon. No README, `.dmg`, notarisation, CI or adopted licence. |
-| | **Total** | **100** | | | **33.8** | |
+| | **Total** | **100** | | | **34.15** | |
 
 ## Feature status against the specification
 
@@ -112,7 +112,7 @@ Legend: ✅ complete · 🟡 partially implemented · 🧪 implemented but untes
 |---|---|
 | Session context | 🟡 last 4 turns reach the prompt (the app passes 6), all pages mixed |
 | Encrypted history and retention | 🟡 |
-| Complete deletion | 🟡 STO-4; a vault with a lost key can be deleted from Privacy settings |
+| Complete deletion | 🟡 erased from this Mac (key destroyed, files deleted); older backups still hold the database and the login keychain (STO-2) |
 | Token management | ⬜ |
 
 ### User interface
@@ -155,4 +155,5 @@ Legend: ✅ complete · 🟡 partially implemented · 🧪 implemented but untes
 | 2026-11-29 | `6da4fe6` | Ad-hoc-signed app bundle builds and launches; main window on screen. M2 20 → 25 %; M11 10 → 20 %; blocked UI features now implemented but untested. Total 30.5 → 31.7. |
 | 2026-11-29 | `c20ba1d` | Real local answer streamed through `InferenceEngine` from `qwen3-coder:30b` (opt-in live test, 3/3 passes). M5 30 → 33 %; M8 30 → 40 %; M10 20 → 25 %. Total 31.7 → 33.1. |
 | 2026-11-29 | `6d031c5` | Screen-text redaction rewritten (`ScreenPrivacy.swift`) with a 6-test regression corpus. On 459 adversarial probe lines it redacts 133 of 207 leak cases (Codex: 43) and alters 68 of 252 ordinary lines (Codex: 158; all 68 come from the separate CAP-2, CAP-17 and CAP-18 rules). M9 40 → 45 %. Total 33.1 → 33.45. |
-| 2026-11-29 | Phase 1.4 STO-1/DESK-8 commit | A lost Keychain key is no longer silently replaced; unreadable records are skipped and counted; the app warns, retries and can delete an unreadable vault. VaultTests 1 → 10. M9 45 → 50 %. Total 33.45 → 33.8. |
+| 2026-11-29 | `382bc02` | A lost Keychain key is no longer silently replaced; unreadable records are skipped and counted; the app warns, retries and can delete an unreadable vault. VaultTests 1 → 10. M9 45 → 50 %. Total 33.45 → 33.8. |
+| 2026-11-29 | Phase 1.4 STO-4 commit | Erase destroys the key first, then deletes the files (never folders); the vault is excluded from Time Machine; the app texts are honest about older backups. VaultTests 10 → 16. M9 50 → 55 %. Total 33.8 → 34.15. |

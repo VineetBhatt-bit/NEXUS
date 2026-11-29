@@ -7,7 +7,7 @@ This is the agent-independent continuity file. Any coding agent (Claude Code, Co
 | | |
 |---|---|
 | Last updated | 2026-11-29, by Claude Code |
-| Current phase | Phase 1.4 in progress: CAP-1 and STO-1/DESK-8 fixed; STO-4 next |
+| Current phase | Phase 1.4 in progress: CAP-1, STO-1/DESK-8 and STO-4 fixed; DESK-6 next |
 | Overall completion | ≈ 33 % (see [PROJECT_STATUS.md](PROJECT_STATUS.md)) |
 
 ## Current project status
@@ -24,43 +24,51 @@ Full findings: [PROJECT_AUDIT.md](PROJECT_AUDIT.md). That file is a snapshot of 
 
 ## Last completed task
 
-Phase 1.4, second item: STO-1 and DESK-8, vault key loss and unreadable records.
+Phase 1.4, third item: STO-4, "Delete saved data" is now a real erase on this Mac.
+
+**Before:** erase only ran `DELETE`, so the key survived, and copies of the database elsewhere stayed readable with it.
 
 **What changed in `NexusStorage`:**
-- **Opening the vault.** `Vault.open(at:keys:)` takes an injectable `VaultKeySource`; production uses `KeychainVaultKeys`. A new key is created only when the store definitely has no records:
-  - `recordCount` uses `lstat`, so only `ENOENT` means "no store".
-  - An unreadable folder, a dangling symlink, a corrupt or locked file throws, and creates nothing.
-  - Otherwise it throws `StorageError.vaultKeyMissing(records:)`. The old code silently created a new key, which made every record unreadable.
-- **Keychain API.** `Credentials.encryptionKey()` is replaced by `existingEncryptionKey()` and `createEncryptionKey()`.
-- **Reading records.**
-  - `rows()` skips and counts records that fail to decrypt.
-  - `sessions()` returns `SessionHistory(entries, unreadableCount)`. The 500-entry limit now applies to readable entries only.
-  - `profile()` throws `invalidRecord` when the profile is unreadable.
-- **Deleting a store.** `Vault.removeStore(at:)` deletes the database and its `-journal`, `-wal` and `-shm` files, following symlinks.
+- **`Vault.erase(at:keys:)`.** It destroys the key first (`VaultKeySource.deleteKey()`, backed by `Credentials.deleteEncryptionKey()`), then deletes the database and its journal files.
+  - If the key cannot be destroyed, nothing is deleted.
+  - If the files cannot be deleted afterwards, it throws `StorageError.eraseIncomplete`; what remains can no longer be decrypted on this Mac.
+- **`removeStore`.** It now deletes only regular files and symlinks, with `lstat` and `unlink`. It refuses folders: in review, a symlink to a folder made the old version recursively delete that folder.
+- **`prepareDirectory(at:)`.** It excludes the vault folder from Time Machine, on a best-effort basis.
+- **`clear()`.** Documented as "not an erase".
 
 **What changed in the app** (`Workspace`, `SettingsPanel`):
-- **Key-missing state.**
-  - A `vaultKeyMissing` flag drives an orange warning in Privacy settings that names the Keychain item to restore.
-  - A **Check again** button retries.
-  - Concurrent first-time opens share one task.
-- **Loading.** History and profile load independently, with accurate messages.
-- **Saving.** A failed save says "Answer shown but not saved" and is no longer counted as a failed request.
-- **Erase.**
-  - It deletes the files when the key is missing, or when the store cannot be opened and no key exists.
-  - It refuses to delete when the key turns up after the warning that prompted the confirmation.
-  - The alert says that deleting the unreadable history is permanent.
+- **Erase never needs to read the store**, so it works for corrupt, locked or unreadable stores.
+- **The stale-warning guard was restored with explicit error handling.** It deletes nothing if the key is back, or if its state cannot be checked.
+- **An erase invalidates any open in progress** (`storageGeneration` plus an `erasing` flag), so no connection to the deleted files is reinstalled.
+- **An incomplete erase** clears the screen and records a persisted `eraseIncomplete` flag, so the app never tells the user to restore a key it destroyed on purpose.
+- **The texts now disclose the backup exclusion** and are honest about older backups.
+- **Cancelled runs** can no longer overwrite the message.
+
+**Known limit, written into the app's texts and the code comments:** the key lives in the file-based login keychain, which Time Machine also backs up. Backups and snapshots made before the erase still contain both the database and the key. Anyone with such a backup and the login password of that time could read them. Fixing this needs the data-protection keychain (STO-2), which needs a signed build.
 
 **Verification:**
-- **Tests:** `VaultTests` now has 10 tests, all using an in-memory key source, so none touches the real Keychain.
-- **First independent review.** Two reviewers ran extra tests on scratch copies. Their findings are fixed:
-  - Key creation for an unreadable folder or a dangling symlink (STO-1 by another route).
-  - A stale warning that could delete history that was readable again.
-  - A first-open race (240 failures in 1,000 rounds).
-  - Symlinked stores surviving deletion.
-  - The 500-row limit hiding readable rows.
-  - Misleading messages.
-- **Not unit-tested.** The `Workspace` flows (shared open, stale-key erase guard, save-error message) are checked by code reading and compilation only, because `Workspace` has no dependency injection (Phase 2).
+- **Tests:** `VaultTests` has 16 tests. They show:
+  - a pre-erase copy of the database becomes unreadable with the app's key
+  - a failed key deletion keeps everything
+  - a read-only folder still destroys the key and reports `eraseIncomplete`
+  - files are excluded from backup
+  - a symlink to a folder deletes nothing
+- **Independent review.** Two reviewers ran extra tests. Their findings are fixed:
+  - the false backup claim
+  - recursive deletion of a folder through a symlink
+  - the weakened stale-key guard
+  - an open-during-erase race (20 of 20 runs)
+  - an unwritable folder blocking the erase
+  - misleading text after an incomplete erase
+  - undisclosed backup exclusion
+- **Not unit-tested:** the `Workspace` race and guard logic, which is checked by code reading and compilation only (Phase 2 dependency injection).
 
+## Earlier in this session
+
+- **STO-1 and DESK-8, lost vault key and unreadable records** (`382bc02`).
+  - A new key is created only when the store definitely has no records; otherwise `vaultKeyMissing`.
+  - Unreadable records are skipped and counted.
+  - The app warns, offers Check again, and loads history and profile independently.
 ## Earlier in this session
 
 - **CAP-1, screen-text redaction** (`6d031c5`). Moved into `Sources/NexusCapture/ScreenPrivacy.swift`, with token formats, in-place value redaction and an assignment classifier. Covered by `RedactionTests`.
@@ -91,14 +99,14 @@ Phase 1.4, second item: STO-1 and DESK-8, vault key loss and unreadable records.
 
 - `./scripts/swift.sh build` compiles all targets, with 2 pre-existing warnings:
   - `LibraryPanel.swift:30` (DESK-15)
-  - `Workspace.swift:264` (the weak/strong `self` capture in the generation task)
+  - `Workspace.swift:301` (the weak/strong `self` capture in the generation task)
 - `./scripts/build-app.sh release` produces `dist/NEXUS AI.app`: arm64, ad-hoc signed with the hardened runtime, 4 usage strings embedded. It passes `codesign --verify --strict`.
 
 ## Latest verified tests
 
 2026-11-29, full suite via `./scripts/swift.sh test`:
 
-- **Default run:** 39 XCTest cases, 37 passed, 2 skipped (`testLiveContainerCases` and `testStreamsARealLocalAnswer`, both opt-in), 0 failed.
+- **Default run:** 45 XCTest cases, 43 passed, 2 skipped (`testLiveContainerCases` and `testStreamsARealLocalAnswer`, both opt-in), 0 failed.
 - **Live Ollama test** with `NEXUS_LIVE_OLLAMA=1`: 3 of 3 runs passed (Phase 1.3).
 - **Never tested:** Docker execution and cloud providers.
 
@@ -120,7 +128,8 @@ Phase 1.4, second item: STO-1 and DESK-8, vault key loss and unreadable records.
 
 | Commit | Summary |
 |---|---|
-| (this commit) | Refuse to replace a lost vault key; skip unreadable records (STO-1, DESK-8) |
+| (this commit) | Erase destroys the vault key and deletes its files (STO-4) |
+| `382bc02` | Refuse to replace a lost vault key; skip unreadable records (STO-1, DESK-8) |
 | `6d031c5` | Rewrite screen-text redaction with a regression corpus (CAP-1) |
 | `c20ba1d` | Add opt-in live Ollama integration test |
 | `6da4fe6` | Add app bundle, icon and build-and-run scripts |
@@ -148,7 +157,7 @@ Phase 1.4, second item: STO-1 and DESK-8, vault key loss and unreadable records.
 
 See [DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md). The next items in order:
 
-1. Phase 1.4: fix the remaining priority privacy and data-loss defects, each with regression tests: STO-4 and DESK-6 (both medium). CAP-1 and STO-1/DESK-8 are done.
+1. Phase 1.4: fix the remaining priority privacy and data-loss defects, each with regression tests: DESK-6 (medium). CAP-1, STO-1/DESK-8 and STO-4 are done.
 2. Click through every page, and trigger the microphone and screen permission prompts once by hand, recording the results.
 3. Phase 5 work on INT-2: set `num_ctx` deliberately, now that a 4,096-token default has been observed.
 
@@ -159,7 +168,7 @@ See [DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md). The next items in order:
 | CAP-2 | The digit-run redaction rule erases ordinary numbers in coding problems: `MOD = 1000000007`, sample inputs, timestamps, floats. |
 | CAP-17 (new) | The email redaction rule spans line breaks and matches Python `@` matrix multiplication, decorators and `git@host:` remotes. |
 | CAP-18 (new) | The Bearer redaction rule matches prose ("Bearer tokens are…") and spans line breaks. |
-| STO-4 | Erase is not a cryptographic erase. |
+| STO-2 | The vault key is in the file-based login keychain, which Time Machine backs up. Older backups therefore still hold both the database and its key. Needs the data-protection keychain and a signed build. |
 | DESK-6 | Context toggles leak OCR and profile text into Coding and Mock requests. |
 | INT-2 | No context-window management. Ollama runs with a 4,096-token context (observed). |
 | VER-5 | An empty test case passes vacuously. |
@@ -172,6 +181,7 @@ Fixed:
 - DESK-3/CAP-9 (no bundle) in Phase 1.2, although a live permission prompt has not been observed yet.
 - CAP-1 (redaction) in Phase 1.4. The known remaining redaction leaks are listed in DEVELOPMENT_ROADMAP.md, Phase 4.
 - STO-1 and DESK-8 (lost key, unreadable records) in Phase 1.4.
+- STO-4 (erase) in Phase 1.4, for this Mac. See STO-2 for backups.
 
 ## Outstanding dependencies and blockers
 
@@ -185,12 +195,10 @@ Fixed:
 
 1. ~~CAP-1: secret redaction.~~ Done (see "Last completed task").
 2. ~~STO-1 and DESK-8: silent re-keying.~~ Done (see "Last completed task").
-3. **STO-4: erase.**
-   - Erase should destroy the vault key (add `deleteKey()` to `VaultKeySource`) and delete the files with the existing `Vault.removeStore(at:)`.
-   - It must not just run `DELETE`. Today `erase()` still calls `store.clear()` when the key is present.
-   - Exclude the vault directory from backups (`isExcludedFromBackup`).
-   - Add tests using `MemoryKeys`.
-4. **DESK-6: context toggles.** Scope the OCR, profile and history context toggles to the page that shows them, so Coding and Mock requests do not silently include Live context. Extract the request-building logic so it can be unit-tested.
+3. ~~STO-4: erase.~~ Done (see "Last completed task").
+4. **DESK-6: context toggles** (`Workspace.swift`, `ask()`: `useOCR`, `useProfile`, `current.suffix(6)`).
+   - Scope the OCR, profile and history context toggles to the page that shows them, so Coding and Mock requests do not silently include Live context.
+   - Extract the request-building logic into a pure function, so it can be unit-tested without the app.
 5. **After each fix:** run `./scripts/swift.sh test`, update this file and PROJECT_STATUS.md, and commit.
 
 ## Session log
@@ -198,4 +206,4 @@ Fixed:
 | Date | Agent | Summary |
 |---|---|---|
 | 2026-11-29 | OpenAI Codex | Built the initial tree in parallel sub-sessions (about 10 minutes). Stopped before compiling the app or packaging. |
-| 2026-11-29 | Claude Code | Audit. Commits `0a26599` (baseline), `c0a5e81` (.gitignore), `f7d2138` (Phase 0 documents), `4bd7e5c` (build fix), `6da4fe6` (app bundle), `c20ba1d` (live Ollama test, 3/3 passes), `6d031c5` (CAP-1 redaction rewrite, adversarially probed), and STO-1/DESK-8 (lost-key refusal, reviewed with extra tests). |
+| 2026-11-29 | Claude Code | Audit. Commits `0a26599` (baseline), `c0a5e81` (.gitignore), `f7d2138` (Phase 0 documents), `4bd7e5c` (build fix), `6da4fe6` (app bundle), `c20ba1d` (live Ollama test, 3/3 passes), `6d031c5` (CAP-1 redaction rewrite, adversarially probed), `382bc02` (STO-1/DESK-8 lost-key refusal), and STO-4 (erase destroys the key, reviewed with extra tests). |

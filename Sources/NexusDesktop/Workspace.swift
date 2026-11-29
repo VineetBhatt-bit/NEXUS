@@ -74,9 +74,17 @@ final class Workspace: ObservableObject {
     /// Saved history exists but its Keychain key is gone (STO-1). Saving is unavailable
     /// until the key is restored or the unreadable history is deleted.
     @Published var vaultKeyMissing = false
+    /// An erase destroyed the key but could not delete every file. Persisted so the next
+    /// launch does not suggest restoring a key that was destroyed on purpose.
+    @Published var eraseIncomplete = UserDefaults.standard.bool(forKey: "eraseIncomplete") {
+        didSet { UserDefaults.standard.set(eraseIncomplete, forKey: "eraseIncomplete") }
+    }
     private var opening: Task<Vault, Error>?
+    private var erasing = false
     private var generation: Task<Void, Never>?, checkTask: Task<Void, Never>?
     private var serial = UUID()
+    /// Changed by every erase. An open that started before the change must not install its
+    /// connection afterwards, because it points at deleted files.
     private var storageGeneration = UUID()
 
     init() {
@@ -102,17 +110,25 @@ final class Workspace: ObservableObject {
     }
     func database() async throws -> Vault {
         if let vault { return vault }
+        guard !erasing else { throw StorageError.database("Saved data is being erased.") }
+        let generationAtStart = storageGeneration
         // Callers that arrive while the vault is opening share that one open, so two
         // first-time opens cannot race each other.
-        if let opening { return try await opening.value }
+        if let opening {
+            let opened = try await opening.value
+            try checkNotErased(since: generationAtStart)
+            return opened
+        }
         let task = Task.detached { try Vault.openDefault() }
         opening = task
         defer { opening = nil }
         let keyWasMissing = vaultKeyMissing
         do {
             let opened = try await task.value
+            try checkNotErased(since: generationAtStart)
             vault = opened
             vaultKeyMissing = false
+            eraseIncomplete = false
             UserDefaults.standard.set(true, forKey: "hasVault")
             if keyWasMissing {
                 message = "The encryption key was found. Saved history is readable again."
@@ -121,6 +137,12 @@ final class Workspace: ObservableObject {
         } catch StorageError.vaultKeyMissing(let records) {
             vaultKeyMissing = true
             throw StorageError.vaultKeyMissing(records: records)
+        }
+    }
+
+    private func checkNotErased(since generation: UUID) throws {
+        guard generation == storageGeneration else {
+            throw StorageError.database("Saved data was erased while it was being opened.")
         }
     }
 
@@ -182,47 +204,62 @@ final class Workspace: ObservableObject {
         end()
         do {
             if try await eraseStore(keyWasMissing: keyWasMissing) {
-                profile = ""
-                sessionProfile = ""
-                history = []
-                message = "Saved sessions and profile deleted."
+                clearSavedDataFromScreen()
+                message = keyWasMissing
+                    ? "Unreadable saved data deleted."
+                    : "Saved answers and profile deleted from this Mac, and their encryption key destroyed."
             }
+        } catch StorageError.eraseIncomplete(let reason) {
+            // The key is gone, so nothing saved can be shown again.
+            clearSavedDataFromScreen()
+            eraseIncomplete = true
+            vaultKeyMissing = true
+            message = StorageError.eraseIncomplete(reason).localizedDescription
         } catch {
             message = error.localizedDescription
         }
     }
 
-    /// Delete saved data. Returns false when nothing was deleted because the key turned up
-    /// after the warning that led the user to confirm.
-    private func eraseStore(keyWasMissing: Bool) async throws -> Bool {
-        let store: Vault
-        do {
-            store = try await database()
-        } catch StorageError.vaultKeyMissing {
-            // The records cannot be decrypted without their key, so delete the files.
-            try await removeDefaultStore()
-            return true
-        } catch {
-            // A store that cannot be opened, with no key to read it, holds nothing recoverable.
-            let keyAbsent = try await Task.detached { try KeychainVaultKeys().existingKey() == nil }.value
-            guard keyAbsent else { throw error }
-            try await removeDefaultStore()
-            return true
-        }
-        if keyWasMissing {
-            // The confirmation was given for unreadable data. The history is readable again,
-            // so keep it and let the user decide afresh.
-            await reload()
-            message = "The encryption key was found, so saved history is readable again. Nothing was deleted."
-            return false
-        }
-        try await store.clear()
-        return true
+    private func clearSavedDataFromScreen() {
+        profile = ""
+        sessionProfile = ""
+        history = []
     }
 
-    private func removeDefaultStore() async throws {
-        try await Task.detached { try Vault.removeStore(at: Vault.defaultURL()) }.value
+    /// Erase saved data: destroy the vault key, then delete the database files (STO-4).
+    /// This works whatever state the store is in, because it never needs to read it.
+    /// Returns false when nothing was deleted because the key turned up after the warning
+    /// that led the user to confirm.
+    private func eraseStore(keyWasMissing: Bool) async throws -> Bool {
+        if keyWasMissing && !eraseIncomplete {
+            // The confirmation was given for unreadable data. If the key is back, or its
+            // state cannot be checked, delete nothing.
+            do {
+                _ = try await database()
+                await reload()
+                message = "The encryption key was found, so saved history is readable again. Nothing was deleted."
+                return false
+            } catch StorageError.vaultKeyMissing {
+                // Still unreadable: erase as confirmed.
+            } catch {
+                let keyAbsent = try await Task.detached { try KeychainVaultKeys().existingKey() == nil }.value
+                guard keyAbsent else { throw error }
+            }
+        }
+        // From here on, no open may install a connection to the files being deleted.
+        erasing = true
+        storageGeneration = UUID()
+        vault = nil
+        defer {
+            erasing = false
+            storageGeneration = UUID()
+            vault = nil
+        }
+        try await Task.detached { try Vault.erase(at: Vault.defaultURL(), keys: KeychainVaultKeys()) }.value
         vaultKeyMissing = false
+        eraseIncomplete = false
+        UserDefaults.standard.set(false, forKey: "hasVault")
+        return true
     }
     func saveProvider(key: String, changeKey: Bool) async {
         let endpoint = config.cloudEndpoint.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -285,7 +322,9 @@ final class Workspace: ObservableObject {
                         saveProblem = "Answer shown but not saved. " + error.localizedDescription
                     }
                 }
-                message = saveProblem ?? "Generated response"
+                if serial == run {
+                    message = saveProblem ?? "Generated response"
+                }
             } catch {
                 if serial == run && !Task.isCancelled { message = error.localizedDescription; failures += 1 }
             }

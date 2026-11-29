@@ -23,6 +23,8 @@ public protocol VaultKeySource {
     func existingKey() throws -> SymmetricKey?
     /// Generate and store a new key.
     func createKey() throws -> SymmetricKey
+    /// Destroy the stored key. Succeeds when there is no key.
+    func deleteKey() throws
 }
 
 /// The production key source: one key in the login Keychain.
@@ -35,6 +37,10 @@ public struct KeychainVaultKeys: VaultKeySource {
 
     public func createKey() throws -> SymmetricKey {
         try Credentials.createEncryptionKey()
+    }
+
+    public func deleteKey() throws {
+        try Credentials.deleteEncryptionKey()
     }
 }
 
@@ -54,9 +60,42 @@ public actor Vault {
         let directory = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
                                                    appropriateFor: nil, create: true)
             .appendingPathComponent("dev.vineetbhatt.nexusai", isDirectory: true)
+        try prepareDirectory(at: directory)
+        return directory.appendingPathComponent("sessions.sqlite")
+    }
+
+    /// Create the vault folder if needed, and exclude it from Time Machine so that future
+    /// backups do not copy the database. The exclusion is best effort: a folder that cannot
+    /// be marked must not block opening or erasing the vault.
+    ///
+    /// Backups and snapshots made before the exclusion still hold the database, and the
+    /// key lives in the login keychain, which is backed up too. Erasing therefore does not
+    /// make those older copies unreadable to someone with the backup and the login password
+    /// of that time. Keeping the key out of backups needs the data-protection keychain (STO-2).
+    static func prepareDirectory(at directory: URL) throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
                                                attributes: [.posixPermissions: 0o700])
-        return directory.appendingPathComponent("sessions.sqlite")
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        var folder = directory
+        try? folder.setResourceValues(values)
+    }
+
+    /// Erase the vault at `url` from this Mac. The key is destroyed first, then the database
+    /// and journal files are deleted, so a copy of the database elsewhere on this Mac can no
+    /// longer be decrypted with the key the app holds. See `prepareDirectory(at:)` for what
+    /// this does not cover in backups.
+    ///
+    /// If the key cannot be destroyed, nothing is deleted and that error is thrown. If the
+    /// files cannot be deleted afterwards, `StorageError.eraseIncomplete` is thrown; what
+    /// remains can no longer be decrypted on this Mac.
+    public static func erase(at url: URL, keys: VaultKeySource) throws {
+        try keys.deleteKey()
+        do {
+            try removeStore(at: url)
+        } catch {
+            throw StorageError.eraseIncomplete(error.localizedDescription)
+        }
     }
 
     public static func openDefault() throws -> Vault {
@@ -111,19 +150,40 @@ public actor Vault {
         return try count("SELECT COUNT(*) FROM records")
     }
 
-    /// Delete the database file together with SQLite's journal files. Used to discard a
-    /// vault whose key is lost; its records cannot be decrypted anyway. When the path is a
-    /// symlink, the files it points to are deleted as well as the link, because SQLite
-    /// keeps its journal next to the real file.
+    /// Delete the database file together with SQLite's journal files. Called by
+    /// `erase(at:keys:)` after the key is destroyed. When the path is a symlink, the files
+    /// it points to are deleted as well as the link, because SQLite keeps its journal next
+    /// to the real file.
+    ///
+    /// Only regular files and symlinks are deleted, never a folder: if any candidate is
+    /// something else, nothing is deleted and an error is thrown.
     public static func removeStore(at url: URL) throws {
-        let targets = Set([url.path, url.resolvingSymlinksInPath().path])
-        for base in targets {
+        var paths: [String] = []
+        for base in [url.path, url.resolvingSymlinksInPath().path] {
             for suffix in ["-journal", "-wal", "-shm", ""] {
                 let path = base + suffix
-                let exists = (try? FileManager.default.attributesOfItem(atPath: path)) != nil
-                if exists {
-                    try FileManager.default.removeItem(atPath: path)
+                if paths.contains(path) {
+                    continue
                 }
+                var info = stat()
+                if lstat(path, &info) != 0 {
+                    let code = errno
+                    if code == ENOENT {
+                        continue
+                    }
+                    throw StorageError.database("Could not check \(path): \(String(cString: strerror(code)))")
+                }
+                let type = info.st_mode & S_IFMT
+                guard type == S_IFREG || type == S_IFLNK else {
+                    throw StorageError.database("Refusing to delete \(path) because it is not a file.")
+                }
+                paths.append(path)
+            }
+        }
+        for path in paths where unlink(path) != 0 {
+            let code = errno
+            if code != ENOENT {
+                throw StorageError.database("Could not delete \(path): \(String(cString: strerror(code)))")
             }
         }
     }
@@ -252,5 +312,7 @@ public actor Vault {
             try run(stmt)
         }
     }
+    /// Delete every row. This is not a permanent erase: copies of the database elsewhere
+    /// stay readable while the key exists. Use `Vault.erase(at:keys:)` to erase.
     public func clear() throws { try statement("DELETE FROM records") { try run($0) } }
 }
