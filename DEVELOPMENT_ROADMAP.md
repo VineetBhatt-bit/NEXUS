@@ -35,7 +35,7 @@ These are not made by a coding agent. Each phase that depends on one says so.
 | 1.1 | Fix DESK-1 and DESK-2; make `scripts/swift.sh` executable | `bash scripts/swift.sh build` succeeds; full `swift test` passes | Done (22 pass, 1 skipped) |
 | 1.2 | App bundle script: assemble `NEXUS AI.app` with Info.plist, entitlements, icon generated from `assets/mark.svg`, ad-hoc signature; create the `script/build_and_run.sh` that the Codex "Run" action references | The app launches, renders its window, and permission prompts show NEXUS AI's usage strings | Done: launches and shows its window; usage strings embedded; a live permission prompt is not yet observed |
 | 1.3 | First end-to-end check with local `qwen3-coder:30b` | One real answer streamed through the engine, recorded in HANDOVER.md | Done: `LiveOllamaTests`, 3/3 passes |
-| 1.4 | Fix priority privacy and data-loss defects: CAP-1 (high); STO-1 with DESK-8, STO-4, DESK-6 (medium) | New regression tests for each | Next |
+| 1.4 | Fix priority privacy and data-loss defects: CAP-1 (high); STO-1 with DESK-8, STO-4, DESK-6 (medium) | New regression tests for each | CAP-1 done (`RedactionTests`); STO-1/DESK-8 next |
 
 ## Phase 2 — Application foundation
 
@@ -57,10 +57,18 @@ These are not made by a coding agent. Each phase that depends on one says so.
 
 ## Phase 4 — Screen intelligence
 
-- **Redaction rewrite** with a test corpus:
-  - environment-variable names (`*_KEY`, `*_TOKEN`, `*_SECRET`, `*_PASSWORD`)
-  - provider token prefixes (`sk_`, `gsk_`, `hf_`, `glpat-`, `AIza`, `xox?-`, JWT)
-  - no damage to numeric problem data (CAP-1, CAP-2, INT-12)
+- **Redaction.** The credential classifier and token formats were rewritten in Phase 1.4 (CAP-1, `RedactionTests`). Remaining work:
+  - **Over-redaction of ordinary code:** the digit-run rule erases constants, sample inputs, timestamps and floats (CAP-2). The email rule spans line breaks and matches Python `@` matrix multiplication, decorators and `git@host:` remotes (CAP-17). The Bearer rule matches prose and spans line breaks (CAP-18).
+  - **Known leaks:**
+    - two-line pairs (Kubernetes `- name:` / `value:`, plist `<key>` / `<string>`)
+    - OCR misspellings (`PASSW0RD`, `API_ KEY`)
+    - non-English labels
+    - positional secrets (`mysqli_connect(..., "pw")`, `HTTPBasicAuth("u", "pw")`)
+    - connection-string `Password=…;` values without digits in the name position
+    - XML elements
+    - PGP and non-dash PEM headers
+    - plain-word values for weak names (`secret: supersecretvalue`)
+  - **Prompt-side redaction** in `NexusIntelligence` (INT-12) still uses its own narrower patterns. Share one implementation.
 - **Change detection:** hash only the region, plus an adaptive OCR rate. Measure real-frame OCR latency (CAP-5).
 - **Capture configuration:** free-form region selection, configurable capture frequency, and stream resize handling (CAP-11).
 - **Tests:** OCR accuracy fixtures on code-font screenshots, and diagram attachment through a vision model when one is installed.

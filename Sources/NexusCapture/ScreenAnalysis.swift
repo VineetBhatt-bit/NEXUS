@@ -8,40 +8,6 @@ import UniformTypeIdentifiers
 import Foundation
 import Vision
 
-/// Screen text is always presented as untrusted evidence. Recognition never calls tools.
-public enum ScreenPrivacy {
-    // Redact whole credential lines because OCR can introduce spaces or punctuation in a value.
-    private static let expressions: [NSRegularExpression] = [
-        #"(?is)-{2,}\s*BEGIN\s+[A-Z ]*PRIVATE\s+KEY\s*-{2,}.*?(?:-{2,}\s*END\s+[A-Z ]*PRIVATE\s+KEY\s*-{2,}|\z)"#,
-        #"(?im)^.*\b(?:api[ _-]?key|access[ _-]?token|client[ _-]?secret|password|passwd|authorization|secret[ _-]?key|private[ _-]?key)\b[\s"']*[:=].*$"#,
-        #"(?i)\bBearer\s+[A-Za-z0-9._~+/-]+=*"#,
-        #"\b(?:gh[pousr]_[A-Za-z0-9_]{12,}|github_pat_[A-Za-z0-9_]{12,}|sk-[A-Za-z0-9_-]{12,}|(?:AKIA|ASIA)[A-Z0-9]{16}|xox[baprs]-[A-Za-z0-9-]{10,})\b"#,
-        #"\beyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b"#,
-        #"[A-Za-z0-9._%+\-]+\s*@\s*[A-Za-z0-9.\-]+\.[A-Za-z]{2,}"#,
-        #"(?<!\d)(?:\+?\d[ ()\-]*){10,19}(?!\d)"#
-    ].map { try! NSRegularExpression(pattern: $0) }
-
-    /// Map whole-document matches back to OCR lines, including multiline private keys.
-    static func sensitiveBounds(in lines: [ScreenLine]) -> [CGRect] {
-        let joined = lines.map(\.text).joined(separator: "\n")
-        let fullRange = NSRange(joined.startIndex..., in: joined)
-        let spans = expressions.flatMap { $0.matches(in: joined, range: fullRange).map(\.range) }
-        var offset = 0
-        return lines.compactMap { line in
-            let length = (line.text as NSString).length
-            let range = NSRange(location: offset, length: length)
-            offset += length + 1
-            return spans.contains(where: { NSIntersectionRange(range, $0).length > 0 }) ? line.bounds : nil
-        }
-    }
-
-    public static func redact(_ text: String) -> String {
-        expressions.reduce(text) { current, expression in
-            expression.stringByReplacingMatches(in: current, range: NSRange(current.startIndex..., in: current), withTemplate: "[redacted]")
-        }
-    }
-}
-
 struct ScreenLine {
     let text: String
     let bounds: CGRect

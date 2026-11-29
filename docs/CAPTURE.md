@@ -16,7 +16,22 @@ Choose one window, application, or display in the macOS system picker. Frames ar
 
 The preview includes OCR text and inferred indicators for programming languages, compiler diagnostics, problem statements, and aligned table rows. Language and table labels are heuristic. For a graph or diagram, a user can freeze the region, review the image and attach it to a model with vision support. A still is cropped to the selected region, scaled to a maximum edge of 1,280 pixels and encoded as a JPEG of at most 512,000 bytes.
 
-Before the preview reaches the app, known credential lines, private key blocks, emails, long numbers, and common token formats are redacted. The frozen image covers the corresponding OCR boxes. Unreadable text, split tokens, unusual formats, faces, and graphical codes may remain visible. Review every image and avoid sharing sensitive documents. The capture module opens no network connections, writes no recordings, and cannot execute instructions from recognized text. Stopping or changing the selection discards the frozen image.
+Before the preview reaches the app, the text is redacted (`Sources/NexusCapture/ScreenPrivacy.swift`). Three kinds of content are hidden:
+
+- **Known token formats:** GitHub, OpenAI, Stripe, Groq, Hugging Face, GitLab, Google, AWS, Slack, npm, PyPI, SendGrid, Vault, JWTs and webhook URLs.
+- **Credential values in place:** URL passwords, credential command-line flags, query-string keys and `IDENTIFIED BY` clauses.
+- **Whole lines that assign a credential:** `.env`, YAML, JSON and code forms such as `DB_PASSWORD=…`, `"apiKey": "…"` and `let apiKey: String = "…"`.
+
+Lines that only pass a credential around in code (`self.password = password`, `password = input("Password: ")`) are kept, so coding problems stay intact. Private key blocks, emails and long numbers are also hidden.
+
+The frozen image covers the corresponding OCR boxes. Some content may still remain visible:
+
+- unreadable text, split tokens and OCR misspellings
+- two-line YAML or plist pairs
+- non-English labels
+- unusual formats, faces and graphical codes
+
+The long-number rule also hides some ordinary numbers in coding problems (CAP-2). Review every image and avoid sharing sensitive documents. The capture module opens no network connections, writes no recordings, and cannot execute instructions from recognized text. Stopping or changing the selection discards the frozen image.
 
 ## Interactive validation on the release build
 

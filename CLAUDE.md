@@ -57,6 +57,10 @@ Library modules must stay free of UI code.
 - **New source files** start with `// Copyright (c) 2026 Vineet Bhatt`.
 - **Dependencies:** add one only with a stated reason. Record its licence in the third-party notices file (not yet created; see DEVELOPMENT_ROADMAP.md, Phase 11).
 - **Tests:** every bug fix gets a regression test. Mocked tests must be labelled as such and never presented as end-to-end verification.
+- **Redaction** (`Sources/NexusCapture/ScreenPrivacy.swift`) is privacy-critical.
+  - Every change needs `RedactionTests` cases in both directions: secrets that must be hidden, and ordinary code that must stay unchanged.
+  - Fake tokens in tests are assembled by string concatenation, so secret scanners do not flag them.
+  - Check a change against an adversarial probe before trusting it. The first CAP-1 fix passed its own tests but leaked and damaged code on independent probes.
 
 ## Hard rules
 
