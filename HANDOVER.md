@@ -19,11 +19,27 @@ This is the agent-independent continuity file. Any coding agent (Claude Code, Co
 - **Not yet exercised in the running app:** individual pages, and the permission-gated features (microphone, speech, screen).
 - **Isolated code execution** has never run end to end, because no runner image has been built.
 - **Cloud providers** have never been called; the cloud path is mock-tested only.
-- **Licence:** none adopted. **Publishing:** none.
+- **Licence:** AGPL-3.0-only, adopted by the owner on 2026-11-30. **Repository:** public, https://github.com/VineetBhatt-bit/NEXUS (remote `origin`).
 
 Full findings: [PROJECT_AUDIT.md](PROJECT_AUDIT.md). That file is a snapshot of the Codex baseline and is not updated.
 
-## Last completed task
+## Publishing (2026-11-30)
+
+- **Licence.** The owner adopted **AGPL-3.0-only**. `LICENSE` keeps the AGPL-3.0 text. `NOTICE` and `COPYRIGHT` now state it, and no longer call this a private copy or point to files that do not exist.
+- **Repository.** The owner asked for the history to be pushed to the public repository https://github.com/VineetBhatt-bit/NEXUS.
+  - That repository already had one commit holding an MIT `LICENSE`. It was merged into `main` without a force-push, and the conflict was resolved to AGPL as the owner chose.
+  - Commits keep the owner's configured gmail identity, which the owner accepted would become public.
+- **Pre-publication audit** of every commit, by an independent agent with each finding verified:
+  - Nothing was found in the history that must not be public: no secrets, no signing material, no `.env`, no databases, nothing over 1 MB, and no personal data besides the owner's name and commit email.
+  - Fixed in a forward commit, with no history rewrite needed:
+    - the private-copy `NOTICE`
+    - Codex-era doc claims the code does not meet (seccomp profile, the one-second speech gate, the capture indicator, a missing release report)
+    - realistic-looking Dehradun phone, fax and account numbers in the redaction tests
+    - a fake Slack webhook URL that was not split by concatenation
+    - missing `.gitignore` patterns
+    - stale "not pushed" notes
+- **README.md** added, stating the real status and the project's principles.
+
 
 Phase 2, part 2: the Coding page's isolated test run moved out of `Workspace` into `Sources/NexusDesktop/CodingSession.swift`. The views are unchanged.
 
@@ -132,7 +148,8 @@ Phase 2, part 2: the Coding page's isolated test run moved out of `Workspace` in
 
 | Commit | Summary |
 |---|---|
-| (this commit) | Move the Coding page's test run into CodingSession with an injected runner (Phase 2) |
+| (this commit) | Adopt AGPL-3.0-only and prepare the repository for publishing |
+| `3932c32` | Move the Coding page's test run into CodingSession with an injected runner (Phase 2) |
 | `b3c0ddf` | Split Workspace into storage and answering models with injected dependencies (Phase 2, DESK-4) |
 | `ffc8f0b` | Stop screen-text redaction from damaging code and problem data (CAP-2, CAP-17, CAP-18) |
 | `3f419a4` | Scope attached context and history to their page (DESK-6, INT-18, DESK-20) |
@@ -192,11 +209,10 @@ Fixed:
 
 ## Outstanding dependencies and blockers
 
-- **Licence decision** (owner). AGPL-3.0 text sits in `LICENSE` as a proposal only.
 - **Apple Developer ID** (owner, paid). Needed for Developer ID signing and notarisation. Ad-hoc signing works without it.
 - **Verifier runner image.** Not built. `scripts/verification-build.sh core` needs network access to Debian mirrors.
 - **Cloud provider keys** (owner). None configured; only needed for live cloud tests.
-- **GitHub remote.** Not configured. Do not add one or push without owner approval.
+- **GitHub remote.** `origin` is https://github.com/VineetBhatt-bit/NEXUS (public). Push only when the owner asks. Never force-push.
 
 ## Exact next steps (Phase 2, continued)
 
@@ -212,3 +228,4 @@ Fixed:
 | 2026-11-29 | OpenAI Codex | Built the initial tree in parallel sub-sessions (about 10 minutes). Stopped before compiling the app or packaging. |
 | 2026-11-29 | Claude Code | Audit. Commits `0a26599` (baseline), `c0a5e81` (.gitignore), `f7d2138` (Phase 0 documents), `4bd7e5c` (build fix), `6da4fe6` (app bundle), `c20ba1d` (live Ollama test, 3/3 passes), `6d031c5` (CAP-1 redaction rewrite, adversarially probed), `382bc02` (STO-1/DESK-8 lost-key refusal), `5ac7856` (STO-4 erase), `3f419a4` (DESK-6, Phase 1.4 complete), `ffc8f0b` (CAP-2/17/18: redaction no longer damages code; two adversarial rounds, about 3,800 probe lines), and the Phase 2 `Workspace` split (storage and answering models, 38 mocked tests, DESK-4 and erase races fixed, two review rounds, 25 mutations). |
 | 2026-11-30 | Claude Code | `b3c0ddf` (Phase 2 part 1: storage and answering models; DESK-4 and erase races fixed), the Phase 2 part 2 coding model (`CodingSession`, 8 mocked tests, 10 mutations). |
+| 2026-11-30 | Claude Code | AGPL-3.0-only adopted by the owner; pre-publication audit and fixes; README; GitHub's initial commit merged; first push to the public repository `VineetBhatt-bit/NEXUS`. |

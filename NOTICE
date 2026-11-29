@@ -2,4 +2,8 @@ NEXUS AI — Real-Time Multimodal Interview Intelligence Engine
 Founder and project owner: Vineet Bhatt
 Copyright (c) 2026 Vineet Bhatt
 
-PRIVATE DEVELOPMENT COPY. The file LICENSE contains the unmodified GNU Affero General Public License version 3 for owner review. Its inclusion in this private staging tree is a proposed license, pending express owner adoption. No public release has been authorized. Product naming, marks and model rights are recorded separately in docs/BRANDING.md and THIRD_PARTY_LICENSES.md.
+This program is free software: you can redistribute it and/or modify it under the terms of the GNU Affero General Public License, version 3, as published by the Free Software Foundation (SPDX: AGPL-3.0-only). The full licence text is in the file LICENSE.
+
+This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU Affero General Public License for more details.
+
+Third-party components, Apple frameworks, tools and models remain under their own licences and are not covered by this notice. A third-party notices file has not been written yet.

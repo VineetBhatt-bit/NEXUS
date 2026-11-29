@@ -18,6 +18,7 @@ dist/
 # Secrets and environment (keep the template)
 .env
 .env.*
+*.env
 !.env.example
 
 # Signing material
@@ -30,12 +31,31 @@ dist/
 *.provisionprofile
 *.keychain
 *.keychain-db
+*.crt
+*.der
+*.cert
+*.certSigningRequest
+.netrc
+secrets*.json
 
-# Local user data
+# Local user data and media
 *.sqlite*
+*.db
+*.db-*
+*.m4a
+*.caf
+*.wav
+*.mov
+*.mp4
+
+# Generated icons
+*.icns
+*.iconset/
 
 # Local coding-agent and editor state
 .claude/worktrees/
 .claude/settings.local.json
+.codex/*
+!.codex/environments/
 .idea/
 .vscode/

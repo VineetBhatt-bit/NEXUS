@@ -66,7 +66,10 @@ Library modules must stay free of UI code.
 ## Hard rules
 
 - **Ownership.** Never attribute copyright or ownership to an AI agent or its vendor.
-- **Licensing.** Licensing and publishing are owner decisions. Do not change `LICENSE` or `NOTICE` terms, add a remote, push, or change repository visibility without explicit owner approval. Never force-push.
+- **Licensing and publishing.**
+  - The project is licensed AGPL-3.0-only (owner decision, 2026-11-30).
+  - The remote `origin` is the public repository https://github.com/VineetBhatt-bit/NEXUS.
+  - Do not change `LICENSE`, `NOTICE` or `COPYRIGHT` terms, add a remote, push, or change repository visibility without explicit owner approval. Push only when the owner asks. Never force-push.
 - **No concealment features.** No code that hides the app from screen sharing or recording (for example `NSWindow.sharingType = .none`), evades proctoring, or conceals assistance from interviewers. Capture starts only from an explicit user action, after consent.
 - **Secrets.** API keys live only in the Keychain (`NexusStorage/Credentials.swift`). Never commit secrets, `.env` files, signing material or user session data.
 - **Cloud data.** Nothing goes to a cloud provider without the session-level cloud consent (checked on every request) and per-source context scope in `NexusIntelligence`.

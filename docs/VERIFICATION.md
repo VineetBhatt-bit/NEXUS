@@ -4,7 +4,7 @@ The Coding workspace compares the standard output of a submitted program against
 
 ## Set up a runner
 
-Use a local Docker VM with the default Linux seccomp profile, CPU quotas, memory and swap accounting, and process limits enabled. NEXUS recognizes Docker Desktop and Colima, including a dedicated Colima profile named `nexus`. The app checks local Unix sockets and pins each job to its selected local image ID. If the runtime, image or limits are unavailable, verification returns an actionable status.
+Use a local Docker VM with the default Linux seccomp profile, CPU quotas, memory and swap accounting, and process limits enabled. The app checks that seccomp is enabled, but not which profile is in use, so an unconfined profile also passes (VER-1, open). NEXUS recognizes Docker Desktop and Colima, including a dedicated Colima profile named `nexus`. The app checks local Unix sockets and pins each job to its selected local image ID. If the runtime, image or limits are unavailable, verification returns an actionable status.
 
 From the checkout, build the image for the languages you need. Building uses Debian's repositories and downloads the toolchains. Running cases uses an existing image with network access disabled.
 

@@ -143,7 +143,7 @@ Legend: ✅ complete · 🟡 partially implemented · 🧪 implemented but untes
 1. ~~The desktop target does not compile (DESK-1, DESK-2).~~ Resolved in Phase 1.1: 14 edits (1 regex, 13 split declarations).
 2. ~~There is no `.app` bundle step (DESK-3/CAP-9).~~ Resolved in Phase 1.2: `scripts/build-app.sh` embeds the Info.plist usage strings and entitlements. A real permission prompt has not been observed yet.
 3. **The Docker verifier image has never been built,** so isolated execution is unproven.
-4. **No licence decision has been made by the owner.** This blocks any public release.
+4. ~~No licence decision has been made by the owner.~~ Resolved 2026-11-30: the owner adopted AGPL-3.0-only and published the repository at https://github.com/VineetBhatt-bit/NEXUS. The app is still not releasable.
 5. **No Apple Developer ID signing identity has been found** (reported by Codex, not re-checked). Developer ID signing and notarisation are blocked; only ad-hoc-signed local builds are possible.
 
 ## Update log

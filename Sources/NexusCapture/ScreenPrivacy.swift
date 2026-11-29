@@ -192,7 +192,7 @@ public enum ScreenPrivacy {
                 accept: ScreenPrivacy.hasConsistentSeparators, skipOnExampleLines: true),
         // Indian mobile numbers with a 0 or 91 prefix: 09876543210, 098765 43210, 91 98765 43210.
         Pattern(#"(?<![\w.\-+])(?:\+?91[ \-]?|0)[6-9]\d{4}[ \-]?\d{5}(?![\w\-]|\.\d)"#, skipOnExampleLines: true),
-        // National numbers with a leading 0: 0135-2642727, 011-23456789, 020 7946 0958,
+        // National numbers with a leading 0: 0135-2345678, 011-23456789, 020 7946 0958,
         // (02) 9876 5432, 07700 900123, 030 12345678.
         Pattern(#"(?<![\w.\-+])(?:0\d{2,4}|\(0\d{1,4}\))[ \-]?\d{3,4}[ \-]?\d{3,4}(?![\w\-]|\.\d)"#,
                 accept: ScreenPrivacy.isNationalNumber, skipOnExampleLines: true),
@@ -216,7 +216,7 @@ public enum ScreenPrivacy {
         Pattern(#"(?i)(?<![a-z])(?:aadhaa?r|vid)(?![a-z])[^\n\d]{0,20}([2-9]\d{3}[ \-]?\d{4}[ \-]?\d{4}(?:[ \-]?\d{4})?)(?!\d)"#, hiding: 1),
         // IBANs, checked with mod 97.
         Pattern(#"\b([A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?)\b"#, hiding: 1, accept: ScreenPrivacy.isIBAN),
-        // Bank account and EPF UAN numbers after a label: "A/c No: 50100123456788",
+        // Bank account and EPF UAN numbers after a label: "A/c No: 12345678901234",
         // "Bank account 123456789012", "UAN: 100123456789".
         Pattern(#"(?i)\bbank\s+account[^\n\d]{0,10}(\d{9,18})(?!\d)"#, hiding: 1),
         Pattern(#"(?i)(?<![a-z])uan(?![a-z])[^\n\d]{0,10}(\d{12})(?!\d)"#, hiding: 1),

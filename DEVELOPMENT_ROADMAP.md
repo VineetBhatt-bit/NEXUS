@@ -19,8 +19,8 @@ These are not made by a coding agent. Each phase that depends on one says so.
 
 | Decision | Needed before | Options and trade-offs |
 |---|---|---|
-| **Licence** | Any public push (Phase 12) | **MIT**: shortest and most permissive; no patent grant. **Apache-2.0**: permissive, explicit patent grant, standard NOTICE handling; a common choice for applications that welcome contributors. **AGPL-3.0** (current proposal from Codex): strong copyleft; anyone who distributes or network-serves a modified version must publish their source; discourages proprietary forks but also some contributors. |
-| **Repository visibility and publishing** | Phase 12 | The GitHub repository `VineetBhatt-bit/NEXUS-AI` has not been verified to exist. Nothing is pushed until the owner says so. |
+| **Licence** | Decided 2026-11-30: **AGPL-3.0-only** (owner). The comparison below is kept for the record. | **MIT**: shortest and most permissive; no patent grant. **Apache-2.0**: permissive, explicit patent grant, standard NOTICE handling; a common choice for applications that welcome contributors. **AGPL-3.0** (current proposal from Codex): strong copyleft; anyone who distributes or network-serves a modified version must publish their source; discourages proprietary forks but also some contributors. |
+| **Repository visibility and publishing** | Decided 2026-11-30 (owner) | Public repository https://github.com/VineetBhatt-bit/NEXUS, first pushed 2026-11-30 at the owner's request. Later pushes also happen only when the owner asks. Never force-push. |
 | **Apple Developer Program** (paid) | Signed and notarised `.dmg` | Without it, only ad-hoc-signed local builds (not notarised) are possible. Users must then bypass Gatekeeper manually, and some keychain behaviour differs (STO-2, STO-3). |
 | **Cloud provider accounts and keys** | Phase 5 live tests | Mocked tests need none. Live verification needs owner-supplied keys entered in the app, stored in the Keychain. |
 | **Large model downloads** | Phase 7 | The client never downloads models. Any additional Ollama or MLX model is pulled by the owner. |
@@ -164,8 +164,8 @@ These are not made by a coding agent. Each phase that depends on one says so.
 
 ## Phase 12 — GitHub release (owner approval required)
 
-1. Licence adopted.
-2. Remote verified.
-3. Visibility chosen.
-4. Release notes written.
-5. Push with the owner's go-ahead. Never force-push.
+1. Licence adopted: done 2026-11-30 (AGPL-3.0-only).
+2. Remote verified: done (`VineetBhatt-bit/NEXUS`).
+3. Visibility chosen: done (public).
+4. Release notes written: not yet; there is no release.
+5. Push with the owner's go-ahead: first push done 2026-11-30. Never force-push.
