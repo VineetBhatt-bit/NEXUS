@@ -6,8 +6,8 @@ This is the agent-independent continuity file. Any coding agent (Claude Code, Co
 
 | | |
 |---|---|
-| Last updated | 2026-11-29, by Claude Code |
-| Current phase | Phase 2 in progress: storage, answering and coding split out of `Workspace`; next: mock interview and provider settings |
+| Last updated | 2026-11-30, by Claude Code |
+| Current phase | Phase 2 in progress: storage, answering, coding and mock interview split out of `Workspace`; next: provider settings |
 | Overall completion | ≈ 36 % (see [PROJECT_STATUS.md](PROJECT_STATUS.md)) |
 
 ## Current project status
@@ -23,10 +23,43 @@ This is the agent-independent continuity file. Any coding agent (Claude Code, Co
 
 Full findings: [PROJECT_AUDIT.md](PROJECT_AUDIT.md). That file is a snapshot of the Codex baseline and is not updated.
 
+## Last completed task
+
+Phase 2, part 3: the Mock studio's practice round moved out of `Workspace` into `Sources/NexusDesktop/MockInterview.swift`. The views are unchanged.
+
+**What changed:**
+- **`MockInterview`** holds the track (`topic`), the question number (`index`), the user's `reply` and the `reviews`. It also provides `question`, the question table, `reviewRecorder()` and `reset()`, and `MockReview` moved with it.
+- **`reviewRecorder()`** captures the question and reply when the question is asked, as the old closure in `Workspace.ask` did. `AnswerSession` still calls it only for a completed, current answer.
+- **`Workspace`** forwards `mockTopic`, `mockIndex`, `candidate`, `mockReviews` and `mockQuestion`, relays the model's change notifications, and calls `mock.reset()` from `end()`. `reset()` keeps the track, as before.
+- **Behaviour is unchanged.** The question table moved verbatim.
+- **Tests:** `MockInterviewTests` (6 tests, mocked). They cover:
+  - the questions per track, wrapping after the last one
+  - reviews kept in arrival order with the question and reply of each round
+  - no review for a cancelled answer, or for feedback that arrives after the session ended
+  - ending the session clearing the round but keeping the track
+  - change notifications arriving before each change
+
+  The facade tests still pin capture at ask time, no review for coding answers, and none for failed answers. The lifetime test now also checks that the mock model is released.
+
+**Verification:**
+- **Full suite:** 106 tests, 104 passed, 2 skipped (opt-in live tests), 0 failed. The desktop tests passed 3 of 3 repeated runs.
+- **Mutation check:** 10 mutations of the mock model and its wiring, all caught: reviews using values from feedback time, no or every answer recorded, the reset clearing too little or too much, a missing relay, a fixed question, the wrong order, and lost reply edits. Two more, moving a track to another question set, are caught by the mapping test added after the review.
+- **Independent review:** no behaviour change.
+  - The question table is identical to HEAD's.
+  - Capture at ask time is unchanged, and a review is recorded only for a completed, current answer.
+  - The reset keeps the track, the bindings and notification order are unchanged, and there is no retain cycle.
+  - Its own 25 mutations and 13 repeated runs held.
+  - Its one finding was a pre-existing gap: no test pinned which tracks share a question set. A test now does. The question wording is deliberately not frozen.
+- **App relaunch** with `script/build_and_run.sh`:
+  - The process stayed up, with only an Ollama loopback connection and no crash reports.
+  - As in step 12, the 1800×1130 main window was created but reported off the current screen; the app was not frontmost.
+  - Pages were not clicked through.
+
 ## Publishing (2026-11-30)
 
 - **Licence.** The owner adopted **AGPL-3.0-only**. `LICENSE` keeps the AGPL-3.0 text. `NOTICE` and `COPYRIGHT` now state it, and no longer call this a private copy or point to files that do not exist.
 - **Repository.** The owner asked for the history to be pushed to the public repository https://github.com/VineetBhatt-bit/NEXUS.
+  - First push: `main` at `a40e1f7`, with the licence and publishing fixes in `57abc0d`.
   - That repository already had one commit holding an MIT `LICENSE`. It was merged into `main` without a force-push, and the conflict was resolved to AGPL as the owner chose.
   - Commits keep the owner's configured gmail identity, which the owner accepted would become public.
 - **Pre-publication audit** of every commit, by an independent agent with each finding verified:
@@ -40,40 +73,12 @@ Full findings: [PROJECT_AUDIT.md](PROJECT_AUDIT.md). That file is a snapshot of 
     - stale "not pushed" notes
 - **README.md** added, stating the real status and the project's principles.
 
-
-Phase 2, part 2: the Coding page's isolated test run moved out of `Workspace` into `Sources/NexusDesktop/CodingSession.swift`. The views are unchanged.
-
-**What changed:**
-- **`CodingSession`** holds `language`, `draftCode`, `caseRows`, `report` and `checking`, and does `verify`, `cancelCheck` and `reset`. Code runs only through an injected `CodeRunner`, which `CodeVerifier` conforms to. `CaseRow` moved with it.
-- **`Workspace`** forwards these under the old names, relays the model's change notifications, and calls `coding.reset()` from `end()`. Its init takes `codeRunner:` (default `CodeVerifier()`).
-- **Behaviour** is the same as before, apart from clearing the finished task. That has no visible effect, as the independent review confirmed.
-- **Tests:** `CodingSessionTests` (8 tests, mocked; `FakeRunner` starts no container). They cover:
-  - the code, language and cases sent to the runner, and the report shown
-  - an old report cleared when a check starts, and the setter the views use to clear a stale result
-  - one check at a time
-  - cancel stopping the run and showing no result
-  - a cancelled run finishing late not ending the new check
-  - ending the session stopping the check and clearing the editor while keeping the language
-  - change notifications arriving before each change
-  - the chosen language going with Coding questions
-
-  The test target now depends on `NexusVerification`, using `@testable import` for `VerificationReport`'s internal initialiser.
-
-**Verification:**
-- **Full suite:** 100 tests, 98 passed, 2 skipped (opt-in live tests), 0 failed. The desktop tests passed 3 of 3 repeated runs, and the reviewer ran them 10 more times.
-- **Mutation check:** 10 mutations of the coding model and its wiring. 9 were caught at first. The survivor showed that the one-check-at-a-time test read the runner too early; that test is now deterministic and catches it.
-- **Independent review:**
-  - No behaviour change against HEAD.
-  - Cancellation still reaches the container run: a probe saw the runner's cancellation handler fire, which is how `BoundedProcess` kills the docker process.
-  - No retain cycle, and notifications arrive before each change.
-  - Two test gaps were found and closed.
-- **App relaunch** with `script/build_and_run.sh`:
-  - The process stayed up and its 1800×1130 main window was created, but this time it was reported off the current screen. The app was not frontmost; it was probably on another Space.
-  - The only connection was to Ollama on loopback, and there were no crash reports.
-  - Pages were not clicked through, and no real container run was tried (no runner image is built).
-
 ## Earlier in this session
 
+- **Phase 2, part 2** (`3932c32`).
+  - The Coding page's isolated test run moved into `CodingSession`, with `CodeRunner` injected.
+  - Covered by 8 mocked tests and 10 mutations. The review found no behaviour change, and cancellation still reaches the container run.
+  - The test target uses `@testable import NexusVerification` for `VerificationReport`'s internal initialiser.
 - **Phase 2, part 1** (`b3c0ddf`).
   - Storage (`SavedData`, with `VaultService` and `SessionStore` injected) and answering (`AnswerSession`, with `AnswerEngine` injected) were split out of `Workspace`, which became a facade.
   - DESK-4 was fixed.
@@ -126,7 +131,7 @@ Phase 2, part 2: the Coding page's isolated test run moved out of `Workspace` in
 
 2026-11-29, full suite via `./scripts/swift.sh test`:
 
-- **Default run:** 100 XCTest cases, 98 passed, 2 skipped (`testLiveContainerCases` and `testStreamsARealLocalAnswer`, both opt-in), 0 failed.
+- **Default run:** 106 XCTest cases, 104 passed, 2 skipped (`testLiveContainerCases` and `testStreamsARealLocalAnswer`, both opt-in), 0 failed.
 - **Live Ollama test** with `NEXUS_LIVE_OLLAMA=1`: 3 of 3 runs passed (Phase 1.3).
 - **Never tested:** Docker execution and cloud providers.
 
@@ -148,7 +153,9 @@ Phase 2, part 2: the Coding page's isolated test run moved out of `Workspace` in
 
 | Commit | Summary |
 |---|---|
-| (this commit) | Adopt AGPL-3.0-only and prepare the repository for publishing |
+| (this commit) | Move the Mock studio's practice round into MockInterview (Phase 2) |
+| `a40e1f7` | Merge GitHub's initial commit; keep the AGPL-3.0 LICENSE (first push) |
+| `57abc0d` | Adopt AGPL-3.0-only and prepare the repository for publishing |
 | `3932c32` | Move the Coding page's test run into CodingSession with an injected runner (Phase 2) |
 | `b3c0ddf` | Split Workspace into storage and answering models with injected dependencies (Phase 2, DESK-4) |
 | `ffc8f0b` | Stop screen-text redaction from damaging code and problem data (CAP-2, CAP-17, CAP-18) |
@@ -182,7 +189,7 @@ Phase 2, part 2: the Coding page's isolated test run moved out of `Workspace` in
 
 See [DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md). The next items in order:
 
-1. Phase 2, continued: split the mock interview and provider settings state out of `Workspace`.
+1. Phase 2, continued: split the provider settings state out of `Workspace`.
 2. The owner clicks through every page and triggers the microphone and screen permission prompts once by hand, and the results are recorded.
 3. Phase 5 work on INT-2: set `num_ctx` deliberately, now that a 4,096-token default has been observed.
 
@@ -216,10 +223,12 @@ Fixed:
 
 ## Exact next steps (Phase 2, continued)
 
-1. **Mock interview model.** Move `mockTopic`, `mockIndex`, `candidate`, `mockReviews` and `mockQuestion`, and the recording of reviews (today an `onAnswer` closure in `Workspace.ask`), into a model. Then test that a review is recorded only for a completed mock answer; the facade tests already pin the current behaviour.
-2. **Provider settings model.** Move `config`, `models`, `modelStatus`, `loadingModels`, `saveProvider` and `refreshModels` into a model with injected `UserDefaults`. Route `SettingsPanel`'s direct `UserDefaults.standard` write for `localModel` through it.
-3. **Then the rest of Phase 2:** keep view-local state across navigation (DESK-5, DESK-21), the permissions onboarding view (CAP-13), and a confirmation before "End session" (DESK-10).
-4. **Keep the UI's behaviour unchanged.** Run the full suite, rebuild with `script/build_and_run.sh`, and smoke-launch.
+1. **Provider settings model.** Move `config`, `models`, `modelStatus`, `loadingModels`, `saveProvider` and `refreshModels` into a model with injected `UserDefaults` and an injectable key store.
+   - Route `SettingsPanel`'s direct `UserDefaults.standard` write for `localModel` through it.
+   - Test the endpoint validation in `saveProvider`.
+   - Test that `end()` withdraws cloud consent; the facade tests already pin this.
+2. **Then the rest of Phase 2:** keep view-local state across navigation (DESK-5, DESK-21), the permissions onboarding view (CAP-13), and a confirmation before "End session" (DESK-10).
+3. **Keep the UI's behaviour unchanged.** Run the full suite, rebuild with `script/build_and_run.sh`, and smoke-launch. Push only if the owner asks.
 
 ## Session log
 
@@ -229,3 +238,4 @@ Fixed:
 | 2026-11-29 | Claude Code | Audit. Commits `0a26599` (baseline), `c0a5e81` (.gitignore), `f7d2138` (Phase 0 documents), `4bd7e5c` (build fix), `6da4fe6` (app bundle), `c20ba1d` (live Ollama test, 3/3 passes), `6d031c5` (CAP-1 redaction rewrite, adversarially probed), `382bc02` (STO-1/DESK-8 lost-key refusal), `5ac7856` (STO-4 erase), `3f419a4` (DESK-6, Phase 1.4 complete), `ffc8f0b` (CAP-2/17/18: redaction no longer damages code; two adversarial rounds, about 3,800 probe lines), and the Phase 2 `Workspace` split (storage and answering models, 38 mocked tests, DESK-4 and erase races fixed, two review rounds, 25 mutations). |
 | 2026-11-30 | Claude Code | `b3c0ddf` (Phase 2 part 1: storage and answering models; DESK-4 and erase races fixed), the Phase 2 part 2 coding model (`CodingSession`, 8 mocked tests, 10 mutations). |
 | 2026-11-30 | Claude Code | AGPL-3.0-only adopted by the owner; pre-publication audit and fixes; README; GitHub's initial commit merged; first push to the public repository `VineetBhatt-bit/NEXUS`. |
+| 2026-11-30 | Claude Code | Phase 2 part 3: mock interview model (`MockInterview`, 6 mocked tests, 10 mutations). Not pushed. |

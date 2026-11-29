@@ -40,8 +40,9 @@ enum Page: String, CaseIterable, Identifiable {
 }
 
 /// The app's view model. It holds page and editing state, and composes the models with
-/// real logic: `SavedData` (the encrypted vault), `AnswerSession` (answering) and
-/// `CodingSession` (the Coding page's isolated test run). Their properties are forwarded
+/// real logic: `SavedData` (the encrypted vault), `AnswerSession` (answering),
+/// `CodingSession` (the Coding page's isolated test run) and `MockInterview` (the Mock
+/// studio's practice round). Their properties are forwarded
 /// under the names the views already use, and their change notifications are relayed, so
 /// the views observe only this object.
 @MainActor
@@ -58,14 +59,11 @@ final class Workspace: ObservableObject {
     @Published var useProfile = false
     @Published var useOCR = false
     @Published var useImage = false
-    @Published var mockTopic: InterviewMode = .technical
-    @Published var mockIndex = 0
-    @Published var candidate = ""
-    @Published var mockReviews = [MockReview]()
     let capture = CaptureController()
     let saved: SavedData
     let answers: AnswerSession
     let coding: CodingSession
+    let mock = MockInterview()
     private let engine: AnswerEngine
     private let defaults: UserDefaults
     private var subscriptions: Set<AnyCancellable> = []
@@ -94,6 +92,9 @@ final class Workspace: ObservableObject {
             .sink { [weak self] _ in self?.objectWillChange.send() }
             .store(in: &subscriptions)
         coding.objectWillChange
+            .sink { [weak self] _ in self?.objectWillChange.send() }
+            .store(in: &subscriptions)
+        mock.objectWillChange
             .sink { [weak self] _ in self?.objectWillChange.send() }
             .store(in: &subscriptions)
     }
@@ -140,6 +141,20 @@ final class Workspace: ObservableObject {
         set { coding.report = newValue }
     }
     var checking: Bool { coding.checking }
+    var mockTopic: InterviewMode {
+        get { mock.topic }
+        set { mock.topic = newValue }
+    }
+    var mockIndex: Int {
+        get { mock.index }
+        set { mock.index = newValue }
+    }
+    var candidate: String {
+        get { mock.reply }
+        set { mock.reply = newValue }
+    }
+    var mockReviews: [MockReview] { mock.reviews }
+    var mockQuestion: String { mock.question }
 
     // MARK: Lifecycle
 
@@ -249,11 +264,7 @@ final class Workspace: ObservableObject {
             configuration: config
         )
         if origin == .mock {
-            let selectedMock = mockQuestion
-            let selectedReply = candidate
-            request.onAnswer = { [weak self] answer in
-                self?.mockReviews.append(MockReview(question: selectedMock, response: selectedReply, feedback: answer))
-            }
+            request.onAnswer = mock.reviewRecorder()
         }
         answers.ask(request)
     }
@@ -275,9 +286,7 @@ final class Workspace: ObservableObject {
         config.cloudConsent = false
         config.cloudContext = []
         config.mode = .local
-        candidate = ""
-        mockReviews = []
-        mockIndex = 0
+        mock.reset()
         message = "Session ended."
         let engine = self.engine
         Task {
@@ -304,57 +313,5 @@ private final class MessageRelay {
 
     func send(_ message: String) {
         target?.message = message
-    }
-}
-
-struct MockReview: Identifiable {
-    let id = UUID()
-    let question: String
-    let response: String
-    let feedback: String
-}
-
-extension Workspace {
-    var mockQuestion: String {
-        let questions: [String]
-        switch mockTopic {
-        case .hr, .behavioral:
-            questions = [
-                "Tell me about a time you changed your mind after a disagreement.",
-                "How did you handle a deadline that was at risk?",
-                "Describe feedback that changed how you work.",
-            ]
-        case .systemDesign, .cloudComputing:
-            questions = [
-                "Design a notification service that can recover from a regional outage.",
-                "How would you keep a read-heavy service consistent?",
-                "How would you reduce the cost of a bursty workload?",
-            ]
-        case .machineLearning, .mlops, .research:
-            questions = [
-                "Your offline evaluation improved but production results fell. How would you investigate?",
-                "Design an experiment that separates signal from data leakage.",
-                "How would you monitor a model after launch?",
-            ]
-        case .cybersecurity:
-            questions = [
-                "How would you protect credentials in a desktop app?",
-                "Walk through a threat model for a file import feature.",
-                "How would you detect and contain a compromised service account?",
-            ]
-        case .algorithms:
-            questions = [
-                "Find the longest substring with no repeated characters. Explain your invariant.",
-                "How would you detect a cycle in a directed graph?",
-                "How would you merge overlapping intervals?",
-            ]
-        default:
-            questions = [
-                "How would you investigate a slow database query?",
-                "Explain a concurrency bug and how you would test the fix.",
-                "When would you choose a queue over a direct service call?",
-            ]
-        }
-        return questions[mockIndex % questions.count]
     }
 }

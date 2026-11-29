@@ -41,7 +41,7 @@ The bundle carries `packaging/Info.plist`. macOS needs its usage strings before 
 | `Sources/NexusIntelligence` | Ollama and OpenAI-compatible streaming, routing, prompts, consent and context scoping. |
 | `Sources/NexusVerification` | Runs user code only inside hardened, network-less Docker containers. |
 | `Sources/NexusStorage` | AES-GCM encrypted SQLite vault and Keychain helpers. |
-| `Sources/NexusDesktop` | SwiftUI app. `Workspace.swift` is the view model the views read. It is a facade over `SavedData` (vault, history, profile, erase), `AnswerSession` (asking, streaming, this session's turns) and `CodingSession` (the Coding page's isolated test run), and forwards their properties under the old names. |
+| `Sources/NexusDesktop` | SwiftUI app. `Workspace.swift` is the view model the views read. It is a facade over `SavedData` (vault, history, profile, erase), `AnswerSession` (asking, streaming, this session's turns) `CodingSession` (the Coding page's isolated test run) and `MockInterview` (the Mock studio's practice round), and forwards their properties under the old names. |
 | `Tests/NexusDesktopTests` | View-model tests. `VaultService`, `AnswerEngine` and `CodeRunner` are injected, so tests use a temporary vault, an in-memory key, a fake engine and a fake runner, never the real Keychain, preferences, Ollama or Docker. The gates in `TestDoubles.swift` hold one vault, Keychain or engine step so a race can be tested deterministically; each fails the test after 5 s rather than hanging. |
 | `Sources/NexusBench`, `benchmarks/` | Benchmarks. Never commit invented numbers. |
 | `packaging/` | Info.plist, entitlements, verifier Dockerfile and `runner.py`. |
