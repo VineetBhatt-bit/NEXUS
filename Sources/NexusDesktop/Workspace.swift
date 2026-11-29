@@ -71,6 +71,10 @@ final class Workspace: ObservableObject {
     let capture = CaptureController()
     let engine = InferenceEngine()
     private var vault: Vault?
+    /// Saved history exists but its Keychain key is gone (STO-1). Saving is unavailable
+    /// until the key is restored or the unreadable history is deleted.
+    @Published var vaultKeyMissing = false
+    private var opening: Task<Vault, Error>?
     private var generation: Task<Void, Never>?, checkTask: Task<Void, Never>?
     private var serial = UUID()
     private var storageGeneration = UUID()
@@ -98,19 +102,62 @@ final class Workspace: ObservableObject {
     }
     func database() async throws -> Vault {
         if let vault { return vault }
-        let opened = try await Task.detached { try Vault.openDefault() }.value
-        vault = opened
-        UserDefaults.standard.set(true, forKey: "hasVault")
-        return opened
-    }
-    func reload() async {
+        // Callers that arrive while the vault is opening share that one open, so two
+        // first-time opens cannot race each other.
+        if let opening { return try await opening.value }
+        let task = Task.detached { try Vault.openDefault() }
+        opening = task
+        defer { opening = nil }
+        let keyWasMissing = vaultKeyMissing
         do {
-            let store = try await database()
+            let opened = try await task.value
+            vault = opened
+            vaultKeyMissing = false
+            UserDefaults.standard.set(true, forKey: "hasVault")
+            if keyWasMissing {
+                message = "The encryption key was found. Saved history is readable again."
+            }
+            return opened
+        } catch StorageError.vaultKeyMissing(let records) {
+            vaultKeyMissing = true
+            throw StorageError.vaultKeyMissing(records: records)
+        }
+    }
+
+    /// Load history and the profile independently, so that a problem with one does not
+    /// hide the other (DESK-8).
+    func reload() async {
+        let store: Vault
+        do {
+            store = try await database()
+        } catch {
+            message = error.localizedDescription
+            return
+        }
+        var problems: [String] = []
+        do {
             try await store.expire(before: Date().addingTimeInterval(-Double(retention) * 86400))
-            history = try await store.sessions()
+            let loaded = try await store.sessions()
+            history = loaded.entries
+            let skipped = loaded.unreadableCount
+            if skipped > 0 {
+                let noun = skipped == 1 ? "answer could" : "answers could"
+                problems.append("\(skipped) saved \(noun) not be read and \(skipped == 1 ? "was" : "were") skipped.")
+            }
+        } catch {
+            problems.append(error.localizedDescription)
+        }
+        do {
             profile = try await store.profile()
             sessionProfile = profile
-        } catch { message = error.localizedDescription }
+        } catch StorageError.invalidRecord {
+            problems.append("The saved profile could not be decrypted.")
+        } catch {
+            problems.append(error.localizedDescription)
+        }
+        if !problems.isEmpty {
+            message = problems.joined(separator: " ")
+        }
     }
     func saveProfile() async {
         do {
@@ -131,13 +178,51 @@ final class Workspace: ObservableObject {
         } catch { message = error.localizedDescription }
     }
     func erase() async {
+        let keyWasMissing = vaultKeyMissing
         end()
         do {
-            let store = try await database()
-            try await store.clear()
-            profile = ""; sessionProfile = ""; history = []
-            message = "Saved sessions and profile deleted."
-        } catch { message = error.localizedDescription }
+            if try await eraseStore(keyWasMissing: keyWasMissing) {
+                profile = ""
+                sessionProfile = ""
+                history = []
+                message = "Saved sessions and profile deleted."
+            }
+        } catch {
+            message = error.localizedDescription
+        }
+    }
+
+    /// Delete saved data. Returns false when nothing was deleted because the key turned up
+    /// after the warning that led the user to confirm.
+    private func eraseStore(keyWasMissing: Bool) async throws -> Bool {
+        let store: Vault
+        do {
+            store = try await database()
+        } catch StorageError.vaultKeyMissing {
+            // The records cannot be decrypted without their key, so delete the files.
+            try await removeDefaultStore()
+            return true
+        } catch {
+            // A store that cannot be opened, with no key to read it, holds nothing recoverable.
+            let keyAbsent = try await Task.detached { try KeychainVaultKeys().existingKey() == nil }.value
+            guard keyAbsent else { throw error }
+            try await removeDefaultStore()
+            return true
+        }
+        if keyWasMissing {
+            // The confirmation was given for unreadable data. The history is readable again,
+            // so keep it and let the user decide afresh.
+            await reload()
+            message = "The encryption key was found, so saved history is readable again. Nothing was deleted."
+            return false
+        }
+        try await store.clear()
+        return true
+    }
+
+    private func removeDefaultStore() async throws {
+        try await Task.detached { try Vault.removeStore(at: Vault.defaultURL()) }.value
+        vaultKeyMissing = false
     }
     func saveProvider(key: String, changeKey: Bool) async {
         let endpoint = config.cloudEndpoint.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -186,14 +271,21 @@ final class Workspace: ObservableObject {
                 current.append(entry)
                 if current.count > 100 { current.removeFirst() }
                 if origin == .mock { mockReviews.append(MockReview(question: selectedMock, response: selectedReply, feedback: answer)) }
+                var saveProblem: String?
                 if keepRecord && consentToSave {
-                    let store = try await database()
-                    guard serial == run && consentToSave else { return }
-                    try await store.save(entry)
-                    guard serial == run else { return }
-                    history = try await store.sessions()
+                    // The answer itself succeeded, so a storage error is reported on its own
+                    // and is not counted as a failed request.
+                    do {
+                        let store = try await database()
+                        guard serial == run && consentToSave else { return }
+                        try await store.save(entry)
+                        guard serial == run else { return }
+                        history = try await store.sessions().entries
+                    } catch {
+                        saveProblem = "Answer shown but not saved. " + error.localizedDescription
+                    }
                 }
-                message = "Generated response"
+                message = saveProblem ?? "Generated response"
             } catch {
                 if serial == run && !Task.isCancelled { message = error.localizedDescription; failures += 1 }
             }

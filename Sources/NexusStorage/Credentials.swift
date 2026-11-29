@@ -5,11 +5,19 @@ import Security
 
 public enum StorageError: LocalizedError {
     case keychain(OSStatus), database(String), invalidRecord
+    /// The vault holds encrypted records, but its key is missing from the Keychain.
+    case vaultKeyMissing(records: Int)
     public var errorDescription: String? {
         switch self {
         case .keychain(let status): return "Keychain access failed (\(status))."
         case .database(let message): return "Local database: \(message)"
         case .invalidRecord: return "The encrypted record could not be read."
+        case .vaultKeyMissing(let records):
+            let noun = records == 1 ? "item" : "items"
+            return "Saved history cannot be read because its encryption key is missing from the login keychain "
+                + "(item “dev.vineetbhatt.nexusai”, account “vault-key-v1”). No new key was created, so the "
+                + "\(records) encrypted \(noun) on disk, including any saved profile, are unchanged. Restore the "
+                + "Keychain item and choose Check again in Privacy settings, or delete the unreadable history there."
         }
     }
 }
@@ -38,16 +46,23 @@ public enum Credentials {
         return SecItemAdd(q as CFDictionary, nil)
     }
 
-    public static func encryptionKey() throws -> SymmetricKey {
-        let account = "vault-key-v1"
-        if let key = try read(account) {
-            guard key.count == 32 else { throw StorageError.invalidRecord }
-            return SymmetricKey(data: key)
-        }
+    private static let vaultKeyAccount = "vault-key-v1"
+
+    /// The stored vault key, or nil when the Keychain has none.
+    public static func existingEncryptionKey() throws -> SymmetricKey? {
+        guard let key = try read(vaultKeyAccount) else { return nil }
+        guard key.count == 32 else { throw StorageError.invalidRecord }
+        return SymmetricKey(data: key)
+    }
+
+    /// Generate and store a new vault key. If another caller stored one first, that key is
+    /// returned instead. Only `Vault.open(at:keys:)` calls this, and only for a vault
+    /// without records: a new key cannot read records sealed with an old one.
+    public static func createEncryptionKey() throws -> SymmetricKey {
         let key = SymmetricKey(size: .bits256)
-        let status = insert(key.withUnsafeBytes { Data($0) }, account: account)
-        if status == errSecDuplicateItem, let existing = try read(account), existing.count == 32 {
-            return SymmetricKey(data: existing)
+        let status = insert(key.withUnsafeBytes { Data($0) }, account: vaultKeyAccount)
+        if status == errSecDuplicateItem, let existing = try existingEncryptionKey() {
+            return existing
         }
         guard status == errSecSuccess else { throw StorageError.keychain(status) }
         return key

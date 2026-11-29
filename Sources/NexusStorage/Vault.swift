@@ -16,18 +16,116 @@ public struct SessionEntry: Codable, Identifiable, Sendable {
     }
 }
 
+/// Where a vault's encryption key is kept. Tests supply an in-memory source so that they
+/// never touch the user's Keychain.
+public protocol VaultKeySource {
+    /// The stored key, or nil when none exists.
+    func existingKey() throws -> SymmetricKey?
+    /// Generate and store a new key.
+    func createKey() throws -> SymmetricKey
+}
+
+/// The production key source: one key in the login Keychain.
+public struct KeychainVaultKeys: VaultKeySource {
+    public init() {}
+
+    public func existingKey() throws -> SymmetricKey? {
+        try Credentials.existingEncryptionKey()
+    }
+
+    public func createKey() throws -> SymmetricKey {
+        try Credentials.createEncryptionKey()
+    }
+}
+
+/// Saved answers, plus the number of records that could not be decrypted or decoded.
+public struct SessionHistory: Sendable {
+    public let entries: [SessionEntry]
+    public let unreadableCount: Int
+}
+
 public actor Vault {
     private let db: OpaquePointer
     private let key: SymmetricKey
     private static let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
 
-    public static func openDefault() throws -> Vault {
+    /// `~/Library/Application Support/dev.vineetbhatt.nexusai/sessions.sqlite`.
+    public static func defaultURL() throws -> URL {
         let directory = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
                                                    appropriateFor: nil, create: true)
             .appendingPathComponent("dev.vineetbhatt.nexusai", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
                                                attributes: [.posixPermissions: 0o700])
-        return try Vault(url: directory.appendingPathComponent("sessions.sqlite"), key: Credentials.encryptionKey())
+        return directory.appendingPathComponent("sessions.sqlite")
+    }
+
+    public static func openDefault() throws -> Vault {
+        try open(at: defaultURL(), keys: KeychainVaultKeys())
+    }
+
+    /// Open the vault at `url` with its existing key. A new key is created only when the
+    /// vault has no records, because a new key cannot read records sealed with the old one.
+    /// Throws `StorageError.vaultKeyMissing` instead of replacing a lost key.
+    public static func open(at url: URL, keys: VaultKeySource) throws -> Vault {
+        if let key = try keys.existingKey() {
+            return try Vault(url: url, key: key)
+        }
+        let records = try recordCount(at: url)
+        guard records == 0 else {
+            throw StorageError.vaultKeyMissing(records: records)
+        }
+        return try Vault(url: url, key: keys.createKey())
+    }
+
+    /// The number of stored records, read without the key. Zero only when the file
+    /// definitely does not exist, or has no records table yet. Anything that prevents
+    /// checking (an unreadable folder, a symlink to an unmounted disk, a locked file) throws,
+    /// so that no new key is created for records that might exist.
+    static func recordCount(at url: URL) throws -> Int {
+        var status = stat()
+        if lstat(url.path, &status) != 0 {
+            let code = errno
+            guard code == ENOENT else {
+                throw StorageError.database(String(cString: strerror(code)))
+            }
+            return 0
+        }
+        var handle: OpaquePointer?
+        defer { sqlite3_close(handle) }
+        guard sqlite3_open_v2(url.path, &handle, SQLITE_OPEN_READONLY, nil) == SQLITE_OK, let handle else {
+            throw StorageError.database("Could not open file.")
+        }
+        sqlite3_busy_timeout(handle, 3500)
+        func count(_ sql: String) throws -> Int {
+            var statement: OpaquePointer?
+            defer { sqlite3_finalize(statement) }
+            guard sqlite3_prepare_v2(handle, sql, -1, &statement, nil) == SQLITE_OK,
+                  sqlite3_step(statement) == SQLITE_ROW else {
+                throw StorageError.database(String(cString: sqlite3_errmsg(handle)))
+            }
+            return Int(sqlite3_column_int64(statement, 0))
+        }
+        guard try count("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='records'") > 0 else {
+            return 0
+        }
+        return try count("SELECT COUNT(*) FROM records")
+    }
+
+    /// Delete the database file together with SQLite's journal files. Used to discard a
+    /// vault whose key is lost; its records cannot be decrypted anyway. When the path is a
+    /// symlink, the files it points to are deleted as well as the link, because SQLite
+    /// keeps its journal next to the real file.
+    public static func removeStore(at url: URL) throws {
+        let targets = Set([url.path, url.resolvingSymlinksInPath().path])
+        for base in targets {
+            for suffix in ["-journal", "-wal", "-shm", ""] {
+                let path = base + suffix
+                let exists = (try? FileManager.default.attributesOfItem(atPath: path)) != nil
+                if exists {
+                    try FileManager.default.removeItem(atPath: path)
+                }
+            }
+        }
     }
     public init(url: URL, key: SymmetricKey) throws {
         var handle: OpaquePointer?
@@ -70,38 +168,77 @@ public actor Vault {
             try run(stmt)
         }
     }
-    private func rows(_ sql: String, id: String? = nil) throws -> [Data] {
+    /// Decrypted bodies of the matching rows, and how many rows failed to decrypt.
+    /// An unreadable row is counted and skipped, so it cannot hide the others.
+    private func rows(_ sql: String, id: String? = nil) throws -> (bodies: [Data], unreadable: Int) {
         try statement(sql) { stmt in
             if let id { sqlite3_bind_text(stmt, 1, id, -1, Self.transient) }
-            var result = [Data]()
+            var bodies = [Data]()
+            var unreadable = 0
             while true {
                 switch sqlite3_step(stmt) {
                 case SQLITE_ROW:
-                    guard let name = sqlite3_column_text(stmt, 0), let ptr = sqlite3_column_blob(stmt, 1) else { throw StorageError.invalidRecord }
-                    let blob = Data(bytes: ptr, count: Int(sqlite3_column_bytes(stmt, 1)))
-                    result.append(try AES.GCM.open(AES.GCM.SealedBox(combined: blob), using: key,
-                                                   authenticating: Data(String(cString: name).utf8)))
-                case SQLITE_DONE: return result
-                default: throw error()
+                    if let body = decrypt(stmt) {
+                        bodies.append(body)
+                    } else {
+                        unreadable += 1
+                    }
+                case SQLITE_DONE:
+                    return (bodies, unreadable)
+                default:
+                    throw error()
                 }
             }
         }
     }
+
+    /// The current row's body, or nil when it is missing or fails authentication.
+    private func decrypt(_ stmt: OpaquePointer) -> Data? {
+        guard let name = sqlite3_column_text(stmt, 0), let pointer = sqlite3_column_blob(stmt, 1) else {
+            return nil
+        }
+        let blob = Data(bytes: pointer, count: Int(sqlite3_column_bytes(stmt, 1)))
+        let id = Data(String(cString: name).utf8)
+        guard let box = try? AES.GCM.SealedBox(combined: blob) else {
+            return nil
+        }
+        return try? AES.GCM.open(box, using: key, authenticating: id)
+    }
+
     public func save(_ entry: SessionEntry) throws {
         try put(JSONEncoder().encode(entry), id: entry.id.uuidString, date: entry.date)
     }
-    public func sessions() throws -> [SessionEntry] {
-        try rows("SELECT id,body FROM records WHERE id!='profile' ORDER BY day DESC LIMIT 500").map {
-            try JSONDecoder().decode(SessionEntry.self, from: $0)
+
+    /// Up to 500 saved answers, newest first. Records that cannot be decrypted or decoded
+    /// are skipped and counted in `unreadableCount`. The limit applies to readable entries,
+    /// so unreadable records cannot crowd them out; retention bounds the table's size.
+    public func sessions() throws -> SessionHistory {
+        let (bodies, unreadable) = try rows("SELECT id,body FROM records WHERE id!='profile' ORDER BY day DESC")
+        var entries: [SessionEntry] = []
+        var undecodable = 0
+        for body in bodies {
+            if let entry = try? JSONDecoder().decode(SessionEntry.self, from: body) {
+                if entries.count < 500 {
+                    entries.append(entry)
+                }
+            } else {
+                undecodable += 1
+            }
         }
+        return SessionHistory(entries: entries, unreadableCount: unreadable + undecodable)
     }
+
     public func saveProfile(_ text: String) throws {
         guard text.utf8.count <= 128_000 else { throw StorageError.database("Profile exceeds 128 KB.") }
         try put(Data(text.utf8), id: "profile", date: Date())
     }
+
+    /// The saved profile, or an empty string when none is saved. Throws
+    /// `StorageError.invalidRecord` when a profile exists but cannot be decrypted.
     public func profile() throws -> String {
-        let data = try rows("SELECT id,body FROM records WHERE id=?", id: "profile").first ?? Data()
-        return String(decoding: data, as: UTF8.self)
+        let (bodies, unreadable) = try rows("SELECT id,body FROM records WHERE id=?", id: "profile")
+        guard unreadable == 0 else { throw StorageError.invalidRecord }
+        return String(decoding: bodies.first ?? Data(), as: UTF8.self)
     }
     public func delete(_ id: UUID) throws {
         try statement("DELETE FROM records WHERE id=?") { stmt in

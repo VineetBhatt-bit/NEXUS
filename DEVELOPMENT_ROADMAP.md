@@ -35,11 +35,11 @@ These are not made by a coding agent. Each phase that depends on one says so.
 | 1.1 | Fix DESK-1 and DESK-2; make `scripts/swift.sh` executable | `bash scripts/swift.sh build` succeeds; full `swift test` passes | Done (22 pass, 1 skipped) |
 | 1.2 | App bundle script: assemble `NEXUS AI.app` with Info.plist, entitlements, icon generated from `assets/mark.svg`, ad-hoc signature; create the `script/build_and_run.sh` that the Codex "Run" action references | The app launches, renders its window, and permission prompts show NEXUS AI's usage strings | Done: launches and shows its window; usage strings embedded; a live permission prompt is not yet observed |
 | 1.3 | First end-to-end check with local `qwen3-coder:30b` | One real answer streamed through the engine, recorded in HANDOVER.md | Done: `LiveOllamaTests`, 3/3 passes |
-| 1.4 | Fix priority privacy and data-loss defects: CAP-1 (high); STO-1 with DESK-8, STO-4, DESK-6 (medium) | New regression tests for each | CAP-1 done (`RedactionTests`); STO-1/DESK-8 next |
+| 1.4 | Fix priority privacy and data-loss defects: CAP-1 (high); STO-1 with DESK-8, STO-4, DESK-6 (medium) | New regression tests for each | CAP-1 and STO-1/DESK-8 done; STO-4 next |
 
 ## Phase 2 — Application foundation
 
-- **Split `Workspace`** into focused models (session, capture, coding, mock, provider settings, storage) with injected dependencies, so they can be unit-tested.
+- **Split `Workspace`** into focused models (session, capture, coding, mock, provider settings, storage) with injected dependencies, so they can be unit-tested. The storage flows added in Phase 1.4 need tests once this lands: the shared first open, the stale-key erase guard, and save-error reporting.
 - **Move view-local state that must survive navigation** into models: DESK-5, DESK-21.
 - **Add a permissions onboarding view** showing Microphone, Speech Recognition and Screen Recording state, with links to System Settings (CAP-13).
 - **Fix the session controls:** confirm before "End session" (DESK-10), and fix the `busy` early return (DESK-4).
@@ -133,9 +133,9 @@ These are not made by a coding agent. Each phase that depends on one says so.
 
 ## Phase 9 — Security and privacy
 
-- **Keychain:** use the data-protection keychain with key migration (STO-2; needs signing), and prevent silent re-keying (STO-1).
+- **Keychain:** use the data-protection keychain with key migration (STO-2; needs signing). Silent re-keying (STO-1) was fixed in Phase 1.4.
 - **Erase:** a cryptographic erase that destroys the key and removes the database files; backup exclusion; a full reset including API keys and preferences (STO-4, STO-8).
-- **Storage hardening:** schema versioning (STO-5), and authenticate the `day` column (STO-6).
+- **Storage hardening:** schema versioning (STO-5), and authenticate the `day` column (STO-6). Ask before saving a profile over an unreadable one (DESK-22).
 - **Documents:** SECURITY.md, PRIVACY.md, THREAT_MODEL.md, `.env.example`, and a network-behaviour statement.
 - **Rendering model output:** disable clickable links in model output, or confirm before opening them (DESK-18).
 

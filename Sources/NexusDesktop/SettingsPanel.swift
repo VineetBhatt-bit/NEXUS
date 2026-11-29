@@ -46,6 +46,15 @@ struct SettingsPanel: View {
                 }
             default:
                 Card("Local data") {
+                    if studio.vaultKeyMissing {
+                        Label("Saved history cannot be read because its encryption key is missing from the login "
+                              + "keychain (item “dev.vineetbhatt.nexusai”, account “vault-key-v1”). No new key was "
+                              + "created, so your encrypted data is unchanged on disk. Restore the Keychain item and "
+                              + "choose Check again, or delete the unreadable history below.",
+                              systemImage: "exclamationmark.triangle")
+                            .foregroundStyle(.orange)
+                        Button("Check again") { Task { await studio.reload() } }
+                    }
                     Toggle("Save completed answers in encrypted history", isOn: $studio.consentToSave)
                     Picker("Keep history for", selection: $studio.retention) {
                         ForEach([1,7,30,90], id:\.self) { Text("\($0) days").tag($0) }
@@ -59,7 +68,14 @@ struct SettingsPanel: View {
         .alert("Delete all local sessions and profile?", isPresented: $confirmErase) {
             Button("Delete saved data", role: .destructive) { Task { await studio.erase() } }
             Button("Cancel", role: .cancel) {}
-        } message: { Text("This also ends the current session. Saved API credentials are managed in API configuration.") }
+        } message: {
+            if studio.vaultKeyMissing {
+                Text("The unreadable history will be permanently deleted. Restoring the Keychain item afterwards "
+                     + "will not recover it. This also ends the current session.")
+            } else {
+                Text("This also ends the current session. Saved API credentials are managed in API configuration.")
+            }
+        }
     }
 }
 struct CloudControls: View {

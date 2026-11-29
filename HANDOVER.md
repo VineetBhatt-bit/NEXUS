@@ -7,7 +7,7 @@ This is the agent-independent continuity file. Any coding agent (Claude Code, Co
 | | |
 |---|---|
 | Last updated | 2026-11-29, by Claude Code |
-| Current phase | Phase 1.4 in progress: CAP-1 fixed with this commit; STO-1/DESK-8 next |
+| Current phase | Phase 1.4 in progress: CAP-1 and STO-1/DESK-8 fixed; STO-4 next |
 | Overall completion | ≈ 33 % (see [PROJECT_STATUS.md](PROJECT_STATUS.md)) |
 
 ## Current project status
@@ -24,46 +24,66 @@ Full findings: [PROJECT_AUDIT.md](PROJECT_AUDIT.md). That file is a snapshot of 
 
 ## Last completed task
 
-Phase 1.4, first item: CAP-1, screen-text redaction.
+Phase 1.4, second item: STO-1 and DESK-8, vault key loss and unreadable records.
 
-- **Code move.** Redaction moved from `ScreenAnalysis.swift` into `Sources/NexusCapture/ScreenPrivacy.swift`. Codex's single line rule, which redacted any `password`/`api_key` line regardless of its value, was replaced with three parts:
-  - **Token formats:** GitHub, OpenAI, Stripe, Groq, Hugging Face, GitLab, Google, AWS, Slack, npm, PyPI, SendGrid, Vault, JWT, Telegram, and Slack and Discord webhooks.
-  - **In-place value redaction:** URL user-info passwords, `curl -u`, credential flags, query-string keys, `IDENTIFIED BY`, `ENV NAME value`, and `setenv("NAME", "value")` pairs.
-  - **An assignment classifier.** It has strong and weak credential names (camelCase, acronyms, suffixes such as `_PROD`, glued forms such as `PGPASSWORD`) and value kinds (code reference, placeholder, generated literal, plain word). It also tells a separator inside a string (`input("Password: ")`) from a real assignment.
-- **Tests:** `Tests/NexusCaptureTests/RedactionTests.swift`, 6 tests covering 36 credential lines, 14 provider token formats, 15 partial redactions and 53 ordinary lines that must stay unchanged.
-- **Verification:**
-  - Two independent reviewers attacked the first version with real probes (207 leak lines, 252 code lines). It leaked typed declarations and connection strings, and it damaged lexer and tokenizer code. Both problems are fixed.
-  - Final result on those probe lines:
+**What changed in `NexusStorage`:**
+- **Opening the vault.** `Vault.open(at:keys:)` takes an injectable `VaultKeySource`; production uses `KeychainVaultKeys`. A new key is created only when the store definitely has no records:
+  - `recordCount` uses `lstat`, so only `ENOENT` means "no store".
+  - An unreadable folder, a dangling symlink, a corrupt or locked file throws, and creates nothing.
+  - Otherwise it throws `StorageError.vaultKeyMissing(records:)`. The old code silently created a new key, which made every record unreadable.
+- **Keychain API.** `Credentials.encryptionKey()` is replaced by `existingEncryptionKey()` and `createEncryptionKey()`.
+- **Reading records.**
+  - `rows()` skips and counts records that fail to decrypt.
+  - `sessions()` returns `SessionHistory(entries, unreadableCount)`. The 500-entry limit now applies to readable entries only.
+  - `profile()` throws `invalidRecord` when the profile is unreadable.
+- **Deleting a store.** `Vault.removeStore(at:)` deletes the database and its `-journal`, `-wal` and `-shm` files, following symlinks.
 
-    | Probe set | Codex's original | Final code |
-    |---|---|---|
-    | Leak lines redacted | 43 / 207 | 133 / 207 |
-    | Ordinary lines altered | 158 / 252 | 68 / 252 |
+**What changed in the app** (`Workspace`, `SettingsPanel`):
+- **Key-missing state.**
+  - A `vaultKeyMissing` flag drives an orange warning in Privacy settings that names the Keychain item to restore.
+  - A **Check again** button retries.
+  - Concurrent first-time opens share one task.
+- **Loading.** History and profile load independently, with accurate messages.
+- **Saving.** A failed save says "Answer shown but not saved" and is no longer counted as a failed request.
+- **Erase.**
+  - It deletes the files when the key is missing, or when the store cannot be opened and no key exists.
+  - It refuses to delete when the key turns up after the warning that prompted the confirmation.
+  - The alert says that deleting the unreadable history is permanent.
 
-    All 68 remaining alterations come from the separate CAP-2, CAP-17 and CAP-18 rules.
-  - Probe inputs and binaries are in the session scratchpad. They are not committed.
+**Verification:**
+- **Tests:** `VaultTests` now has 10 tests, all using an in-memory key source, so none touches the real Keychain.
+- **First independent review.** Two reviewers ran extra tests on scratch copies. Their findings are fixed:
+  - Key creation for an unreadable folder or a dangling symlink (STO-1 by another route).
+  - A stale warning that could delete history that was readable again.
+  - A first-open race (240 failures in 1,000 rounds).
+  - Symlinked stores surviving deletion.
+  - The 500-row limit hiding readable rows.
+  - Misleading messages.
+- **Not unit-tested.** The `Workspace` flows (shared open, stale-key erase guard, save-error message) are checked by code reading and compilation only, because `Workspace` has no dependency injection (Phase 2).
 
-## Previous task: Phase 1.3
+## Earlier in this session
 
-First real end-to-end inference.
+- **CAP-1, screen-text redaction** (`6d031c5`). Moved into `Sources/NexusCapture/ScreenPrivacy.swift`, with token formats, in-place value redaction and an assignment classifier. Covered by `RedactionTests`.
 
-- **New test:** `Tests/NexusIntelligenceTests/LiveOllamaTests.swift`, skipped unless `NEXUS_LIVE_OLLAMA=1`.
-- **What it exercises:** the production `InferenceEngine()` through its public API only, with no mocks. It reads the real Ollama inventory, asks one short technical question in local mode with the cache off, and asserts that the answer routes to Ollama, streams in several fragments, is non-empty, and mentions logarithmic time.
+  On 459 adversarial probe lines:
 
-### Observations (2026-11-29)
+  | Probe set | Codex's original | Final code |
+  |---|---|---|
+  | Leak lines redacted | 43 / 207 | 133 / 207 |
+  | Ordinary lines altered | 158 / 252 | 68 / 252 |
 
-These are single runs, not benchmarks. Question: "In two sentences: what is the time complexity of binary search on a sorted array, and why?" Model: `qwen3-coder:30b` (30.5B mixture-of-experts, Q4_K_M, 18.6 GB on disk). Ollama 0.34.2 on an M4 Pro with 24 GB.
+  All 68 remaining alterations come from CAP-2, CAP-17 and CAP-18.
+- **Phase 1.3, live inference** (`c20ba1d`). `LiveOllamaTests` streams a real answer from `qwen3-coder:30b`. It is opt-in with `NEXUS_LIVE_OLLAMA=1` and passed 3 of 3 runs.
 
-| Run | Condition | First text | Total | Fragments | Result |
-|---|---|---|---|---|---|
-| 1 | Cold: model loaded on demand | 21.99 s | 25.81 s | 129 | Pass; answer "O(log n)" with explanation |
-| 2 | Warm, right after the cold load, under memory pressure | 5.39 s | 7.09 s | 73 | Pass |
-| 3 | Warm, identical prompt repeated | 0.12 s | 2.03 s | 99 | Pass. Ollama likely reused its prompt cache, so this is **not** representative of a new question. |
+  These are single observations, not benchmarks:
 
-**Other findings:**
-- **Context size.** Ollama loaded the model with a **4,096-token context**, using 18.9 GB, of which 17.9 GB was on the GPU. The engine never sets `num_ctx`, so longer prompts would be cut silently. This confirms INT-2.
-- **Memory.** Free memory fell from 67% to 14% during the cold load, and swap grew from 2.7 GB to 11.6 GB. After the test, the model was unloaded with `keep_alive: 0`, and free memory returned to 80%.
-- **Instruction following.** The model added bold headings despite the "two sentences" instruction. This is a minor point.
+  | Run | First text | Total |
+  |---|---|---|
+  | Cold | 21.99 s | 25.81 s |
+  | Warm, under memory pressure | 5.39 s | 7.09 s |
+  | Identical prompt repeated (likely prompt-cache reuse) | 0.12 s | 2.03 s |
+
+  Ollama loaded the model with a 4,096-token context, confirming INT-2. The cold load pushed swap from 2.7 GB to 11.6 GB.
 
 ## Latest successful build
 
@@ -71,15 +91,15 @@ These are single runs, not benchmarks. Question: "In two sentences: what is the 
 
 - `./scripts/swift.sh build` compiles all targets, with 2 pre-existing warnings:
   - `LibraryPanel.swift:30` (DESK-15)
-  - `Workspace.swift:179`
+  - `Workspace.swift:264` (the weak/strong `self` capture in the generation task)
 - `./scripts/build-app.sh release` produces `dist/NEXUS AI.app`: arm64, ad-hoc signed with the hardened runtime, 4 usage strings embedded. It passes `codesign --verify --strict`.
 
 ## Latest verified tests
 
 2026-11-29, full suite via `./scripts/swift.sh test`:
 
-- **Default run:** 30 XCTest cases, 28 passed, 2 skipped (`testLiveContainerCases` and `testStreamsARealLocalAnswer`, both opt-in), 0 failed.
-- **Live Ollama test** with `NEXUS_LIVE_OLLAMA=1`: 3 of 3 runs passed (see the table above).
+- **Default run:** 39 XCTest cases, 37 passed, 2 skipped (`testLiveContainerCases` and `testStreamsARealLocalAnswer`, both opt-in), 0 failed.
+- **Live Ollama test** with `NEXUS_LIVE_OLLAMA=1`: 3 of 3 runs passed (Phase 1.3).
 - **Never tested:** Docker execution and cloud providers.
 
 ## Launch smoke test (Phase 1.2, 2026-11-29)
@@ -100,7 +120,8 @@ These are single runs, not benchmarks. Question: "In two sentences: what is the 
 
 | Commit | Summary |
 |---|---|
-| (this commit) | Rewrite screen-text redaction with a regression corpus (CAP-1) |
+| (this commit) | Refuse to replace a lost vault key; skip unreadable records (STO-1, DESK-8) |
+| `6d031c5` | Rewrite screen-text redaction with a regression corpus (CAP-1) |
 | `c20ba1d` | Add opt-in live Ollama integration test |
 | `6da4fe6` | Add app bundle, icon and build-and-run scripts |
 | `4bd7e5c` | Fix desktop build: regex literal and multi-variable property wrappers |
@@ -127,7 +148,7 @@ These are single runs, not benchmarks. Question: "In two sentences: what is the 
 
 See [DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md). The next items in order:
 
-1. Phase 1.4: fix the remaining priority privacy and data-loss defects, each with regression tests: STO-1/DESK-8, STO-4 and DESK-6 (all medium). CAP-1 is done.
+1. Phase 1.4: fix the remaining priority privacy and data-loss defects, each with regression tests: STO-4 and DESK-6 (both medium). CAP-1 and STO-1/DESK-8 are done.
 2. Click through every page, and trigger the microphone and screen permission prompts once by hand, recording the results.
 3. Phase 5 work on INT-2: set `num_ctx` deliberately, now that a 4,096-token default has been observed.
 
@@ -138,11 +159,11 @@ See [DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md). The next items in order:
 | CAP-2 | The digit-run redaction rule erases ordinary numbers in coding problems: `MOD = 1000000007`, sample inputs, timestamps, floats. |
 | CAP-17 (new) | The email redaction rule spans line breaks and matches Python `@` matrix multiplication, decorators and `git@host:` remotes. |
 | CAP-18 (new) | The Bearer redaction rule matches prose ("Bearer tokens are…") and spans line breaks. |
-| STO-1, DESK-8 | Silent re-keying makes history unreadable. |
 | STO-4 | Erase is not a cryptographic erase. |
 | DESK-6 | Context toggles leak OCR and profile text into Coding and Mock requests. |
 | INT-2 | No context-window management. Ollama runs with a 4,096-token context (observed). |
 | VER-5 | An empty test case passes vacuously. |
+| DESK-22 (new) | Saving a profile replaces an existing unreadable profile without asking. The old row is recoverable only with its old key. |
 | CAP-3 | Steady background noise keeps the speech gate open, so utterances end only at the 40 s cap. |
 | INT-4 | Hybrid fallback silently drops images. |
 
@@ -150,6 +171,7 @@ Fixed:
 - DESK-1 and DESK-2 (build) in Phase 1.1.
 - DESK-3/CAP-9 (no bundle) in Phase 1.2, although a live permission prompt has not been observed yet.
 - CAP-1 (redaction) in Phase 1.4. The known remaining redaction leaks are listed in DEVELOPMENT_ROADMAP.md, Phase 4.
+- STO-1 and DESK-8 (lost key, unreadable records) in Phase 1.4.
 
 ## Outstanding dependencies and blockers
 
@@ -162,12 +184,12 @@ Fixed:
 ## Exact next steps (Phase 1.4, one defect per commit)
 
 1. ~~CAP-1: secret redaction.~~ Done (see "Last completed task").
-2. **STO-1 and DESK-8: silent re-keying** (`Sources/NexusStorage/Credentials.swift:43`, `Vault.swift:80–96`).
-   - When the Keychain key is missing but `sessions.sqlite` has rows, raise a distinct error instead of silently creating a new key.
-   - Make one undecryptable row not block loading the others or the profile.
-   - Test with a temporary vault directory.
-   - The Keychain path has no tests yet. Inject the key source so tests do not touch the real login keychain.
-3. **STO-4: erase.** Erase should destroy the vault key and delete `sessions.sqlite` together with its `-journal`, `-wal` and `-shm` files. Exclude the vault directory from backups. Add tests.
+2. ~~STO-1 and DESK-8: silent re-keying.~~ Done (see "Last completed task").
+3. **STO-4: erase.**
+   - Erase should destroy the vault key (add `deleteKey()` to `VaultKeySource`) and delete the files with the existing `Vault.removeStore(at:)`.
+   - It must not just run `DELETE`. Today `erase()` still calls `store.clear()` when the key is present.
+   - Exclude the vault directory from backups (`isExcludedFromBackup`).
+   - Add tests using `MemoryKeys`.
 4. **DESK-6: context toggles.** Scope the OCR, profile and history context toggles to the page that shows them, so Coding and Mock requests do not silently include Live context. Extract the request-building logic so it can be unit-tested.
 5. **After each fix:** run `./scripts/swift.sh test`, update this file and PROJECT_STATUS.md, and commit.
 
@@ -176,4 +198,4 @@ Fixed:
 | Date | Agent | Summary |
 |---|---|---|
 | 2026-11-29 | OpenAI Codex | Built the initial tree in parallel sub-sessions (about 10 minutes). Stopped before compiling the app or packaging. |
-| 2026-11-29 | Claude Code | Audit. Commits `0a26599` (baseline), `c0a5e81` (.gitignore), `f7d2138` (Phase 0 documents), `4bd7e5c` (build fix), `6da4fe6` (app bundle), `c20ba1d` (live Ollama test, 3/3 passes), and Phase 1.4 CAP-1 (redaction rewrite, adversarially probed). |
+| 2026-11-29 | Claude Code | Audit. Commits `0a26599` (baseline), `c0a5e81` (.gitignore), `f7d2138` (Phase 0 documents), `4bd7e5c` (build fix), `6da4fe6` (app bundle), `c20ba1d` (live Ollama test, 3/3 passes), `6d031c5` (CAP-1 redaction rewrite, adversarially probed), and STO-1/DESK-8 (lost-key refusal, reviewed with extra tests). |
