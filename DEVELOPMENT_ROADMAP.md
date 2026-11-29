@@ -43,7 +43,7 @@ These are not made by a coding agent. Each phase that depends on one says so.
   - **Done:** storage (`SavedData`, injected `VaultService`), answering (`AnswerSession`, injected `AnswerEngine`) the Coding page's test run (`CodingSession`, injected `CodeRunner`, 8 tests in `CodingSessionTests`) the Mock studio's practice round (`MockInterview`, 6 tests in `MockInterviewTests`) and inference settings (`ProviderSettings`, injected `APIKeyStore`, 11 tests in `ProviderSettingsTests`). The split is complete. `Workspace` is now a facade, and the views are unchanged. `WorkspaceFlowTests` and `WorkspaceFacadeTests` (38 mocked tests) cover the Phase 1.4 flows: the shared first open, erase racing an open, a save, a reload, a profile save or a delete, the stale-key erase guard, an incomplete erase, save-error reporting, a deleted answer leaving later prompts, and the facade's change notifications and messages.
 - **Move view-local state that must survive navigation** into models: DESK-5, DESK-21.
 - **Add a permissions onboarding view** showing Microphone, Speech Recognition and Screen Recording state, with links to System Settings (CAP-13).
-- **Fix the session controls:** confirm before "End session" (DESK-10). The `busy` early return (DESK-4) is fixed, with a regression test.
+- **Fix the session controls:** done. "End session" asks first (DESK-10), and the `busy` early return (DESK-4) is fixed, each with regression tests. Still open: closing the main window does not end the session (DESK-23).
 - **Formatting:** reformat touched files to one statement per line. No mass reformat of untouched files.
 
 ## Phase 3 — Audio and transcription

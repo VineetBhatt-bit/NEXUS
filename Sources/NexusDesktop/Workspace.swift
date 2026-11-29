@@ -55,6 +55,8 @@ final class Workspace: ObservableObject {
     @Published var useProfile = false
     @Published var useOCR = false
     @Published var useImage = false
+    /// "End session" was chosen and is waiting for confirmation (DESK-10).
+    @Published var confirmingEnd = false
     let capture = CaptureController()
     let saved: SavedData
     let answers: AnswerSession
@@ -249,7 +251,22 @@ final class Workspace: ObservableObject {
         answers.cancel()
     }
 
+    /// Ask before ending the session, because ending discards this session's work: its
+    /// answers, transcript, code, test cases, practice reviews and cloud consent (DESK-10).
+    func requestEnd() {
+        confirmingEnd = true
+    }
+
+    /// The user confirmed "End session".
+    func confirmEnd() {
+        end()
+    }
+
+    /// End the session at once. Used after confirmation and by erase, which has its own
+    /// confirmation. A pending "End session" question is withdrawn, because the session it
+    /// asked about is gone.
     func end() {
+        confirmingEnd = false
         answers.reset()
         coding.reset()
         capture.stopAll()

@@ -17,7 +17,7 @@ struct NexusApp: App {
         .commands {
             CommandMenu("Session") {
                 Button("Open Live Session") { studio.page = .live }.keyboardShortcut("l", modifiers: [.command, .shift])
-                Button("End Session") { studio.end() }.keyboardShortcut(".", modifiers: [.command, .shift])
+                Button("End Session…") { studio.requestEnd() }.keyboardShortcut(".", modifiers: [.command, .shift])
             }
         }
         Settings {
@@ -72,8 +72,16 @@ struct StudioWindow: View {
             }.navigationTitle(studio.page.rawValue)
             .toolbar {
                 ToolbarItem { CaptureIndicator(capture: studio.capture) }
-                ToolbarItem { Button("End session", systemImage: "stop.circle") { studio.end() } }
+                ToolbarItem { Button("End session", systemImage: "stop.circle") { studio.requestEnd() } }
             }
+        }
+        .alert("End this session?", isPresented: $studio.confirmingEnd) {
+            Button("End session", role: .destructive) { studio.confirmEnd() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Capture stops, and this session's questions and answers, transcript, code and test cases, and "
+                 + "practice replies and reviews are cleared. Cloud consent is withdrawn and inference returns to "
+                 + "local. Saved history and your profile are kept.")
         }
         .tint(Color(red: 0.24, green: 0.46, blue: 0.40))
         .task { await studio.bootstrap() }

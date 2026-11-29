@@ -7,7 +7,7 @@ This is the agent-independent continuity file. Any coding agent (Claude Code, Co
 | | |
 |---|---|
 | Last updated | 2026-11-30, by Claude Code |
-| Current phase | Phase 2 in progress: the `Workspace` split is complete; next: navigation state, permissions onboarding and the End-session confirmation |
+| Current phase | Phase 2 in progress: `Workspace` split complete, End-session confirmation added; next: navigation state (DESK-5, DESK-21) and permissions onboarding (CAP-13) |
 | Overall completion | ≈ 36 % (see [PROJECT_STATUS.md](PROJECT_STATUS.md)) |
 
 ## Current project status
@@ -25,53 +25,44 @@ Full findings: [PROJECT_AUDIT.md](PROJECT_AUDIT.md). That file is a snapshot of 
 
 ## Last completed task
 
-Phase 2, part 4: inference settings moved out of `Workspace` into `Sources/NexusDesktop/ProviderSettings.swift`. This completes the `Workspace` split.
+DESK-10: "End session" now asks before discarding the session's work. This is the first visible change since the `Workspace` split.
 
 **What changed:**
-- **`ProviderSettings`** holds `config` (`InferenceConfiguration`), `models`, `modelStatus` and `loadingModels`. It provides `refreshModels()`, `saveProvider(key:changeKey:)` with the unchanged HTTPS endpoint checks, and `endSession()`, which withdraws cloud consent and context and returns to local inference.
-  - The API key goes through an injected `APIKeyStore`; `KeychainAPIKeyStore` wraps `Credentials.saveAPIKey`.
-  - Settings live in the injected `UserDefaults`.
-- **The preferred local model** is now remembered by the model as soon as it changes. Before, the Models page's picker wrote `UserDefaults.standard` itself. That `.onChange` is removed, which is one of only two view edits. Loading the settings writes nothing back.
-- **The About card's licence sentence** now says the build is licensed AGPL-3.0-only. It still said the licence was only "proposed" and distribution awaited approval. That is the other view edit.
-- **`Workspace`** forwards `config`, `models`, `modelStatus`, `loadingModels`, `refreshModels` and `saveProvider`, relays the model's change notifications, and calls `provider.endSession()` from `end()`. It no longer keeps a `UserDefaults` of its own.
-- **Tests:** `ProviderSettingsTests` (11 tests, mocked). `FakeEngine` supplies the inventory and `FakeKeyStore` stands in for the Keychain. They cover:
-  - settings loaded with consent off, and nothing written back at launch
-  - only the chosen local model remembered at once; the endpoint and model only by Save provider; the route, consent and context scope never
-  - ten kinds of rejected endpoint, including a key pasted as the URL's user name, none of which store a key
-  - trimming
-  - the key changed only when asked, and an empty key removing it
-  - a Keychain failure saving nothing
-  - the inventory status strings, including a failed refresh clearing old models
-  - one refresh at a time, and startup reading the inventory
-  - ending the session keeping the provider but withdrawing consent
-  - change notifications arriving before each change
-
-  The test doubles use `@testable import NexusIntelligence` for `LocalModel`'s internal initialiser.
+- **`Workspace`** gains `confirmingEnd` (published), `requestEnd()` and `confirmEnd()`. `end()` itself is unchanged.
+- **`NexusApp.swift`.** The toolbar's "End session" button and the Session menu's command (renamed "End Session…", ⌘⇧.) now call `requestEnd()`.
+  - The main window shows an alert, "End this session?", whose destructive button calls `confirmEnd()`.
+  - Its message lists what is cleared, checked line by line against `end()`: capture; questions and answers; the transcript; code and test cases; practice replies and reviews; cloud consent (inference returns to local). It also says that saved history and the profile are kept.
+  - Return does not confirm; Escape cancels.
+- **`end()` withdraws a pending question.** Erase calls `end()` and has its own confirmation, so a stale End dialog can no longer outlive the session and overwrite the erase's result.
+- **Not changed, and wrong before (DESK-23, new).** Closing the main window does not end the session. The window's `.onDisappear { studio.end() }` does not run on close, as the reviewer's reproducer showed. With the Settings window open, the session and any capture keep running. With no other window open, the app quits. See Known bugs.
+- **Tests** (4, mocked, in `WorkspaceFacadeTests`):
+  - nothing is cleared until confirmed, and everything is cleared after
+  - cancelling keeps everything, and asking again still asks
+  - erase withdraws a pending question
+  - ending keeps saved history and the profile, as the dialog promises
 
 **Verification:**
-- **Full suite:** 117 tests, 115 passed, 2 skipped (opt-in live tests), 0 failed. The desktop tests passed 3 of 3 repeated runs.
-- **Mutation check:** 17 mutations of the settings model and its wiring, all caught:
-  - each endpoint check removed
-  - no trimming
-  - the key changed unasked
-  - settings saved despite a Keychain failure
-  - consent or the cloud route kept after the session
-  - the local model not remembered, or rewritten on every change
-  - a second refresh allowed
-  - old models kept after a failure
-  - a missing relay
-  - two added after the review: a user-name endpoint accepted, and the cloud route written to preferences
-- **Independent review:** no behaviour change.
-  - Consent is withdrawn at the end of the session and never stored.
-  - The key is saved only for an accepted endpoint and only when asked.
-  - Local-model persistence matches the removed `.onChange`, and the bindings and status strings are unchanged.
-  - Its tests passed 100 of 100 runs and a ThreadSanitizer run.
-  - It found three gaps, all closed: no user-name-only endpoint case, no relaunch check for the route and context scope, and an over-long About-card line.
-- **App relaunch** with `script/build_and_run.sh`, before and after the review fixes:
-  - The process stayed up, with only an Ollama loopback connection and no crash reports.
-  - The app's preferences held no provider keys afterwards.
-  - The 1800×1130 window was again reported off the current screen.
-  - Pages were not clicked through.
+- **Full suite:** 121 tests, 119 passed, 2 skipped (opt-in live tests), 0 failed. The desktop tests passed 3 of 3 repeated runs.
+- **Mutation check:** 7 mutations, all caught:
+  - ending without asking
+  - confirming without ending
+  - the dialog flag left set
+  - ending that also clears saved history
+  - ending that also clears the profile
+  - ending that leaves the question up
+  - confirming without ending, after the fix
+- **Independent review:**
+  - It checked the dialog text against every line `end()` runs.
+  - It found no other path that discards work unasked, apart from window close (DESK-23).
+  - In a separate reproducer app it checked the SwiftUI behaviour: the alert shows from the menu with Settings in front or the main window closed, and Cancel, Escape and the destructive button each reset the flag.
+  - It found four gaps. Two are fixed (the stale question after erase, and incomplete dialog text). Window close is recorded as DESK-23. The view wiring has no automated test and is covered by the owner's manual check below.
+- **App:**
+  - Rebuilt and relaunched with `script/build_and_run.sh`. It is running, with only an Ollama loopback connection and no crash reports.
+  - **Not verified:** the dialog itself, on screen. The agent cannot click inside the app.
+  - **Owner check, pending:**
+    1. Toolbar "End session", then Cancel: nothing is cleared.
+    2. ⌘⇧., then Escape: nothing is cleared.
+    3. ⌘⇧., then "End session": the status line reads "Session ended."
 
 ## Publishing (2026-11-30)
 
@@ -93,6 +84,10 @@ Phase 2, part 4: inference settings moved out of `Workspace` into `Sources/Nexus
 
 ## Earlier in this session
 
+- **Phase 2, part 4** (`21f18f4`).
+  - Inference settings moved into `ProviderSettings`, with `APIKeyStore` injected. The `Workspace` split is complete.
+  - The Models picker no longer writes `UserDefaults.standard` itself, and the About card states the AGPL-3.0-only licence.
+  - Covered by 11 mocked tests and 17 mutations. The review confirmed that consent is never stored and that the key is saved only for an accepted endpoint.
 - **Phase 2, part 3** (`73aade1`).
   - The Mock studio's practice round moved into `MockInterview`. The question table moved verbatim, and the review still captures the question and reply at ask time.
   - Covered by 6 mocked tests and 12 mutations.
@@ -152,7 +147,7 @@ Phase 2, part 4: inference settings moved out of `Workspace` into `Sources/Nexus
 
 2026-11-29, full suite via `./scripts/swift.sh test`:
 
-- **Default run:** 117 XCTest cases, 115 passed, 2 skipped (`testLiveContainerCases` and `testStreamsARealLocalAnswer`, both opt-in), 0 failed.
+- **Default run:** 120 XCTest cases, 118 passed, 2 skipped (`testLiveContainerCases` and `testStreamsARealLocalAnswer`, both opt-in), 0 failed.
 - **Live Ollama test** with `NEXUS_LIVE_OLLAMA=1`: 3 of 3 runs passed (Phase 1.3).
 - **Never tested:** Docker execution and cloud providers.
 
@@ -174,7 +169,8 @@ Phase 2, part 4: inference settings moved out of `Workspace` into `Sources/Nexus
 
 | Commit | Summary |
 |---|---|
-| (this commit) | Move inference settings into ProviderSettings with an injected key store (Phase 2) |
+| (this commit) | Ask before "End session" discards the session's work (DESK-10) |
+| `21f18f4` | Move inference settings into ProviderSettings with an injected key store (Phase 2) |
 | `73aade1` | Move the Mock studio's practice round into MockInterview (Phase 2) |
 | `a40e1f7` | Merge GitHub's initial commit; keep the AGPL-3.0 LICENSE (first push) |
 | `57abc0d` | Adopt AGPL-3.0-only and prepare the repository for publishing |
@@ -211,7 +207,7 @@ Phase 2, part 4: inference settings moved out of `Workspace` into `Sources/Nexus
 
 See [DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md). The next items in order:
 
-1. Phase 2, continued: navigation state (DESK-5, DESK-21), permissions onboarding (CAP-13) and the End-session confirmation (DESK-10).
+1. Phase 2, continued: end the session on window close (DESK-23), navigation state (DESK-5, DESK-21) and permissions onboarding (CAP-13).
 2. The owner clicks through every page and triggers the microphone and screen permission prompts once by hand, and the results are recorded.
 3. Phase 5 work on INT-2: set `num_ctx` deliberately, now that a 4,096-token default has been observed.
 
@@ -222,7 +218,8 @@ See [DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md). The next items in order:
 | STO-2 | The vault key is in the file-based login keychain, which Time Machine backs up. Older backups therefore still hold both the database and its key. Needs the data-protection keychain and a signed build. |
 | INT-2 | No context-window management. Ollama runs with a 4,096-token context (observed). |
 | VER-5 | An empty test case passes vacuously. |
-| DESK-22 (new) | Saving a profile replaces an existing unreadable profile without asking. The old row is recoverable only with its old key. |
+| DESK-23 (new) | Closing the main window does not end the session: `.onDisappear` does not run on close. With Settings open, capture and the session keep running; otherwise the app quits without asking. Whether close or quit should confirm is an owner decision. |
+| DESK-22 | Saving a profile replaces an existing unreadable profile without asking. The old row is recoverable only with its old key. |
 | CAP-3 | Steady background noise keeps the speech gate open, so utterances end only at the 40 s cap. |
 | INT-4 | Hybrid fallback silently drops images. |
 
@@ -245,9 +242,12 @@ Fixed:
 
 ## Exact next steps (Phase 2, rest)
 
-1. **DESK-10: confirm before "End session".** Ending a session clears answers, code, mock reviews and cloud consent at once. Add a confirmation dialog, and a test that `end()` runs only after confirming. This is a small, user-visible change, so check it by hand in the app.
-2. **DESK-5 and DESK-21: keep view-local state that must survive navigation** in the models (see PROJECT_AUDIT.md for which `@State` values are lost). The split models are where it belongs now.
-3. **CAP-13: a permissions onboarding view** showing Microphone, Speech Recognition and Screen Recording state, with links to System Settings. It needs a real permission check, so verify it from the app bundle, not from `swift run`.
+1. **DESK-23: end the session when the main window closes.** Observe `NSWindow.willCloseNotification` for the studio window and call `end()`, then remove the dead `.onDisappear`. Ask the owner whether quitting with unsaved work should also confirm. Verify by hand with the Settings window open.
+2. **DESK-5 and DESK-21: state lost on navigation.**
+   - DESK-5: the region, locale and system-audio pickers on the Live page are `@State` and reset on page change, while capture keeps the old region.
+   - DESK-21: problem text is lost on navigation.
+   - Move that state into the capture and coding models, and test that it survives a page change.
+3. **CAP-13: permissions onboarding.** Show the Microphone, Speech Recognition and Screen Recording state, with links to System Settings, in place of the raw screen-permission error text. Verify it from the app bundle, not from `swift run`.
 4. **Keep the rest of the UI unchanged.** Run the full suite, rebuild with `script/build_and_run.sh`, and smoke-launch. Push only if the owner asks.
 
 ## Session log
@@ -260,3 +260,4 @@ Fixed:
 | 2026-11-30 | Claude Code | AGPL-3.0-only adopted by the owner; pre-publication audit and fixes; README; GitHub's initial commit merged; first push to the public repository `VineetBhatt-bit/NEXUS`. |
 | 2026-11-30 | Claude Code | Phase 2 part 3: mock interview model (`MockInterview`, 6 mocked tests, 10 mutations). Not pushed. |
 | 2026-11-30 | Claude Code | Phase 2 part 4: provider settings model (`ProviderSettings`, 11 mocked tests, 17 mutations); the `Workspace` split is complete. Not pushed. |
+| 2026-11-30 | Claude Code | DESK-10: "End session" asks first (4 mocked tests, 7 mutations); DESK-23 found (window close does not end the session). Not pushed. |

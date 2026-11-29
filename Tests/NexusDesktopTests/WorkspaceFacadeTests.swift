@@ -184,6 +184,102 @@ final class WorkspaceFacadeTests: WorkspaceTestCase {
         XCTAssertTrue(workspace.current.isEmpty)
     }
 
+    // MARK: Confirming "End session" (DESK-10)
+
+    /// A session with work in every part that "End session" clears.
+    private func busySession() async -> Workspace {
+        let workspace = makeWorkspace()
+        workspace.ask("What is a queue?", as: .technical, page: .coding)
+        await finish(workspace)
+        workspace.question = "Live question"
+        workspace.authorized = true
+        workspace.useProfile = true
+        workspace.draftCode = "print(1)"
+        workspace.caseRows = [CaseRow(input: "1", expected: "1")]
+        workspace.candidate = "My reply"
+        workspace.config.mode = .cloud
+        workspace.config.cloudConsent = true
+        workspace.message = "Generated response"
+        return workspace
+    }
+
+    func testEndSessionAsksFirstAndClearsNothingUntilConfirmed() async throws {
+        let workspace = await busySession()
+        workspace.requestEnd()
+        XCTAssertTrue(workspace.confirmingEnd)
+        XCTAssertEqual(workspace.answer, "fake answer", "The answer was cleared before confirming")
+        XCTAssertEqual(workspace.current.count, 1)
+        XCTAssertEqual(workspace.question, "Live question")
+        XCTAssertTrue(workspace.authorized)
+        XCTAssertEqual(workspace.draftCode, "print(1)")
+        XCTAssertEqual(workspace.candidate, "My reply")
+        XCTAssertTrue(workspace.config.cloudConsent)
+        XCTAssertEqual(workspace.message, "Generated response")
+
+        workspace.confirmEnd()
+        XCTAssertFalse(workspace.confirmingEnd)
+        XCTAssertEqual(workspace.answer, "")
+        XCTAssertTrue(workspace.current.isEmpty)
+        XCTAssertEqual(workspace.question, "")
+        XCTAssertFalse(workspace.authorized)
+        XCTAssertFalse(workspace.useProfile)
+        XCTAssertEqual(workspace.draftCode, "")
+        XCTAssertEqual(workspace.candidate, "")
+        XCTAssertFalse(workspace.config.cloudConsent)
+        XCTAssertEqual(workspace.config.mode, .local)
+        XCTAssertEqual(workspace.message, "Session ended.")
+    }
+
+    func testCancellingEndSessionKeepsEverything() async throws {
+        let workspace = await busySession()
+        workspace.requestEnd()
+        // What the alert's Cancel button does through its binding.
+        workspace.confirmingEnd = false
+
+        XCTAssertEqual(workspace.answer, "fake answer")
+        XCTAssertEqual(workspace.current.count, 1)
+        XCTAssertEqual(workspace.draftCode, "print(1)")
+        XCTAssertEqual(workspace.caseRows.first?.input, "1")
+        XCTAssertEqual(workspace.candidate, "My reply")
+        XCTAssertTrue(workspace.authorized)
+        XCTAssertTrue(workspace.config.cloudConsent)
+        XCTAssertEqual(workspace.config.mode, .cloud)
+        XCTAssertEqual(workspace.message, "Generated response")
+
+        // Asking again after a cancel still asks.
+        workspace.requestEnd()
+        XCTAssertTrue(workspace.confirmingEnd)
+        XCTAssertEqual(workspace.draftCode, "print(1)")
+    }
+
+    // Erasing from Settings ends the session itself, so a pending "End session" question
+    // must not stay up and later overwrite the erase's result.
+    func testEraseWithdrawsAPendingEndQuestion() async throws {
+        let workspace = makeWorkspace()
+        workspace.requestEnd()
+        XCTAssertTrue(workspace.confirmingEnd)
+        await workspace.erase()
+        XCTAssertFalse(workspace.confirmingEnd, "The End dialog outlived the session it asked about")
+        XCTAssertEqual(workspace.message,
+                       "Saved answers and profile deleted from this Mac, and their encryption key destroyed.")
+    }
+
+    func testEndingKeepsSavedHistoryAndTheProfile() async throws {
+        let workspace = makeWorkspace()
+        workspace.consentToSave = true
+        workspace.profile = "Saved profile"
+        await workspace.saveProfile()
+        workspace.ask("What is a queue?", as: .technical, page: .coding)
+        await finish(workspace)
+        XCTAssertEqual(workspace.history.count, 1)
+
+        workspace.requestEnd()
+        workspace.confirmEnd()
+        XCTAssertEqual(workspace.history.count, 1, "The dialog promises that saved history is kept")
+        XCTAssertEqual(workspace.profile, "Saved profile", "The dialog promises that the profile is kept")
+        XCTAssertEqual(workspace.sessionProfile, "Saved profile")
+    }
+
     // MARK: Erase outcomes
 
     func testEraseReportsWhenTheKeyCameBackAndWhenItDeletes() async throws {
