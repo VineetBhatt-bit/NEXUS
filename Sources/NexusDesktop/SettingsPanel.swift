@@ -235,6 +235,7 @@ struct CloudControls: View {
         case .resume: return "confirmed profile"
         case .screen: return "attached OCR text"
         case .image: return "reviewed image"
+        case .transcript: return "reviewed transcript"
         }
     }
 }

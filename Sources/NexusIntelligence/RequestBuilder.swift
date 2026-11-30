@@ -15,11 +15,13 @@ public struct LiveAttachments: Sendable, Equatable {
     public var screen: String
     public var image: Data?
     public var profile: String
+    public var transcript: String
 
-    public init(screen: String = "", image: Data? = nil, profile: String = "") {
+    public init(screen: String = "", image: Data? = nil, profile: String = "", transcript: String = "") {
         self.screen = screen
         self.image = image
         self.profile = profile
+        self.transcript = transcript
     }
 }
 
@@ -74,7 +76,8 @@ public enum RequestBuilder {
             history: Array(history),
             resume: live.profile,
             screen: hasScreenText ? live.screen : "",
-            image: live.image
+            image: live.image,
+            transcript: live.transcript
         )
     }
 }

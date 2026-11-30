@@ -54,14 +54,15 @@ public actor InferenceEngine {
     }
 
     /// Load an installed model into the local service before an interview. No user text is sent.
-    public func warmUp(model name: String) async throws {
+    public func warmUp(model name: String, contextTokens: Int = 4096) async throws {
         let inventory = try await localModels()
         let model = try Difficulty.quick.choose(inventory, preferred: name, vision: false)
+        let window = try LocalBudget(model: model, requestedContext: contextTokens, requestedOutput: 1024, image: false)
         var request = URLRequest(url: localBase.appending(path: "api/generate"))
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONSerialization.data(withJSONObject: [
-            "model": model.name, "stream": false, "keep_alive": "5m", "prompt": ""
+            "model": model.name, "stream": false, "keep_alive": "5m", "prompt": "", "options": ["num_ctx": window.context]
         ])
         let (bytes, response) = try await localNetwork.bytes(for: request)
         defer { bytes.task.cancel() }
@@ -88,6 +89,16 @@ public actor InferenceEngine {
             } catch {
                 try Task.checkCancellation()
                 guard configuration.mode == .hybrid, configuration.cloudConsent, Self.canFallback(error) else { throw error }
+                var required = Set<ContextSource>()
+                if request.image != nil { required.insert(.image) }
+                if !request.screen.isEmpty { required.insert(.screen) }
+                if !request.resume.isEmpty { required.insert(.resume) }
+                if !request.transcript.isEmpty { required.insert(.transcript) }
+                let missing = required.subtracting(configuration.cloudContext)
+                if !missing.isEmpty {
+                    let names = missing.map(\.rawValue).sorted().joined(separator: ", ")
+                    throw InferenceFailure.invalid("Local inference is unavailable. The cloud fallback needs permission for attached \(names). Remove the attachment or adjust cloud sharing.")
+                }
             }
         }
         guard configuration.cloudConsent else { throw InferenceFailure.cloudDisabled }
@@ -101,7 +112,8 @@ public actor InferenceEngine {
         let messages = try Prompt.messages(request, cloudScope: configuration.cloudContext)
         let image = configuration.cloudContext.contains(.image) ? request.image : nil
         let body = try payload(model: configuration.cloudModel, messages: messages, image: image, format: .cloud)
-        let label = "\(host) · \(configuration.cloudModel)"
+        let historyOmitted = configuration.mode == .hybrid && !request.history.isEmpty && !configuration.cloudContext.contains(.history)
+        let label = "\(host) · \(configuration.cloudModel)" + (historyOmitted ? " · history withheld" : "")
         do {
             try await exchange(url: url, body: body, modelLabel: label, format: .cloud, key: key,
                                cacheEnabled: configuration.cacheEnabled, onEvent: onEvent)
@@ -109,21 +121,25 @@ public actor InferenceEngine {
     }
 
     private static func canFallback(_ error: Error) -> Bool {
-        if let error = error as? URLError { return error.code != .cancelled }
+        if let error = error as? URLError {
+            return [.cannotConnectToHost, .cannotFindHost, .timedOut, .networkConnectionLost, .notConnectedToInternet].contains(error.code)
+        }
         guard let failure = error as? InferenceFailure else { return false }
         switch failure {
-        case .noLocalModel, .noVisionModel, .providerError: return true
-        case .rejected(let status): return status >= 500
+        case .noLocalModel: return true
+        case .rejected(let status): return [502, 503, 504].contains(status)
         default: return false
         }
     }
 
     private func localAnswer(_ request: InterviewRequest, configuration: InferenceConfiguration,
                              onEvent: @escaping EventHandler) async throws {
-        let messages = try Prompt.messages(request, cloudScope: nil)
         let models = try await localModels()
         let model = try Difficulty.classify(request).choose(models, preferred: configuration.localModel, vision: request.image != nil)
-        let body = try payload(model: model.name, messages: messages, image: request.image, format: .ollama)
+        let budget = try LocalBudget(model: model, requestedContext: configuration.localContextTokens,
+                                     requestedOutput: configuration.localOutputTokens, image: request.image != nil)
+        let messages = try Prompt.messages(request, cloudScope: nil, byteBudget: budget.inputBytes)
+        let body = try payload(model: model.name, messages: messages, image: request.image, format: .ollama, budget: budget)
         let url = localBase.appending(path: "api/chat")
         do {
             try await exchange(url: url, body: body, modelLabel: "Ollama · \(model.name)", format: .ollama,
@@ -141,7 +157,7 @@ public actor InferenceEngine {
         guard (200..<300).contains(http.statusCode) else { throw InferenceFailure.rejected(http.statusCode) }
     }
 
-    private func payload(model: String, messages: [Prompt.Message], image: Data?, format: WireProtocol) throws -> Data {
+    private func payload(model: String, messages: [Prompt.Message], image: Data?, format: WireProtocol, budget: LocalBudget? = nil) throws -> Data {
         var wire: [[String: Any]] = messages.map { ["role": $0.role, "content": $0.content] }
         if let image {
             guard image.count <= 3_000_000, image.starts(with: [0xff, 0xd8, 0xff]) else {
@@ -155,7 +171,10 @@ public actor InferenceEngine {
             } else { wire[last]["images"] = [encoded] }
         }
         var body: [String: Any] = ["model": model, "messages": wire, "stream": true]
-        if format == .ollama { body["keep_alive"] = "5m"; body["options"] = ["num_predict": 3072] }
+        if let budget {
+            body["keep_alive"] = "5m"
+            body["options"] = ["num_ctx": budget.context, "num_predict": budget.output]
+        }
         return try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
     }
 
