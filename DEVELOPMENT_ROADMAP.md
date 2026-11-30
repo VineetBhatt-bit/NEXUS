@@ -2,7 +2,7 @@
 
 Copyright (c) 2026 Vineet Bhatt.
 
-Last revised: 2026-11-29.
+Last revised: 2026-11-30.
 
 The roadmap follows the owner's phase plan (phases 0–12), adapted to the code that exists. Defect IDs refer to [PROJECT_AUDIT.md](PROJECT_AUDIT.md). Every phase ends with tests passing, [PROJECT_STATUS.md](PROJECT_STATUS.md) and [HANDOVER.md](HANDOVER.md) updated, and a commit.
 
@@ -41,17 +41,20 @@ These are not made by a coding agent. Each phase that depends on one says so.
 
 - **Split `Workspace`** into focused models with injected dependencies, so they can be unit-tested.
   - **Done:** storage (`SavedData`, injected `VaultService`), answering (`AnswerSession`, injected `AnswerEngine`) the Coding page's test run (`CodingSession`, injected `CodeRunner`, 8 tests in `CodingSessionTests`) the Mock studio's practice round (`MockInterview`, 6 tests in `MockInterviewTests`) and inference settings (`ProviderSettings`, injected `APIKeyStore`, 11 tests in `ProviderSettingsTests`). The split is complete. `Workspace` is now a facade, and the views are unchanged. `WorkspaceFlowTests` and `WorkspaceFacadeTests` (38 mocked tests) cover the Phase 1.4 flows: the shared first open, erase racing an open, a save, a reload, a profile save or a delete, the stale-key erase guard, an incomplete erase, save-error reporting, a deleted answer leaving later prompts, and the facade's change notifications and messages.
-- **Move view-local state that must survive navigation** into models: DESK-5, DESK-21.
-- **Add a permissions onboarding view** showing Microphone, Speech Recognition and Screen Recording state, with links to System Settings (CAP-13).
-- **Fix the session controls:** done. "End session" asks first (DESK-10), and the `busy` early return (DESK-4) is fixed, each with regression tests. Still open: closing the main window does not end the session (DESK-23).
+- **Move view-local state that must survive navigation** into models: done (DESK-5, DESK-21; `56ee389`).
+- **Add a permissions onboarding view** showing Microphone, Speech Recognition and Screen Recording state, with links to System Settings (CAP-13). Partly done: the Live page has a read-only "macOS capture permissions" panel with System Settings links (`56ee389`).
+- **Fix the session controls:** done. "End session" asks first (DESK-10), and the `busy` early return (DESK-4) is fixed, each with regression tests. Closing the studio window now ends the session (DESK-23, `56ee389` and `90f4dac`). Open owner decision: should closing or quitting ask first when the session has work?
+- **Review the transcript before it is sent (DESK-R1):** "Answer spoken question" sends the whole rolling transcript without review. Let the user review or select it, clip it newest-first (INFE-3), and keep the reviewed image (DESK-R3).
 - **Formatting:** reformat touched files to one statement per line. No mass reformat of untouched files.
 
 ## Phase 3 — Audio and transcription
 
 - **Speech detection:** let the noise floor adapt during sustained high-energy periods, and add onset and hangover hysteresis (CAP-3, CAP-7).
-- **Audio ducking:** set `voiceProcessingOtherAudioDuckingConfiguration` with ducking level `.min`. The API cannot switch ducking off, so this only minimises it; check the result by ear (CAP-4).
+  - Partly done (`070944a`): the gate learns steady noise, needs a 35 ms onset and keeps its noise floor between utterances.
+  - Open: non-steady noise (CAP-3). With ~100 ms packets the gate may learn a steady voice as noise (CAPT-1); measure it on real audio.
+- **Audio ducking:** set `voiceProcessingOtherAudioDuckingConfiguration` with ducking level `.min`. The API cannot switch ducking off, so this only minimises it; check the result by ear (CAP-4). Set in `070944a`; not yet checked by ear.
 - **Pause and resume** for each source.
-- **Question pipeline:** extract the latest question per utterance, show it in a detected-question panel, and offer "Answer this question" instead of copying the whole transcript (CAP-8). Pass transcript text as untrusted evidence (INT-3).
+- **Question pipeline:** extract the latest question per utterance, show it in a detected-question panel, and offer "Answer this question" instead of copying the whole transcript (CAP-8). Transcript text is now passed as untrusted evidence (INT-3: the engine in `ec4788b`, the Live page's "Answer spoken question" in `56ee389`).
 - **Recovery:** restart on audio route change (CAP-16), and surface dropped audio packets (CAP-14).
 - **Speech engine:** keep Apple's on-device recognizer as primary. Evaluate whisper.cpp only if a measured accuracy gap justifies the dependency (see Phase 7).
 - **Tests:** test the decoder and controller state machine with injected audio buffers.
@@ -72,7 +75,7 @@ These are not made by a coding agent. Each phase that depends on one says so.
     - US numbers without separators or a label; unlabelled Indian 5-5 numbers; PAN, SSN and passport numbers; obfuscated emails; all-lowercase or all-digit Bearer values
   - **A shared redaction corpus.** The adversarial probe corpora were not committed because they contain realistic fake secrets. Consider a scrubbed version as committed fixtures.
   - **Prompt-side redaction** in `NexusIntelligence` (INT-12) still uses its own narrower patterns. Share one implementation.
-- **Change detection:** hash only the region, plus an adaptive OCR rate. Measure real-frame OCR latency (CAP-5).
+- **Change detection:** only the region is hashed now (CAP-5, `070944a`). Still to do: an adaptive OCR rate, and measuring real-frame OCR latency.
 - **Capture configuration:** free-form region selection, configurable capture frequency, and stream resize handling (CAP-11).
 - **Tests:** OCR accuracy fixtures on code-font screenshots, and diagram attachment through a vision model when one is installed.
 
@@ -84,22 +87,27 @@ These are not made by a coding agent. Each phase that depends on one says so.
   - add native Anthropic Messages and Google Gemini clients; Groq goes through the OpenAI-compatible client with a preset
 - **Configuration:**
   - several configured providers, each with a Keychain key
-  - an ordered fallback chain, with fallback limited to real availability failures (INT-4)
+  - an ordered fallback chain, with fallback limited to real availability failures (INT-4). The hybrid path is fixed (`ec4788b`); the plain cloud route still silently omits unshared screen text, images, the profile and history (DATA-6), and hybrid no longer falls back when Ollama fails to load a model (INFE-5).
   - configurable Ollama host (INT-14)
 - **Reliability:** retries with exponential backoff and `Retry-After` handling, and surfaced provider error bodies (INT-7, INT-8).
-- **Context management:** read `context_length`, set `num_ctx`, budget tokens per context source, and make the output cap configurable (INT-2, INT-5). Observed in Phase 1.3: Ollama loaded `qwen3-coder:30b` with a 4,096-token context, so longer prompts are cut silently today. Pick `num_ctx` with memory in mind: on this 24 GB Mac, the model alone pushed swap to about 11.6 GB.
+- **Context management:** done for local requests (INFE-1, `325aefa`). The engine reads `context_length`, sets `num_ctx` and `num_predict` (16,384 and 4,096 by default, both on the Models page), estimates tokens per character class with measured calibration, and sends `truncate: false` and `shift: false` so Ollama refuses instead of truncating.
+  - Open: cloud requests have no token budget or output cap, and context sources shrink together rather than having their own budgets.
+  - Open: Ollama versions older than 0.34.2 were not checked, and image-token costs are a fixed 1,024-token reserve.
+  - Original note (INT-2, INT-5): Observed in Phase 1.3: Ollama loaded `qwen3-coder:30b` with a 4,096-token context, so longer prompts were cut silently before `325aefa`. Pick `num_ctx` with memory in mind: on this 24 GB Mac, the model alone pushed swap to about 11.6 GB.
 - **Routing:** consider memory, latency, cost and privacy alongside the current classifier (INT-9). History is scoped per page since Phase 1.4 (INT-18, DESK-6); consider scoping by interview mode as well.
 - **Tests:** contract tests per provider against recorded fixtures, plus opt-in live tests gated by environment variables.
 
 ## Phase 6 — Coding intelligence and interview preparation
 
 - **Verifier image:**
-  - build it on the `nexus` Colima VM
+  - build it on the `nexus` Colima VM: done by Codex on 2026-11-30, both stages
   - run the live verification tests for all nine languages and record the results
-  - pin the image by digest, check the seccomp profile name, and document a VM without the `$HOME` mount (VER-1, VER-2, VER-10)
+  - pin the image by digest and check the seccomp profile (VER-1, VER-10): done in `ed61bf5`
+  - document a VM without the `$HOME` mount, and stop the silent fallback to other Docker daemons (VER-2, VERI-3)
 - **Verifier fixes:**
-  - require non-empty expectations (VER-5)
-  - distinguish infrastructure timeouts and compiler overflow (VER-3, VER-4)
+  - require non-empty expectations (VER-5): done in `ed61bf5`
+  - distinguish infrastructure timeouts and compiler overflow (VER-3, VER-4): overflow done, timeouts partly (`ed61bf5`)
+  - test `runner.py` (VERI-1)
   - compile once and run many cases (VER-8)
   - fix code-fence extraction (VER-12)
 - **Coding workspace features:**
@@ -125,7 +133,7 @@ These are not made by a coding agent. Each phase that depends on one says so.
 
 - **Main window:**
   - detected-question panel
-  - per-answer first-token and total latency
+  - per-answer first-token and total latency: a badge exists (`58e4a0f`), not yet seen on screen
   - connection status
   - compact and expanded layouts
 - **macOS integration:**
@@ -139,8 +147,8 @@ These are not made by a coding agent. Each phase that depends on one says so.
 - **Keychain:** use the data-protection keychain with key migration (STO-2; needs signing). Silent re-keying (STO-1) was fixed in Phase 1.4.
 - **Erase:** the key is destroyed and the files are deleted, and the vault is excluded from backup (STO-4, done in Phase 1.4). To make older backups unreadable too, move the key to the data-protection keychain (STO-2). Still to do: a full reset including API keys and preferences (STO-8).
 - **Storage hardening:** schema versioning (STO-5), and authenticate the `day` column (STO-6). Ask before saving a profile over an unreadable one (DESK-22).
-- **Documents:** SECURITY.md, PRIVACY.md, THREAT_MODEL.md, `.env.example`, and a network-behaviour statement.
-- **Rendering model output:** disable clickable links in model output, or confirm before opening them (DESK-18).
+- **Documents:** SECURITY.md, PRIVACY.md (with the network behaviour) and docs/THREAT_MODEL.md exist (`c6ed738`). Still to do: `.env.example`, and closing the gaps the threat model lists, for example the unauthenticated local Ollama port and unpinned runner packages.
+- **Rendering model output:** answers have rendered as plain text since `56ee389`, so links in model output are not clickable (DESK-18; not checked on screen). If Markdown rendering returns, keep links inert or confirm before opening them.
 
 ## Phase 10 — Testing and benchmarks
 
@@ -154,10 +162,10 @@ These are not made by a coding agent. Each phase that depends on one says so.
 
 ## Phase 11 — Documentation and packaging
 
-- **Repository docs:** README, ARCHITECTURE, CONTRIBUTING, CHANGELOG, INSTALLATION, DEVELOPMENT, THIRD_PARTY_NOTICES. NOTICE and COPYRIGHT currently reference `THIRD_PARTY_LICENSES.md` instead; pick one name and update the references.
+- **Repository docs:** README (`57abc0d`), CONTRIBUTING, GOVERNANCE, docs/INSTALLATION.md and THIRD_PARTY_LICENSES.md (`c6ed738`) exist. Still to do: ARCHITECTURE, CHANGELOG and DEVELOPMENT. CLAUDE.md still calls the third-party file "not yet created", and NOTICE still says a third-party notices file "has not been written yet". Changing NOTICE needs the owner's approval.
 - **Reconcile existing docs:** align `docs/STATUS.md`, `docs/CAPTURE.md`, `docs/INFERENCE.md` and `docs/VERIFICATION.md` with reality (audit section 8), and remove references to files that do not exist.
 - **Packaging:**
-  - release `.app` and `.dmg` scripts with checksums
+  - release `.app` and `.dmg` scripts with checksums. `scripts/package-dmg.sh` exists (`c6ed738`), but no run of it is recorded. It ships no licence text. With a Developer ID but no notary profile, it names the DMG "developer-id" without notarising it or saying so.
   - a notarisation workflow that activates only when signing credentials exist
 - **GitHub Actions:** build and test on macOS runners, dependency scanning, and a release workflow that produces unsigned artefacts until signing is available.
 

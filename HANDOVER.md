@@ -7,17 +7,17 @@ This is the agent-independent continuity file. Any coding agent (Claude Code, Co
 | | |
 |---|---|
 | Last updated | 2026-11-30 |
-| Current phase | Phase 2 in progress: `Workspace` split complete, End-session confirmation added, Liquid Glass & responsive UI pass applied; next: window-close end (DESK-23), navigation state (DESK-5, DESK-21), permissions onboarding (CAP-13) |
-| Overall completion | ≈ 36 % (see [PROJECT_STATUS.md](PROJECT_STATUS.md)) |
+| Current phase | Phase 2 in progress: `Workspace` split complete, End-session confirmation, Liquid Glass UI, DESK-23 (window close ends the session), INFE-1 (local context window) and Codex's reviewed work committed locally (`ed61bf5`–`c6ed738`, not pushed). Codex's later changes to four files (14:06) are uncommitted and unreviewed. Next: agree with the owner what to do with them, then DESK-R1 (transcript review) and the owner's on-screen checks |
+| Overall completion | ≈ 37 % (see [PROJECT_STATUS.md](PROJECT_STATUS.md)) |
 
 ## Current project status
 
 - **All targets compile.**
 - **`scripts/build-app.sh` builds an ad-hoc-signed `dist/NEXUS AI.app`.** It launches and shows its main window.
-- **Real local inference works through the engine.** An opt-in integration test streams an answer from `qwen3-coder:30b` via `InferenceEngine` (Phase 1.3).
+- **Real local inference works through the engine.** An opt-in integration test streams an answer from `qwen3-coder:30b` via `InferenceEngine` (Phase 1.3). It has not been re-run since INFE-1 (`325aefa`) changed every local request.
 - **The storage and answering flows are unit-tested** through injected fakes (Phase 2). These tests are mocked, not end-to-end.
 - **Not yet exercised in the running app:** individual pages, and the permission-gated features (microphone, speech, screen).
-- **Isolated code execution** has never run end to end, because no runner image has been built.
+- **Isolated code execution** has never run end to end. Codex built both runner images on 2026-11-30 (`nexus-verifier:core-1` and `nexus-verifier:1`). Both are still on the `nexus` VM, and their IDs match the pins the build script recorded. No run of the opt-in live container tests against them is recorded.
 - **Cloud providers** have never been called; the cloud path is mock-tested only.
 - **Licence:** AGPL-3.0-only, adopted by the owner on 2026-11-30. **Repository:** public, https://github.com/VineetBhatt-bit/NEXUS (remote `origin`).
 
@@ -25,43 +25,143 @@ Full findings: [PROJECT_AUDIT.md](PROJECT_AUDIT.md). That file is a snapshot of 
 
 ## Last completed task
 
-DESK-10: "End session" now asks before discarding the session's work. This is the first visible change since the `Workspace` split.
+The reviewed work is committed, and the threat model is corrected (PACK-2, PACK-3). Nothing is pushed: `main` is 9 commits ahead of `origin/main` (`03a1771`).
+
+**Commits.** Codex's uncommitted work, DESK-23 and INFE-1 shared files, so the split was first replayed in a scratch clone. There each code commit was built and the full suite run. The six code commits were then made from the same trees. `c6ed738` differs from its replay draft as listed below.
+
+| Commit | Content | Build | Tests |
+|---|---|---|---|
+| `ed61bf5` | Verifier: seccomp profile checked, image pinned, vacuous tests rejected (Codex) | 0 warnings | 121 passed, 2 skipped |
+| `070944a` | Capture: speech gate, region-only change detection, permission reads (Codex) | 0 warnings | 126 passed, 2 skipped |
+| `ec4788b` | Inference: transcript as scoped evidence; hybrid fallback stops dropping attachments (Codex) | 0 warnings | 129 passed, 2 skipped |
+| `56ee389` | Desktop state: DESK-5, DESK-21, permissions panel, DESK-23 close observer (Codex) | 0 warnings | 131 passed, 3 skipped |
+| `90f4dac` | DESK-23 hardening (Claude Code) | 0 warnings | 134 passed, 3 skipped |
+| `325aefa` | INFE-1, local context window (Claude Code) | 0 warnings | 149 passed, 3 skipped |
+| `c6ed738` | Governance, privacy, security and packaging documents (Codex), with the corrected threat model | Not built: documents and scripts | Scripts syntax-checked only |
+
+No run had a failure. Skipped tests are the opt-in live tests. Each commit message lists its open review findings. A final commit records this handover with the status and roadmap.
+
+**`c6ed738` in detail:**
+- `docs/ASSIGNMENT-DRAFT.md`, a draft copyright assignment marked for legal review, is left out at the owner's choice. It stays uncommitted in the folder.
+- `scripts/package-dmg.sh` is now executable, because docs/INSTALLATION.md runs it directly.
+- `scripts/app-sbom.py` gained the copyright line the other scripts carry.
+
+**PACK-2 and PACK-3.** `docs/THREAT_MODEL.md` now claims only what the code does. It has one section per asset, each listing its controls and its known gaps.
+- **Removed:**
+  - build provenance, reproducible packaging and scanner workflows, none of which exists
+  - the claim that code always runs in the dedicated VM; the app falls back to other daemons
+  - a "reviewed" transcript; it is not reviewed
+- **Checked:** two independent checks covered 53 claims and found none false. One overstated vault claim was corrected. Four claims that depend on runtime facts were reworded as observations.
+- **Added** 8 gaps the old page left out:
+  - the local Ollama port is not authenticated
+  - OCR text is not frozen
+  - sources other than OCR text get only the light redaction
+  - earlier turns shared with the cloud can repeat unshared content
+  - API keys sit in the backed-up keychain, and erasing saved data keeps them
+  - vault integrity covers single records only
+  - the runner image's packages are not pinned
+  - no daemon's mounts are checked
+
+## INFE-1: local context window (`325aefa`)
+
+Local answers no longer reject ordinary questions, and Ollama can no longer silently cut the system instructions. The owner chose a 16K window, 4K-token answers, and a Models-page control.
+
+**Root cause.** Codex's budget counted one token per byte. Measured with `qwen3-coder:30b`, English is about 5 bytes per token, so a 2,000-byte question was rejected in the 4,096-token window. The error pointed to a setting that did not exist.
+
+**Measured on 2026-11-30** (`qwen3-coder:30b` Q4_K_M, Ollama 0.34.2, prompt token counts from Ollama):
+- Bytes per token range from 1.4 (number lists; every digit is a token) to 5.1 (English, Chinese). No single ratio works.
+- Without `"truncate": false`, Ollama silently cut an over-long prompt to about half the window and kept only 4 tokens of the start, so the system instructions were lost. A 2,028-token prompt became 514 tokens in a 1,024-token window. The reply was still HTTP 200.
+- With it, Ollama returned HTTP 400 `exceed_context_size_error` with the exact counts.
+- Without `"shift": false`, an answer reaching the window's end continued after Ollama discarded the start of the context.
+- 0.34.2 has no endpoint for counting tokens.
+- A 16K window cost 816 MiB of 8-bit KV cache and moved 5 of 49 layers to the CPU. Generation was about 51 tokens/s, against about 55.6 at 8K. These are two runs each: observations, not a benchmark.
 
 **What changed:**
-- **`Workspace`** gains `confirmingEnd` (published), `requestEnd()` and `confirmEnd()`. `end()` itself is unchanged.
-- **`NexusApp.swift`.** The toolbar's "End session" button and the Session menu's command (renamed "End Session…", ⌘⇧.) now call `requestEnd()`.
-  - The main window shows an alert, "End this session?", whose destructive button calls `confirmEnd()`.
-  - Its message lists what is cleared, checked line by line against `end()`: capture; questions and answers; the transcript; code and test cases; practice replies and reviews; cloud consent (inference returns to local). It also says that saved history and the profile are kept.
-  - Return does not confirm; Escape cancels.
-- **`end()` withdraws a pending question.** Erase calls `end()` and has its own confirmation, so a stale End dialog can no longer outlive the session and overwrite the erase's result.
-- **Not changed, and wrong before (DESK-23, new).** Closing the main window does not end the session. The window's `.onDisappear { studio.end() }` does not run on close, as the reviewer's reproducer showed. With the Settings window open, the session and any capture keep running. With no other window open, the app quits. See Known bugs.
-- **Tests** (4, mocked, in `WorkspaceFacadeTests`):
-  - nothing is cleared until confirmed, and everything is cleared after
-  - cancelling keeps everything, and asking again still asks
-  - erase withdraws a pending question
-  - ending keeps saved history and the profile, as the dialog promises
+- **`TokenEstimate`** (new, NexusIntelligence): a per-character-class estimate.
+  - It was at or above the real count on every natural-text sample measured, 28 samples across 16 kinds of text.
+  - It is about half the byte count for English and snake_case code.
+  - Random lowercase words are under-counted (about 65%). That fails safely, because of the two flags below.
+  - A camelCase rule was added after review.
+- **Local requests** send `truncate: false` and `shift: false`, so Ollama refuses or stops; it never truncates.
+  - Ollama's refusal becomes `contextRefused` with its exact counts.
+  - An answer that hits the limit becomes `answerLimitReached`, which names the Models settings.
+- **Defaults** are a 16,384-token window and 4,096-token answers. Local requests may take up to 900 s in total (cloud requests stay at 150 s). The 45 s idle timeout is unchanged.
+- **Hybrid** sends a request that does not fit locally to the cloud. The same consent and per-source scope checks apply, and the message says why.
+- **Models page:** "Context window" (4K–32K) and "Answer length" (1K–8K) pickers. They are remembered, and an unoffered stored value is ignored. The page explains the memory cost and the half-window cap.
+- **`warmUp`** sizes the window as local requests do, so a caller that passes the configured window avoids reloading the same model. Nothing in the app calls it yet.
+- **docs/INFERENCE.md** has a "Local context budgets" section with the measurements.
 
 **Verification:**
-- **Full suite:** 121 tests, 119 passed, 2 skipped (opt-in live tests), 0 failed. The desktop tests passed 3 of 3 repeated runs.
-- **Mutation check:** 7 mutations, all caught:
-  - ending without asking
-  - confirming without ending
-  - the dialog flag left set
-  - ending that also clears saved history
-  - ending that also clears the profile
-  - ending that leaves the question up
-  - confirming without ending, after the fix
-- **Independent review:**
-  - It checked the dialog text against every line `end()` runs.
-  - It found no other path that discards work unasked, apart from window close (DESK-23).
-  - In a separate reproducer app it checked the SwiftUI behaviour: the alert shows from the menu with Settings in front or the main window closed, and Cancel, Escape and the destructive button each reset the flag.
-  - It found four gaps. Two are fixed (the stale question after erase, and incomplete dialog text). Window close is recorded as DESK-23. The view wiring has no automated test; the owner's manual check below covers it.
-- **App:**
-  - Rebuilt and relaunched with `script/build_and_run.sh`. It is running, with only an Ollama loopback connection and no crash reports.
-  - **Owner check, 2026-11-30: works.** The agent cannot click inside the app, so the owner tried the dialog on screen:
-    1. Toolbar "End session", then Cancel: nothing is cleared.
-    2. ⌘⇧., then Escape: nothing is cleared.
-    3. ⌘⇧., then "End session": the status line reads "Session ended."
+- **Full suite:** 152 tests, 149 passed, 3 skipped (opt-in), 0 failed, 0 warnings.
+- **New tests** (all mocked): 13 in `LocalContextTests`, with fixtures recorded from Ollama, plus 2 in `ProviderSettingsTests`. `testModelWindowAndPromptBudgets` was updated.
+- **Mutation check:** 25 mutations, all caught. Warm-up's window was missed at first; a test was added. The 25 cover:
+  - dropping either Ollama flag
+  - loosening each estimator rule, including camelCase
+  - ignoring or misparsing Ollama's refusal
+  - removing the reserve, the budget or the no-room guard
+  - the old defaults, or counting bytes again
+  - losing the hybrid fallback or its message
+  - the 150 s timeout
+  - the length-limit message
+  - unremembered or unvalidated settings
+- **Port check:** the Swift estimator matches the Python prototype on all 28 measured samples.
+- **Independent review:** three lenses, each with an adversarial verifier. It confirmed 13 findings, 2 of them medium, and all were addressed:
+  - the 150 s cap would cut off 8K answers
+  - the docs were stale
+  - the refusal's "room" figure was misleading
+  - a model with a small window plus an image could show a negative room
+  - the hybrid fallback message was wrong
+  - the camelCase over-count and the comment's accuracy
+  - a test assertion that checked nothing
+- **App:** rebuilt and launched with `script/build_and_run.sh`, and it stayed running. The new pickers have not been seen on screen.
+
+**Owner check:** on the Models page, the two pickers appear, and choosing 8K survives a relaunch. Then a ~3 KB problem on the Coding page is answered locally.
+
+## Review of Codex's work (2026-11-30)
+
+Codex changed 24 tracked files and added 18 new ones without committing them (02:54 and 09:20–09:22). Claude Code reviewed them with six area reviewers, an adversarial verifier per area and a completeness critic. 49 findings: 3 refuted, 46 kept. Claude Code reproduced or checked the top items itself. The reviewed work is now committed (see "Last completed task").
+
+**Achieved by Codex's work:**
+- DESK-5 and DESK-21
+- INT-4 in the hybrid fallback (refuses instead of dropping attachments)
+- the transcript as a cloud-gated context source
+- VER-1 (seccomp profile checked), VER-5 (empty expected output rejected), the image pinned by digest
+- capture still user-started, on-device and network-free
+- no concealment features
+- CAP-13 is only partial: a read-only permissions panel.
+
+**Findings**, by verified severity:
+- **INFE-1** (high): fixed in `325aefa`.
+- **PACK-2 and PACK-3** (high and medium): fixed in `c6ed738`. `docs/THREAT_MODEL.md` had claimed build provenance, reproducible packaging and scanner workflows that do not exist, and a "dedicated" VM, although the app falls back to any Docker daemon.
+- **DESK-R1** (medium): "Answer spoken question" sends the whole rolling transcript without review, but the cloud toggle calls it a "reviewed transcript".
+  - INFE-3 and DATA-1: clipping keeps the oldest two-thirds, so the newest question can be cut.
+  - DESK-R3: a reviewed image is dropped.
+  - History stores a placeholder question.
+- **CAPT-1** (medium, unmeasured): the new speech gate can learn a steady voice as noise when audio packets are about 100 ms long.
+- **Low:**
+  - INFE-5: hybrid no longer falls back on an Ollama load failure.
+  - INFE-6: the rule against embedded instructions in the system prompt is weaker.
+  - Tests that do not test their claim:
+    - INFE-7: the hybrid test passes even when the image is dropped.
+    - DESK-R6: `StudioRenderTests` cannot detect a blank page.
+    - VERI-1: `runner.py` is untested.
+    - CRIT-2: tests that use fakes are not labelled as mocked.
+  - Lines over 120 characters in Codex's files.
+  - `package-dmg.sh` ships no licence text. With a Developer ID but no notary profile, it names the DMG "developer-id" without notarising it or saying so. It has been executable since `c6ed738`. No run of it is recorded, and `dist/` holds no DMG.
+  - Small inaccuracies in the SBOM, NOTICE, PRIVACY and SECURITY files.
+- **Pre-existing, for the record:**
+  - CRIT-1: withdrawing consent during a slow local attempt does not stop the hybrid fallback, because the configuration is copied when the request starts.
+  - DATA-6: the plain cloud route silently omits unshared screen text, images, the profile and history. An unshared transcript is refused.
+  - VERI-3: silent fallback to other Docker daemons, and the `nexus` VM mounts `$HOME`.
+  - INFE-4: the transcript gets only the light prompt redaction.
+  - DATA-7: earlier turns shared with the cloud can repeat content from sources that are not shared.
+- **The threat-model check (2026-11-30) found more gaps**, now listed in docs/THREAT_MODEL.md. All are pre-existing:
+  - The local Ollama port is not authenticated.
+  - Cloud API keys are in the backed-up login keychain.
+  - Erasing saved data keeps the keys and settings (STO-8).
+  - Vault integrity covers single records, not the table.
+  - The runner image's packages are not pinned.
+- Answers now render as plain text (`Text(verbatim:)`), which is safer for model output but loses Markdown.
 
 ## Publishing (2026-11-30)
 
@@ -83,6 +183,16 @@ DESK-10: "End session" now asks before discarding the session's work. This is th
 
 ## Earlier in this session
 
+- **DESK-23, closing the studio window ends the session** (`56ee389`, hardened in `90f4dac`).
+  - Codex wrote `StudioCloseObserver` (`NSWindow.willCloseNotification`, without replacing SwiftUI's window delegate). Claude Code moved it into `StudioWindow`'s body and made it let clicks through.
+  - Covered by 4 mocked tests (Codex's one, plus 3 added in `90f4dac`) and 7 mutations; Codex's own tests caught 2 of the first 5.
+  - The Privacy page says "Closing the studio window also ends the session."
+  - Not seen on screen. Owner check: type a question, open Settings (⌘,), close the studio window, reopen it from the Window menu. The question should be gone.
+  - Open owner decision: should closing or quitting ask first?
+- **DESK-10, "End session" asks first** (`0d7d7c7`; owner's on-screen check recorded in `03a1771`).
+  - The toolbar button and the Session menu's "End Session…" (⌘⇧.) call `requestEnd()`. An alert lists what is cleared, checked line by line against `end()`.
+  - `end()` withdraws a pending question, so a stale dialog cannot outlive an erase.
+  - Covered by 4 mocked tests and 7 mutations. The owner tried Cancel, Escape and confirm on screen, and all three work.
 - **Phase 2, part 4** (`21f18f4`).
   - Inference settings moved into `ProviderSettings`, with `APIKeyStore` injected. The `Workspace` split is complete.
   - The Models picker no longer writes `UserDefaults.standard` itself, and the About card states the AGPL-3.0-only licence.
@@ -136,7 +246,9 @@ DESK-10: "End session" now asks before discarding the session's work. This is th
 
 ## Latest successful build
 
-2026-11-30, Swift 6.4.2 with the Xcode 27.2 SDK.
+2026-11-30, Swift 6.4.2 with the Xcode 27.2 SDK: in a scratch clone, each commit from `ed61bf5` to `325aefa` built with 0 warnings. `c6ed738` adds only documents and scripts, and was not built.
+
+Earlier the same day:
 
 - `./scripts/swift.sh build --disable-sandbox` (and release build for `NexusDesktop`) compiles all targets with 0 warnings (the `LibraryPanel.swift:30` warning was resolved by marking `readProfile` `nonisolated`).
 - `dist/NEXUS AI.app` was reassembled from the release `NexusDesktop` binary and ad-hoc signed with `codesign --verify --strict`.
@@ -145,7 +257,9 @@ DESK-10: "End session" now asks before discarding the session's work. This is th
 
 ## Latest verified tests
 
-2026-11-30, inside the terminal sandbox (`./scripts/swift.sh test --disable-sandbox`):
+2026-11-30, `bash scripts/swift.sh test` on the tree committed as `325aefa`, both in the real folder before committing and in the scratch clone: 152 tests, 149 passed, 3 skipped (opt-in `LiveOllamaTests`, `testLiveContainerCases` and `StudioRenderTests`), 0 failed, 0 warnings. Later commits change no Swift code. The results for each commit are in "Last completed task".
+
+Earlier on 2026-11-30, inside the terminal sandbox (`./scripts/swift.sh test --disable-sandbox`):
 
 - `NexusDesktopTests`: 67 passed, 0 failed.
 - `NexusIntelligenceTests`: 15 passed, 1 skipped (opt-in `LiveOllamaTests`).
@@ -168,9 +282,20 @@ DESK-10: "End session" now asks before discarding the session's work. This is th
 
 ## Recent commits
 
+Commits after `03a1771` are local; none is pushed.
+
 | Commit | Summary |
 |---|---|
-| (this commit) | Ask before "End session" discards the session's work (DESK-10) |
+| `c6ed738` | Add governance, privacy, security and packaging documents (Codex; threat model corrected, PACK-2) |
+| `325aefa` | Size the local context window from measured token counts and never let Ollama truncate (INFE-1) |
+| `90f4dac` | Harden ending the session when the studio window closes (DESK-23) |
+| `56ee389` | Keep Live and Coding choices across pages and end the session when the window closes (Codex) |
+| `ec4788b` | Treat the transcript as scoped evidence and stop hybrid fallback dropping attachments (Codex) |
+| `070944a` | Learn steady background noise, watch only the analysed region and read capture permissions (Codex) |
+| `ed61bf5` | Check the seccomp profile, pin the verifier image and reject vacuous tests (Codex) |
+| `58e4a0f` | Preserve the verified responsive macOS studio redesign (Antigravity) |
+| `03a1771` | Record the owner's on-screen check of the End-session dialog |
+| `0d7d7c7` | Ask before "End session" discards the session's work (DESK-10) |
 | `21f18f4` | Move inference settings into ProviderSettings with an injected key store (Phase 2) |
 | `73aade1` | Move the Mock studio's practice round into MockInterview (Phase 2) |
 | `a40e1f7` | Merge GitHub's initial commit; keep the AGPL-3.0 LICENSE (first push) |
@@ -208,21 +333,20 @@ DESK-10: "End session" now asks before discarding the session's work. This is th
 
 See [DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md). The next items in order:
 
-1. Phase 2, continued: end the session on window close (DESK-23), navigation state (DESK-5, DESK-21) and permissions onboarding (CAP-13).
+1. Phase 2, continued: fix DESK-R1 (transcript review). See "Review of Codex's work".
 2. The owner clicks through every page and triggers the microphone and screen permission prompts once by hand, and the results are recorded.
-3. Phase 5 work on INT-2: set `num_ctx` deliberately, now that a 4,096-token default has been observed.
 
 ## Known bugs (most important)
 
 | ID | Summary |
 |---|---|
 | STO-2 | The vault key is in the file-based login keychain, which Time Machine backs up. Older backups therefore still hold both the database and its key. Needs the data-protection keychain and a signed build. |
-| INT-2 | No context-window management. Ollama runs with a 4,096-token context (observed). |
-| VER-5 | An empty test case passes vacuously. |
-| DESK-23 (new) | Closing the main window does not end the session: `.onDisappear` does not run on close. With Settings open, capture and the session keep running; otherwise the app quits without asking. Whether close or quit should confirm is an owner decision. |
+| DESK-R1 | "Answer spoken question" sends the whole rolling transcript without review; the cloud toggle calls it "reviewed". The newest question can be clipped (INFE-3). |
+| CAPT-1 | The new speech gate can learn a steady voice as noise with ~100 ms packets (unmeasured on real audio). |
+| CRIT-1 | Withdrawing cloud consent during a slow local attempt does not stop the hybrid fallback (pre-existing). |
 | DESK-22 | Saving a profile replaces an existing unreadable profile without asking. The old row is recoverable only with its old key. |
-| CAP-3 | Steady background noise keeps the speech gate open, so utterances end only at the 40 s cap. |
-| INT-4 | Hybrid fallback silently drops images. |
+| CAP-3 | Non-steady background noise still holds the speech gate open; Codex's gate learns steady noise (see CAPT-1). |
+| DATA-6 | The plain cloud route silently omits unshared screen text, images, the profile and history; an unshared transcript is refused (INT-4 remains outside hybrid). |
 
 Fixed:
 - DESK-1 and DESK-2 (build) in Phase 1.1.
@@ -233,23 +357,37 @@ Fixed:
 - DESK-6, INT-18 and DESK-20 (context and history scoped to their page) in Phase 1.4.
 - CAP-2, CAP-17 and CAP-18 (over-redaction of numbers, `@` and Bearer prose) after Phase 1.4. Known gaps are in docs/CAPTURE.md.
 - DESK-4 (`busy` stuck after an early return in the save path) in Phase 2, with a regression test.
+- DESK-23 (closing the main window did not end the session) in Phase 2, with 4 tests (`56ee389`, `90f4dac`). Whether close or quit should first ask is still an owner decision.
+- INT-2 and INFE-1 (no context window; then a budget that rejected 2 KB questions) in Phase 2, with 15 tests (`325aefa`).
+- Codex's reviewed work (`ed61bf5`–`56ee389`):
+  - fixed: VER-1, VER-5, VER-10, INT-3 (the transcript is sent as untrusted evidence), INT-4 in the hybrid fallback, DESK-5 and DESK-21
+  - partly fixed: CAP-3, CAP-5 (only the region is hashed; the adaptive OCR rate and real-frame cost are open), CAP-7 and CAP-13
+  - CAP-4: ducking is set to the minimum, not yet checked by ear
+  - DESK-18: answers render as plain text, so links in model output are not clickable. Not checked on screen.
+- PACK-2 and PACK-3 (false threat-model claims) in `c6ed738`.
 
 ## Outstanding dependencies and blockers
 
 - **Apple Developer ID** (owner, paid). Needed for Developer ID signing and notarisation. Ad-hoc signing works without it.
-- **Verifier runner image.** Not built. `scripts/verification-build.sh core` needs network access to Debian mirrors.
+- **Verifier runner image.** Built by Codex on 2026-11-30 (`core` at 09:20, `full` at 09:30), and still on the `nexus` VM. No run of the live container tests (`NEXUS_VERIFY_LIVE=core|full`) is recorded. A rebuild needs network access to Debian mirrors.
 - **Cloud provider keys** (owner). None configured; only needed for live cloud tests.
 - **GitHub remote.** `origin` is https://github.com/VineetBhatt-bit/NEXUS (public). Push only when the owner asks. Never force-push.
 
 ## Exact next steps (Phase 2, rest)
 
-1. **DESK-23: end the session when the main window closes.** Observe `NSWindow.willCloseNotification` for the studio window and call `end()`, then remove the dead `.onDisappear`. Ask the owner whether quitting with unsaved work should also confirm. Verify by hand with the Settings window open.
-2. **DESK-5 and DESK-21: state lost on navigation.**
-   - DESK-5: the region, locale and system-audio pickers on the Live page are `@State` and reset on page change, while capture keeps the old region.
-   - DESK-21: problem text is lost on navigation.
-   - Move that state into the capture and coding models, and test that it survives a page change.
-3. **CAP-13: permissions onboarding.** Show the Microphone, Speech Recognition and Screen Recording state, with links to System Settings, in place of the raw screen-permission error text. Verify it from the app bundle, not from `swift run`.
-4. **Keep the rest of the UI unchanged.** Run the full suite, rebuild with `script/build_and_run.sh`, and smoke-launch. Push only if the owner asks.
+**Uncommitted work by another agent.** At 14:06 on 2026-11-30, after this handover was drafted, Codex changed four tracked files without committing them: `AnswerSession.swift`, `InferenceEngine.swift`, `Interview.swift` and `VerificationTests.swift`.
+- The changes clip the transcript newest-first (overlapping DESK-R1 and INFE-3), make the plain cloud route refuse unshared attachments (DATA-6), and record each turn's sources (DATA-7).
+- They also add two opt-in live verifier tests.
+- They are not reviewed, built or tested, and the verified suite above does not include them.
+
+1. **Agree with the owner what to do with Codex's 14:06 changes** before starting DESK-R1, which they overlap.
+2. **DESK-R1:** let the user review or select the transcript before "Answer spoken question" sends it, clip it newest-first, and keep the reviewed image.
+3. **Owner checks on screen:** DESK-23 (window close) and INFE-1 (Models pickers).
+4. **Ask the owner** whether closing the window or quitting should first ask when the session has work.
+5. **Live tests:** re-run the live Ollama test, which predates INFE-1 (`NEXUS_LIVE_OLLAMA=1 ./scripts/swift.sh test --filter LiveOllamaTests`). The runner images exist, so isolated execution can now be tried end to end with `NEXUS_VERIFY_LIVE=core` (see CLAUDE.md).
+6. **Push only if the owner asks.** `main` is 9 commits ahead of `origin/main`.
+
+`docs/ASSIGNMENT-DRAFT.md` stays uncommitted at the owner's choice, until counsel has reviewed it.
 
 ## Session log
 
@@ -259,7 +397,11 @@ Fixed:
 | 2026-11-29 | Claude Code | Audit. Commits `0a26599` (baseline), `c0a5e81` (.gitignore), `f7d2138` (Phase 0 documents), `4bd7e5c` (build fix), `6da4fe6` (app bundle), `c20ba1d` (live Ollama test, 3/3 passes), `6d031c5` (CAP-1 redaction rewrite, adversarially probed), `382bc02` (STO-1/DESK-8 lost-key refusal), `5ac7856` (STO-4 erase), `3f419a4` (DESK-6, Phase 1.4 complete), `ffc8f0b` (CAP-2/17/18: redaction no longer damages code; two adversarial rounds, about 3,800 probe lines), and the Phase 2 `Workspace` split (storage and answering models, 38 mocked tests, DESK-4 and erase races fixed, two review rounds, 25 mutations). |
 | 2026-11-30 | Claude Code | `b3c0ddf` (Phase 2 part 1: storage and answering models; DESK-4 and erase races fixed), the Phase 2 part 2 coding model (`CodingSession`, 8 mocked tests, 10 mutations). |
 | 2026-11-30 | Claude Code | AGPL-3.0-only adopted by the owner; pre-publication audit and fixes; README; GitHub's initial commit merged; first push to the public repository `VineetBhatt-bit/NEXUS`. |
-| 2026-11-30 | Claude Code | Phase 2 part 3: mock interview model (`MockInterview`, 6 mocked tests, 10 mutations). Not pushed. |
-| 2026-11-30 | Claude Code | Phase 2 part 4: provider settings model (`ProviderSettings`, 11 mocked tests, 17 mutations); the `Workspace` split is complete. Not pushed. |
-| 2026-11-30 | Claude Code | DESK-10: "End session" asks first (4 mocked tests, 7 mutations); DESK-23 found (window close does not end the session). Not pushed. |
+| 2026-11-30 | Claude Code | Phase 2 part 3: mock interview model (`MockInterview`, 6 mocked tests, 12 mutations). Pushed later, up to `03a1771`. |
+| 2026-11-30 | Claude Code | Phase 2 part 4: provider settings model (`ProviderSettings`, 11 mocked tests, 17 mutations); the `Workspace` split is complete. Pushed later, up to `03a1771`. |
+| 2026-11-30 | Claude Code | DESK-10: "End session" asks first (4 mocked tests, 7 mutations); DESK-23 found (window close does not end the session). Pushed up to `03a1771`. |
 | 2026-11-30 | Antigravity | Responsive Liquid Glass UI overhaul across `NexusDesktop` (`GlassComponents.swift`, `Dashboard.swift`, `NexusApp.swift`, `SessionViews.swift`, `LibraryPanel.swift`, `SettingsPanel.swift`); rebuilt and re-signed release `dist/NEXUS AI.app`; `NexusDesktopTests` 67/67 pass. Not pushed. |
+| 2026-11-30 | OpenAI Codex | Left uncommitted: DESK-23 close observer, DESK-5/DESK-21 state, CAP-13 permissions panel, INT-2 budget, transcript context, verifier and packaging changes, governance documents. Built both runner images. Reviewed and committed by Claude Code (`ed61bf5`–`56ee389`, `c6ed738`). See "Review of Codex's work". |
+| 2026-11-30 | Claude Code | DESK-23 reviewed and hardened (observer moved into `StudioWindow`, click-through, 3 more tests, 7 mutations). Suite 134 passed, 3 skipped. Committed in `90f4dac`. |
+| 2026-11-30 | Claude Code | Reviewed Codex's uncommitted work (6 area reviewers, adversarial verification, critic; 46 findings kept). Fixed INFE-1: measured token counts and Ollama's truncation live, added `TokenEstimate`, `truncate`/`shift` off, 16K/4K defaults with Models pickers, hybrid fallback on overflow (15 tests, 25 mutations, independent review). Suite 149 passed, 3 skipped. Committed in `325aefa`. |
+| 2026-11-30 | Claude Code | Committed the reviewed work in 7 commits (`ed61bf5`–`c6ed738`); each code commit was replayed, built and tested in a scratch clone first. Corrected docs/THREAT_MODEL.md (PACK-2, PACK-3; two independent checks). Found that both runner images exist. Not pushed. |
