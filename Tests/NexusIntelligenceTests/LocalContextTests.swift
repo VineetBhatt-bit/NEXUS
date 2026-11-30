@@ -382,7 +382,7 @@ final class LocalContextTests: XCTestCase {
             try await engine(chat: refusal).answer(screen, configuration: hybrid()) { _ in }
             XCTFail("Expected the missing sharing scope")
         } catch InferenceFailure.invalid(let message) {
-            XCTAssertTrue(message.contains("screen"), message)
+            XCTAssertTrue(message.contains("attached OCR text"), message)
             XCTAssertTrue(message.hasPrefix("This request is too large for the local context window."), message)
         } catch {
             XCTFail("Expected the missing scope, got \(error)")

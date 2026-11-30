@@ -88,6 +88,7 @@ public actor InferenceEngine {
     public func answer(_ request: InterviewRequest, configuration: InferenceConfiguration,
                        onEvent: @escaping EventHandler) async throws {
         try Task.checkCancellation()
+        var fallbackReason: String?
         if configuration.mode != .cloud {
             do {
                 try await localAnswer(request, configuration: configuration, onEvent: onEvent)
@@ -97,29 +98,15 @@ public actor InferenceEngine {
             } catch {
                 try Task.checkCancellation()
                 guard configuration.mode == .hybrid, configuration.cloudConsent, Self.canFallback(error) else { throw error }
-                var required = Set<ContextSource>()
-                if request.image != nil { required.insert(.image) }
-                if !request.screen.isEmpty { required.insert(.screen) }
-                if !request.resume.isEmpty { required.insert(.resume) }
-                if !request.transcript.isEmpty { required.insert(.transcript) }
-                let missing = required.subtracting(configuration.cloudContext)
-                if !missing.isEmpty {
-                    let names = missing.map(\.rawValue).sorted().joined(separator: ", ")
-                    let reason: String
-                    switch error {
-                    case InferenceFailure.contextExceeded, InferenceFailure.contextRefused:
-                        reason = "This request is too large for the local context window."
-                    default:
-                        reason = "Local inference is unavailable."
-                    }
-                    throw InferenceFailure.invalid(
-                        reason + " The cloud fallback needs permission for attached \(names). "
-                            + "Remove the attachment or adjust cloud sharing."
-                    )
-                }
+                fallbackReason = Self.fallbackReason(error)
             }
         }
         guard configuration.cloudConsent else { throw InferenceFailure.cloudDisabled }
+        // Every cloud request, plain or fallback, refuses an attachment it may not send (DATA-6).
+        let missing = request.attachmentSources.subtracting(configuration.cloudContext)
+        if !missing.isEmpty {
+            throw InferenceFailure.invalid(Self.missingSharingMessage(missing, fallbackReason: fallbackReason))
+        }
         let key = configuration.cloudAPIKey
         guard key.utf8.count < 4096, !key.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains),
               let url = URL(string: configuration.cloudEndpoint), url.scheme?.lowercased() == "https",
@@ -136,6 +123,24 @@ public actor InferenceEngine {
             try await exchange(url: url, body: body, modelLabel: label, format: .cloud, key: key,
                                cacheEnabled: configuration.cacheEnabled, onEvent: onEvent)
         } catch let error as Partial { throw error.cause }
+    }
+
+    /// Why a hybrid request left the Mac, for messages about the cloud fallback (INFE-1).
+    private static func fallbackReason(_ error: Error) -> String {
+        switch error {
+        case InferenceFailure.contextExceeded, InferenceFailure.contextRefused:
+            return "This request is too large for the local context window."
+        default:
+            return "Local inference is unavailable."
+        }
+    }
+
+    /// Names each unshared attachment by its switch on the "Inference permissions" card.
+    static func missingSharingMessage(_ missing: Set<ContextSource>, fallbackReason: String?) -> String {
+        let names = missing.map(\.sharingLabel).sorted().joined(separator: ", ")
+        let subject = fallbackReason.map { $0 + " The cloud fallback" } ?? "Cloud inference"
+        return subject + " needs permission to send the \(names). "
+            + "Allow sharing under Inference permissions, remove the attachment, or use local inference."
     }
 
     private static func canFallback(_ error: Error) -> Bool {

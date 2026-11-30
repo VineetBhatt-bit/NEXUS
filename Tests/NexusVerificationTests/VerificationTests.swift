@@ -124,6 +124,47 @@ final class VerificationTests: XCTestCase {
         catch is CancellationError {}
     }
 
+    func testLiveGeneratedEdgeCases() async throws {
+        let tier = ProcessInfo.processInfo.environment["NEXUS_VERIFY_LIVE"]
+        try XCTSkipUnless(tier == "core" || tier == "full", "Opt in after building the local runner.")
+        let programs: [(PracticeExercise, String)] = [
+            (.greatestCommonDivisor, "from math import gcd\na, b = map(int, input().split())\nprint(gcd(a, b))"),
+            (.maximumSubarray, """
+            values = list(map(int, input().split()))
+            current = best = values[0]
+            for n in values[1:]:
+                current = max(n, current + n)
+                best = max(best, current)
+            print(best)
+            """)
+        ]
+        for (exercise, source) in programs {
+            let result = await verifier.verify(language: .python, source: source, cases: exercise.cases(seed: 42))
+            XCTAssertEqual(result.status, .tested, exercise.rawValue + " " + result.summary + " " + result.details)
+            XCTAssertEqual(result.passedCases, 8)
+        }
+    }
+
+    func testLiveLatencyBenchmark() async throws {
+        let optedIn = ProcessInfo.processInfo.environment["NEXUS_VERIFY_BENCHMARK"] == "1"
+        try XCTSkipUnless(optedIn, "Opt in to 25 local container runs.")
+        var durations: [Double] = []
+        for _ in 0..<25 {
+            let start = ProcessInfo.processInfo.systemUptime
+            let source = "print(sum(map(int, input().split())))"
+            let result = await verifier.verify(language: .python, source: source, cases: [sample])
+            XCTAssertEqual(result.status, .tested, result.summary + " " + result.details)
+            guard result.status == .tested else { return }
+            durations.append((ProcessInfo.processInfo.systemUptime - start) * 1000)
+        }
+        durations.sort()
+        func nearestRank(_ percentile: Double) -> Int {
+            Int(durations[Int(ceil(percentile * Double(durations.count))) - 1].rounded())
+        }
+        print("Python one-case verification milliseconds, n=25, failures=0, "
+              + "p50=\(nearestRank(0.50)), p95=\(nearestRank(0.95)), p99=\(nearestRank(0.99))")
+    }
+
     func testLiveContainerCases() async throws {
         let tier = ProcessInfo.processInfo.environment["NEXUS_VERIFY_LIVE"]
         try XCTSkipUnless(tier == "full" || tier == "core", "Opt in with NEXUS_VERIFY_LIVE=core or full after building the local runner.")
@@ -143,7 +184,11 @@ final class VerificationTests: XCTestCase {
             ]
         }
         for (language, source, input) in sources {
+            let start = ProcessInfo.processInfo.systemUptime
             let result = await verifier.verify(language: language, source: source, cases: [.init(input: input, expectedOutput: "7")])
+            let milliseconds = (ProcessInfo.processInfo.systemUptime - start) * 1000
+            let status = result.status.rawValue
+            print("Runner fixture \(language.displayName): \(status), \(Int(milliseconds.rounded())) ms")
             XCTAssertEqual(result.status, .tested, "\(language): \(result.summary) \(result.details)")
         }
         let inspectLimits = """

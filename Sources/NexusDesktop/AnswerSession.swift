@@ -129,8 +129,10 @@ final class AnswerSession: ObservableObject {
         if current.count > 100 {
             current.removeFirst()
         }
-        conversation.append(ConversationTurn(id: entry.id, origin: input.origin,
-                                             turn: InterviewTurn(question: input.prompt, answer: answer)))
+        // The turn records what it was derived from, so a cloud request without those
+        // sharing permissions leaves it out (DATA-7).
+        let turn = InterviewTurn(question: input.prompt, answer: answer, sources: request.derivedSources)
+        conversation.append(ConversationTurn(id: entry.id, origin: input.origin, turn: turn))
         if conversation.count > 100 {
             conversation.removeFirst()
         }

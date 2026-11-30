@@ -6,9 +6,20 @@ public enum InferenceMode: String, CaseIterable, Identifiable, Sendable {
     public var id: Self { self }
 }
 
-public enum ContextSource: String, CaseIterable, Identifiable, Sendable {
+public enum ContextSource: String, CaseIterable, Identifiable, Codable, Sendable {
     case history, resume, screen, image, transcript
     public var id: Self { self }
+
+    /// The name of this source's cloud sharing switch ("Allow … in cloud requests").
+    public var sharingLabel: String {
+        switch self {
+        case .history: return "earlier turns"
+        case .resume: return "confirmed profile"
+        case .screen: return "attached OCR text"
+        case .image: return "reviewed image"
+        case .transcript: return "reviewed transcript"
+        }
+    }
 }
 
 public enum InterviewMode: String, CaseIterable, Identifiable, Sendable {
@@ -48,7 +59,13 @@ public enum InterviewMode: String, CaseIterable, Identifiable, Sendable {
 public struct InterviewTurn: Codable, Hashable, Sendable {
     public var question: String
     public var answer: String
-    public init(question: String, answer: String) { self.question = question; self.answer = answer }
+    /// Source permissions required to share this turn or an answer derived from it.
+    public var sources: Set<ContextSource>?
+    public init(question: String, answer: String, sources: Set<ContextSource>? = nil) {
+        self.question = question
+        self.answer = answer
+        self.sources = sources
+    }
 }
 
 public struct InterviewRequest: Sendable {
@@ -66,6 +83,39 @@ public struct InterviewRequest: Sendable {
         self.question = question; self.mode = mode; self.language = language
         self.history = history; self.resume = resume; self.screen = screen; self.image = image
         self.transcript = transcript
+    }
+}
+
+public extension InterviewRequest {
+    var attachmentSources: Set<ContextSource> {
+        var sources: Set<ContextSource> = []
+        if !transcript.isEmpty { sources.insert(.transcript) }
+        if !screen.isEmpty { sources.insert(.screen) }
+        if !resume.isEmpty { sources.insert(.resume) }
+        if image != nil { sources.insert(.image) }
+        return sources
+    }
+
+    /// A conservative union carries source restrictions through follow-up answers.
+    var derivedSources: Set<ContextSource> {
+        history.reduce(attachmentSources) { $0.union($1.sources ?? []) }
+    }
+}
+
+public enum TranscriptExcerpt {
+    public static let byteLimit = 8000
+
+    /// Keep the newest speech at a Unicode scalar boundary; redact before clipping secrets.
+    /// Not used yet: it is meant for the transcript review step (DESK-R1).
+    public static func prepare(_ raw: String) -> String {
+        let text = Prompt.redact(raw).trimmingCharacters(in: .whitespacesAndNewlines)
+        let bytes = text.utf8
+        guard bytes.count > byteLimit else { return text }
+        var start = bytes.index(bytes.endIndex, offsetBy: -byteLimit)
+        while start < bytes.endIndex && bytes[start] & 0xc0 == 0x80 {
+            start = bytes.index(after: start)
+        }
+        return String(decoding: bytes[start...], as: UTF8.self)
     }
 }
 
@@ -279,7 +329,10 @@ enum Prompt {
         // Estimate the serialized prompt: quoting control characters also takes tokens.
         // Preserve the full candidate question. Shorten the optional references fairly and visibly.
         let maximum = budget - instructionTokens
-        let selectedHistory = (cloudScope?.contains(.history) ?? true) ? request.history.suffix(4) : []
+        let selectedHistory = request.history.filter { turn in
+            guard let cloudScope else { return true }
+            return cloudScope.contains(.history) && (turn.sources ?? []).isSubset(of: cloudScope)
+        }.suffix(4)
         let selectedProfile = (cloudScope?.contains(.resume) ?? true) ? request.resume : ""
         let raw = [carriesSpeech ? request.transcript : "", carriesScreen ? request.screen : "", selectedProfile]
         guard raw.allSatisfy({ $0.utf8.count <= 1_000_000 }),
