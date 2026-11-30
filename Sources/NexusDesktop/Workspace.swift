@@ -39,6 +39,19 @@ enum Page: String, CaseIterable, Identifiable {
     }
 }
 
+/// The part of the shared screen that analysis reads, as a fraction of the frame.
+enum AnalysisRegion: String, CaseIterable {
+    case full = "Full", left = "Left half", right = "Right half", center = "Center"
+    var rect: CGRect {
+        switch self {
+        case .full: return CGRect(x: 0, y: 0, width: 1, height: 1)
+        case .left: return CGRect(x: 0, y: 0, width: 0.5, height: 1)
+        case .right: return CGRect(x: 0.5, y: 0, width: 0.5, height: 1)
+        case .center: return CGRect(x: 0.15, y: 0.15, width: 0.7, height: 0.7)
+        }
+    }
+}
+
 /// The app's view model. It holds page and editing state, and composes the models with
 /// real logic: `SavedData` (the encrypted vault), `AnswerSession` (answering),
 /// `CodingSession` (the Coding page's isolated test run), `MockInterview` (the Mock

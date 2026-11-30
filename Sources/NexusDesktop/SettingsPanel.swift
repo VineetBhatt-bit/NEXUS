@@ -159,7 +159,8 @@ struct SettingsPanel: View {
                     }
 
                     Text("Capture stays in memory. Ending a session clears live text, images, code, "
-                         + "conversation context and cloud consent.")
+                         + "conversation context and cloud consent. Closing the studio window also ends "
+                         + "the session.")
                         .font(.callout)
                         .foregroundStyle(.secondary)
 

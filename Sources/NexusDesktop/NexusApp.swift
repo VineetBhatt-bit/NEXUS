@@ -12,7 +12,6 @@ struct NexusApp: App {
             StudioWindow()
                 .environmentObject(studio)
                 .frame(minWidth: 740, minHeight: 560)
-                .background(StudioCloseObserver(onClose: studio.end))
         }
         .defaultSize(width: 1180, height: 790)
         .windowToolbarStyle(.unifiedCompact)
@@ -181,6 +180,8 @@ struct StudioWindow: View {
         }
         .tint(Color(red: 0.24, green: 0.46, blue: 0.40))
         .task { await studio.bootstrap() }
+        // Closing this window ends the session. Closing Settings does not.
+        .background(StudioCloseObserver(onClose: studio.end))
     }
 
     @ViewBuilder
