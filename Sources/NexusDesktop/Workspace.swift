@@ -49,6 +49,14 @@ enum Page: String, CaseIterable, Identifiable {
 final class Workspace: ObservableObject {
     @Published var page: Page = .dashboard
     @Published var question = ""
+    @Published var speechLocale = CaptureLanguage.automatic
+    @Published var includeSystemAudio = false
+    @Published var captureRegion = AnalysisRegion.full {
+        didSet {
+            capture.setRegion(captureRegion.rect)
+            useImage = false
+        }
+    }
     @Published var message = ""
     @Published var mode: InterviewMode = .technical
     @Published var authorized = false
@@ -126,6 +134,10 @@ final class Workspace: ObservableObject {
     var language: CodingLanguage {
         get { coding.language }
         set { coding.language = newValue }
+    }
+    var problem: String {
+        get { coding.problem }
+        set { coding.problem = newValue }
     }
     var draftCode: String {
         get { coding.draftCode }
@@ -219,7 +231,8 @@ final class Workspace: ObservableObject {
 
     // MARK: Answering
 
-    func ask(_ prompt: String, as interviewMode: InterviewMode, page origin: Page, image: Data? = nil) {
+    func ask(_ prompt: String, as interviewMode: InterviewMode, page origin: Page,
+             image: Data? = nil, transcript: String = "") {
         guard !answers.busy, !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         if interviewMode == .live && !authorized {
             message = "Confirm that live assistance is authorized."
@@ -230,7 +243,8 @@ final class Workspace: ObservableObject {
         let attachments = LiveAttachments(
             screen: useOCR ? [capture.screenSummary, capture.screenText].joined(separator: "\n") : "",
             image: useImage ? image : nil,
-            profile: useProfile ? saved.sessionProfile : ""
+            profile: useProfile ? saved.sessionProfile : "",
+            transcript: transcript
         )
         var request = AnswerRequest(
             prompt: prompt,
@@ -272,6 +286,9 @@ final class Workspace: ObservableObject {
         capture.stopAll()
         capture.clearTranscript()
         question = ""
+        speechLocale = .automatic
+        includeSystemAudio = false
+        captureRegion = .full
         authorized = false
         useOCR = false
         useImage = false

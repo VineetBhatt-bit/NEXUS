@@ -219,7 +219,7 @@ struct FormattedAnswer: View {
                 if index % 2 == 0 {
                     if !part.trimmingCharacters(in: .newlines).isEmpty || (streaming && index == blocks.indices.last) {
                         HStack(alignment: .bottom, spacing: 0) {
-                            Text(LocalizedStringKey(part))
+                            Text(verbatim: part)
                                 .textSelection(.enabled)
                                 .fixedSize(horizontal: false, vertical: true)
                             if streaming && index == blocks.indices.last {
@@ -339,9 +339,8 @@ struct CodeBlock: View {
 struct LivePanel: View {
     @EnvironmentObject var studio: Workspace
     @ObservedObject var capture: CaptureController
-    @State private var locale = CaptureLanguage.automatic
-    @State private var systemAudio = false
-    @State private var region = 0
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var access = CapturePermissionSnapshot.current()
 
     private let starterPrompts: [(String, String)] = [
         ("Approach & complexity", "Walk through an optimal approach and analyze time and space complexity."),
@@ -393,6 +392,16 @@ struct LivePanel: View {
                     }
                 }
                 .disabled(!studio.authorized)
+
+                DisclosureGroup("macOS capture permissions") {
+                    VStack(alignment: .leading, spacing: 7) {
+                        permissionRow("Microphone", state: access.microphone, pane: "Microphone")
+                        permissionRow("Speech recognition", state: access.speech, pane: "SpeechRecognition")
+                        permissionRow("Screen recording", state: access.screen, pane: "ScreenCapture")
+                    }.padding(.top, 6)
+                }
+                .onChange(of: scenePhase) { _, value in if value == .active { access = .current() } }
+                .onChange(of: capture.status) { _, _ in access = .current() }
 
                 if !capture.status.isEmpty {
                     HStack(spacing: 6) {
@@ -476,6 +485,17 @@ struct LivePanel: View {
         }
     }
 
+    private func permissionRow(_ title: String, state: String, pane: String) -> some View {
+        HStack {
+            Text(title)
+            Spacer()
+            Text(state).foregroundStyle(.secondary)
+            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_" + pane) {
+                Link("Settings", destination: url).accessibilityLabel("Open " + title + " settings")
+            }
+        }.font(.callout)
+    }
+
     private var consentAndLocaleControls: some View {
         VStack(alignment: .leading, spacing: 10) {
             Toggle("I have consent to capture this session and use live assistance.", isOn: $studio.authorized)
@@ -486,13 +506,13 @@ struct LivePanel: View {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 16) {
                     speechPicker
-                    Toggle("Include system audio", isOn: $systemAudio)
-                        .disabled(capture.isScreenActive)
+                    Toggle("Include system audio", isOn: $studio.includeSystemAudio)
+                        .disabled(capture.isScreenActive || capture.isScreenPending)
                 }
                 VStack(alignment: .leading, spacing: 8) {
                     speechPicker
-                    Toggle("Include system audio", isOn: $systemAudio)
-                        .disabled(capture.isScreenActive)
+                    Toggle("Include system audio", isOn: $studio.includeSystemAudio)
+                        .disabled(capture.isScreenActive || capture.isScreenPending)
                 }
             }
         }
@@ -515,7 +535,7 @@ struct LivePanel: View {
     }
 
     private var speechPicker: some View {
-        Picker("Speech", selection: $locale) {
+        Picker("Speech", selection: $studio.speechLocale) {
             Text("Automatic").tag(CaptureLanguage.automatic)
             Text("English").tag(CaptureLanguage.english)
             Text("Hindi").tag(CaptureLanguage.hindi)
@@ -527,26 +547,26 @@ struct LivePanel: View {
         GlassCluster(spacing: 10) {
             HStack(spacing: 10) {
                 CaptureButton(
-                    label: capture.isMicrophoneActive ? "Stop mic" : "Start mic",
+                    label: capture.isMicrophonePending ? "Cancel mic request" : (capture.isMicrophoneActive ? "Stop mic" : "Start mic"),
                     icon: capture.isMicrophoneActive ? "mic.slash.fill" : "mic.fill",
                     active: capture.isMicrophoneActive
                 ) {
-                    if capture.isMicrophoneActive {
+                    if capture.isMicrophoneActive || capture.isMicrophonePending {
                         capture.stopMicrophone()
                     } else {
-                        Task { await capture.startMicrophone(locale: locale) }
+                        Task { await capture.startMicrophone(locale: studio.speechLocale) }
                     }
                 }
 
                 CaptureButton(
-                    label: capture.isScreenActive ? "Stop sharing" : "Choose window or display…",
+                    label: capture.isScreenPending ? "Cancel sharing request" : (capture.isScreenActive ? "Stop sharing" : "Choose window or display…"),
                     icon: capture.isScreenActive ? "stop.circle.fill" : "rectangle.on.rectangle",
                     active: capture.isScreenActive
                 ) {
-                    if capture.isScreenActive {
+                    if capture.isScreenActive || capture.isScreenPending {
                         capture.stopScreen()
                     } else {
-                        Task { await capture.chooseScreen(includeSystemAudio: systemAudio, locale: locale) }
+                        Task { await capture.chooseScreen(includeSystemAudio: studio.includeSystemAudio, locale: studio.speechLocale) }
                     }
                 }
             }
@@ -565,9 +585,11 @@ struct LivePanel: View {
                         Label("Live transcript", systemImage: "text.bubble")
                             .font(.subheadline.weight(.medium))
                         Spacer()
-                        Button("Use transcript as question") {
-                            studio.question = capture.transcript
+                        Button("Answer spoken question") {
+                            studio.ask("Answer the interview question in the attached transcript.",
+                                       as: studio.mode, page: .live, transcript: capture.transcript)
                         }
+                        .disabled(studio.busy || !studio.authorized)
                         .font(.caption)
                         .glassSecondaryButton()
                         .controlSize(.small)
@@ -586,23 +608,10 @@ struct LivePanel: View {
 
             if capture.isScreenActive {
                 VStack(alignment: .leading, spacing: 8) {
-                    Picker("Analysis region", selection: $region) {
-                        Text("Full").tag(0)
-                        Text("Left half").tag(1)
-                        Text("Right half").tag(2)
-                        Text("Center").tag(3)
+                    Picker("Analysis region", selection: $studio.captureRegion) {
+                        ForEach(AnalysisRegion.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                     }
                     .pickerStyle(.segmented)
-                    .onChange(of: region) { _, value in
-                        let regions = [
-                            CGRect(x: 0, y: 0, width: 1, height: 1),
-                            CGRect(x: 0, y: 0, width: 0.5, height: 1),
-                            CGRect(x: 0.5, y: 0, width: 0.5, height: 1),
-                            CGRect(x: 0.15, y: 0.15, width: 0.7, height: 0.7)
-                        ]
-                        capture.setRegion(regions[value])
-                        studio.useImage = false
-                    }
 
                     if !capture.screenSummary.isEmpty {
                         Text(capture.screenSummary)
@@ -832,7 +841,6 @@ struct MockPanel: View {
 
 struct CodingPanel: View {
     @EnvironmentObject var studio: Workspace
-    @State private var problem = ""
     @State private var seed = 1
 
     var body: some View {
@@ -849,10 +857,10 @@ struct CodingPanel: View {
                 }
             }
 
-            PromptEditor(label: "Problem statement and constraints", text: $problem)
+            PromptEditor(label: "Problem statement and constraints", text: $studio.problem)
 
             Button {
-                studio.ask(problem, as: .algorithms, page: .coding)
+                studio.ask(studio.problem, as: .algorithms, page: .coding)
             } label: {
                 let title = studio.busy && studio.runKind == .coding
                     ? "Generating…"
@@ -860,7 +868,7 @@ struct CodingPanel: View {
                 Label(title, systemImage: "sparkles")
             }
             .glassProminentButton()
-            .disabled(studio.busy || problem.isEmpty)
+            .disabled(studio.busy || studio.problem.isEmpty)
         }
 
         ResponsePanel(origin: .coding)
@@ -959,7 +967,7 @@ struct CodingPanel: View {
         Menu("Load practice exercise") {
             ForEach(PracticeExercise.allCases) { exercise in
                 Button(exercise.rawValue) {
-                    problem = exercise.problem
+                    studio.problem = exercise.problem
                     seed += 1
                     studio.caseRows = exercise.cases(seed: UInt64(seed)).map {
                         CaseRow(input: $0.input, expected: $0.expectedOutput)

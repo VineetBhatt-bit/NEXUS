@@ -12,7 +12,7 @@ struct NexusApp: App {
             StudioWindow()
                 .environmentObject(studio)
                 .frame(minWidth: 740, minHeight: 560)
-                .onDisappear { studio.end() }
+                .background(StudioCloseObserver(onClose: studio.end))
         }
         .defaultSize(width: 1180, height: 790)
         .windowToolbarStyle(.unifiedCompact)

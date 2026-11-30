@@ -24,6 +24,7 @@ struct CaseRow: Identifiable {
 @MainActor
 final class CodingSession: ObservableObject {
     @Published var language = CodingLanguage.python
+    @Published var problem = ""
     @Published var draftCode = ""
     @Published var caseRows = [CaseRow()]
     /// The result of the last finished check. A cancelled check leaves none.
@@ -73,6 +74,7 @@ final class CodingSession: ObservableObject {
     /// language is kept.
     func reset() {
         cancelCheck()
+        problem = ""
         draftCode = ""
         caseRows = [CaseRow()]
         report = nil
