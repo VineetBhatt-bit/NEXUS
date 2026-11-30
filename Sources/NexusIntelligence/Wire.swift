@@ -49,7 +49,10 @@ struct StreamDecoder {
         if object["error"] != nil { throw InferenceFailure.providerError }
         if format == .ollama {
             guard let done = object["done"] as? Bool else { throw InferenceFailure.invalidStream }
-            if done, let reason = object["done_reason"] as? String, reason != "stop" { throw InferenceFailure.incomplete }
+            if done, let reason = object["done_reason"] as? String, reason != "stop" {
+                // "length": the answer hit num_predict or, with shift off, the window's end.
+                throw reason == "length" ? InferenceFailure.answerLimitReached : InferenceFailure.incomplete
+            }
             let message = object["message"] as? [String: Any]
             return StreamRecord(text: message?["content"] as? String ?? "", finished: done)
         }
@@ -90,5 +93,36 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                     newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
         completionHandler(nil)
+    }
+}
+
+/// Ollama's refusal of a prompt longer than the context window, sent when a request sets
+/// `truncate: false`. Observed with Ollama 0.34.2 as HTTP 400 with the body
+/// `{"error":"{\"error\":{\"code\":400,…,\"type\":\"exceed_context_size_error\",
+/// \"n_prompt_tokens\":2028,\"n_ctx\":1024}}"}`: the outer `error` is a JSON string.
+struct ContextRefusal: Equatable {
+    let promptTokens: Int
+    let window: Int
+
+    init?(ollamaBody: Data) {
+        guard let outer = try? JSONSerialization.jsonObject(with: ollamaBody) as? [String: Any] else {
+            return nil
+        }
+        var detail = outer["error"]
+        if let text = detail as? String {
+            detail = try? JSONSerialization.jsonObject(with: Data(text.utf8))
+        }
+        if let wrapped = (detail as? [String: Any])?["error"] as? [String: Any] {
+            detail = wrapped
+        }
+        guard let fields = detail as? [String: Any],
+              fields["type"] as? String == "exceed_context_size_error",
+              let promptTokens = fields["n_prompt_tokens"] as? Int,
+              let window = fields["n_ctx"] as? Int,
+              promptTokens > 0, window > 0 else {
+            return nil
+        }
+        self.promptTokens = promptTokens
+        self.window = window
     }
 }

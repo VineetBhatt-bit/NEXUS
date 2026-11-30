@@ -79,9 +79,19 @@ public struct InferenceConfiguration: Sendable {
     public var cloudConsent = false
     public var cloudContext: Set<ContextSource> = []
     public var cacheEnabled = true
-    public var localContextTokens = 4096
-    public var localOutputTokens = 1024
+    /// Ollama's `num_ctx`: the local context window in tokens, input and answer together.
+    public var localContextTokens = InferenceConfiguration.defaultLocalContextTokens
+    /// Ollama's `num_predict`: the most tokens a local answer may use. At most half the window.
+    public var localOutputTokens = InferenceConfiguration.defaultLocalOutputTokens
     public init() {}
+
+    /// The owner's defaults (2026-11-30). A 16,384-token window cost `qwen3-coder:30b` 816 MiB
+    /// of 8-bit KV cache in Ollama 0.34.2; see docs/INFERENCE.md.
+    public static let defaultLocalContextTokens = 16_384
+    public static let defaultLocalOutputTokens = 4_096
+    /// The choices the Models page offers.
+    public static let localContextChoices = [4_096, 8_192, 16_384, 32_768]
+    public static let localOutputChoices = [1_024, 2_048, 4_096, 8_192]
 }
 
 public struct LocalModel: Sendable, Identifiable, Hashable {
@@ -100,9 +110,27 @@ public enum InferenceEvent: Sendable {
 public enum InferenceFailure: Error, LocalizedError {
     case invalid(String), noLocalModel, noVisionModel, cloudDisabled, invalidEndpoint
     case deniedModel, rejected(Int), invalidStream, oversized, noAnswer, incomplete, providerError
+    /// The app's estimate of the request does not fit the room for input: the window less
+    /// the answer length and reserves. Raised before Ollama is contacted.
+    case contextExceeded(needed: Int, available: Int)
+    /// Ollama refused a prompt longer than the whole window, with its exact counts.
+    case contextRefused(promptTokens: Int, window: Int)
+    /// A local answer stopped at its length limit (`num_predict`) or at the window's end.
+    case answerLimitReached
     public var errorDescription: String? {
         switch self {
         case .invalid(let message): return message
+        case .contextExceeded(let needed, let available):
+            return "This request needs about \(needed.formatted()) tokens, but the local context window has room "
+                + "for \(available.formatted()). Shorten the question or attachments, or choose a larger context "
+                + "window or a shorter answer length in Models."
+        case .contextRefused(let promptTokens, let window):
+            return "This request is \(promptTokens.formatted()) tokens, more than the \(window.formatted())-token "
+                + "local context window. Shorten the question or attachments, or choose a larger context window "
+                + "in Models."
+        case .answerLimitReached:
+            return "The answer reached its length limit before finishing. Any displayed text is partial. Choose a "
+                + "longer answer length or a larger context window in Models, or shorten the question."
         case .noLocalModel: return "Ollama has no eligible local chat model. Install a compatible model in Ollama and refresh."
         case .noVisionModel: return "Choose an installed vision model or use the OCR text without the image."
         case .cloudDisabled: return "Cloud processing requires explicit opt-in."
@@ -215,7 +243,10 @@ enum Prompt {
         return question
     }
 
-    static func messages(_ request: InterviewRequest, cloudScope: Set<ContextSource>?, byteBudget: Int? = nil) throws -> [Message] {
+    /// `tokenBudget` is the room for input in the local context window, compared with
+    /// `TokenEstimate`. Cloud requests pass nil.
+    static func messages(_ request: InterviewRequest, cloudScope: Set<ContextSource>?,
+                         tokenBudget: Int? = nil) throws -> [Message] {
         let question = request.question.trimmingCharacters(in: .whitespacesAndNewlines)
         let carriesScreen = !request.screen.isEmpty && (cloudScope?.contains(.screen) ?? true)
         let carriesImage = request.image != nil && (cloudScope?.contains(.image) ?? true)
@@ -239,13 +270,15 @@ enum Prompt {
             return String(decoding: data, as: UTF8.self)
         }
         let required = try encode()
-        let budget = byteBudget ?? Int.max
-        guard instruction.utf8.count + required.utf8.count <= budget else {
-            throw InferenceFailure.invalid("The full question exceeds this model’s input budget. Shorten it or increase the local context window.")
+        let budget = tokenBudget ?? Int.max
+        let instructionTokens = TokenEstimate.tokens(in: instruction)
+        let requiredTokens = instructionTokens + TokenEstimate.tokens(in: required)
+        guard requiredTokens <= budget else {
+            throw InferenceFailure.contextExceeded(needed: requiredTokens, available: budget)
         }
-        // Apply the limit to the serialized prompt: quoting control characters also consumes space.
+        // Estimate the serialized prompt: quoting control characters also takes tokens.
         // Preserve the full candidate question. Shorten the optional references fairly and visibly.
-        let maximum = budget - instruction.utf8.count
+        let maximum = budget - instructionTokens
         let selectedHistory = (cloudScope?.contains(.history) ?? true) ? request.history.suffix(4) : []
         let selectedProfile = (cloudScope?.contains(.resume) ?? true) ? request.resume : ""
         let raw = [carriesSpeech ? request.transcript : "", carriesScreen ? request.screen : "", selectedProfile]
@@ -271,31 +304,50 @@ enum Prompt {
                 }
             }
             let body = try encode()
-            if body.utf8.count <= maximum {
+            let bodyTokens = TokenEstimate.tokens(in: body)
+            if bodyTokens <= maximum {
                 return [.init(role: "system", content: instruction), .init(role: "user", content: body)]
             }
             guard divisor < 32 else {
-                throw InferenceFailure.invalid("The attached evidence cannot fit alongside this question. Shorten the question or remove an attachment.")
+                throw InferenceFailure.contextExceeded(needed: instructionTokens + bodyTokens, available: budget)
             }
             divisor *= 2
         }
     }
 }
 
-/// Conservative text-token ceiling for byte-fallback tokenizers, with separate chat-template
-/// and image headroom. Image patch counts and custom model templates are model-specific.
+/// How a local request splits the context window: the answer, the chat template, an image,
+/// and what is left for input, in estimated tokens. Image patch counts and custom model
+/// templates are model-specific. Ollama itself refuses a prompt that does not fit (the
+/// request sets `truncate: false`), so an estimate that runs low fails safely.
 struct LocalBudget {
+    static let templateReserve = 128
+    static let imageReserve = 1_024
+
     let context: Int
     let output: Int
-    let inputBytes: Int
+    let inputTokens: Int
 
     init(model: LocalModel, requestedContext: Int, requestedOutput: Int, image: Bool) throws {
         guard (1024...32768).contains(requestedContext), (1...16384).contains(requestedOutput) else {
-            throw InferenceFailure.invalid("Choose a local context window of 1,024–32,768 tokens and a positive output budget of up to 16,384.")
+            throw InferenceFailure.invalid(
+                "Choose a local context window of 1,024–32,768 tokens and a positive output budget of up to 16,384."
+            )
         }
         context = min(requestedContext, model.contextLength ?? requestedContext)
-        guard context >= 1024 else { throw InferenceFailure.invalid("This model reports too small a context window for interview prompts.") }
+        guard context >= 1024 else {
+            throw InferenceFailure.invalid("This model reports too small a context window for interview prompts.")
+        }
         output = min(requestedOutput, context / 2)
-        inputBytes = context - output - 128 - (image ? 1024 : 0)
+        inputTokens = context - output - Self.templateReserve - (image ? Self.imageReserve : 0)
+        guard inputTokens > 0 else {
+            let limit = context < requestedContext
+                ? " \(model.name) supports at most \(context.formatted()) tokens."
+                : ""
+            throw InferenceFailure.invalid(
+                "The local context window leaves no room for the question\(image ? " and image" : "").\(limit) "
+                    + "Choose a shorter answer length in Models\(image ? " or remove the image" : "")."
+            )
+        }
     }
 }

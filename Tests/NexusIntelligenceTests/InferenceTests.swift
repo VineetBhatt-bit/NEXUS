@@ -213,8 +213,8 @@ final class InferenceTests: XCTestCase {
         let bulky = String(repeating: "₹ हिन्दी \"value\"\n", count: 500)
         let request = InterviewRequest(question: question, history: [.init(question: "previous", answer: bulky)],
                                        resume: bulky, screen: bulky, transcript: bulky)
-        let wire = try Prompt.messages(request, cloudScope: nil, byteBudget: budget.inputBytes)
-        XCTAssertLessThanOrEqual(wire.reduce(0) { $0 + $1.content.utf8.count }, budget.inputBytes)
+        let wire = try Prompt.messages(request, cloudScope: nil, tokenBudget: budget.inputTokens)
+        XCTAssertLessThanOrEqual(wire.reduce(0) { $0 + TokenEstimate.tokens(in: $1.content) }, budget.inputTokens)
         let json = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(wire[1].content.utf8)) as? [String: Any])
         XCTAssertEqual(json["question"] as? String, question)
         for field in ["transcriptEvidence", "screenEvidence", "candidateFacts"] {
@@ -222,11 +222,11 @@ final class InferenceTests: XCTestCase {
         }
         XCTAssertNotNil(json["priorTurns"])
         XCTAssertFalse(wire[1].content.contains("�"), "Clipping split a Unicode scalar")
-        let long = InterviewRequest(question: String(repeating: "x", count: budget.inputBytes))
-        XCTAssertThrowsError(try Prompt.messages(long, cloudScope: nil, byteBudget: budget.inputBytes))
+        let long = InterviewRequest(question: String(repeating: "x", count: budget.inputTokens))
+        XCTAssertThrowsError(try Prompt.messages(long, cloudScope: nil, tokenBudget: budget.inputTokens))
         XCTAssertThrowsError(try LocalBudget(model: model, requestedContext: 65536, requestedOutput: 500, image: false))
         let vision = try LocalBudget(model: model, requestedContext: 4096, requestedOutput: 700, image: true)
-        XCTAssertEqual(budget.inputBytes - vision.inputBytes, 1024)
+        XCTAssertEqual(budget.inputTokens - vision.inputTokens, 1024)
     }
 
     func testHybridOnlyFallsBackForAvailabilityAndPreservesAttachments() async throws {

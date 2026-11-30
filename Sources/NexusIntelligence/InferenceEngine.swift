@@ -17,14 +17,19 @@ public actor InferenceEngine {
 
     init(session: URLSession) { network = session; localNetwork = session }
 
-    private static func makeSession(local: Bool) -> URLSession {
+    /// The longest a local request may take, start to finish: an 8,192-token answer at about
+    /// 10 tokens per second, plus a cold model load. The 45-second idle limit still ends a
+    /// stalled request, and the user can cancel.
+    static let localResourceTimeout: TimeInterval = 900
+
+    static func makeSession(local: Bool) -> URLSession {
         let config = URLSessionConfiguration.ephemeral
         config.urlCache = nil
         config.httpCookieStorage = nil
         config.urlCredentialStorage = nil
         config.requestCachePolicy = .reloadIgnoringLocalCacheData
         config.timeoutIntervalForRequest = 45
-        config.timeoutIntervalForResource = 150
+        config.timeoutIntervalForResource = local ? localResourceTimeout : 150
         config.waitsForConnectivity = false
         if local {
             config.connectionProxyDictionary = ["HTTPEnable": false, "HTTPSEnable": false, "SOCKSEnable": false,
@@ -54,10 +59,13 @@ public actor InferenceEngine {
     }
 
     /// Load an installed model into the local service before an interview. No user text is sent.
-    public func warmUp(model name: String, contextTokens: Int = 4096) async throws {
+    /// Pass the window later requests will use: a different `num_ctx` makes Ollama reload the model.
+    public func warmUp(model name: String,
+                       contextTokens: Int = InferenceConfiguration.defaultLocalContextTokens) async throws {
         let inventory = try await localModels()
         let model = try Difficulty.quick.choose(inventory, preferred: name, vision: false)
-        let window = try LocalBudget(model: model, requestedContext: contextTokens, requestedOutput: 1024, image: false)
+        let window = try LocalBudget(model: model, requestedContext: contextTokens,
+                                     requestedOutput: InferenceConfiguration.defaultLocalOutputTokens, image: false)
         var request = URLRequest(url: localBase.appending(path: "api/generate"))
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -97,7 +105,17 @@ public actor InferenceEngine {
                 let missing = required.subtracting(configuration.cloudContext)
                 if !missing.isEmpty {
                     let names = missing.map(\.rawValue).sorted().joined(separator: ", ")
-                    throw InferenceFailure.invalid("Local inference is unavailable. The cloud fallback needs permission for attached \(names). Remove the attachment or adjust cloud sharing.")
+                    let reason: String
+                    switch error {
+                    case InferenceFailure.contextExceeded, InferenceFailure.contextRefused:
+                        reason = "This request is too large for the local context window."
+                    default:
+                        reason = "Local inference is unavailable."
+                    }
+                    throw InferenceFailure.invalid(
+                        reason + " The cloud fallback needs permission for attached \(names). "
+                            + "Remove the attachment or adjust cloud sharing."
+                    )
                 }
             }
         }
@@ -126,7 +144,9 @@ public actor InferenceEngine {
         }
         guard let failure = error as? InferenceFailure else { return false }
         switch failure {
-        case .noLocalModel: return true
+        // A request too large for the local window can still go to the cloud, with the same
+        // consent and sharing checks.
+        case .noLocalModel, .contextExceeded, .contextRefused: return true
         case .rejected(let status): return [502, 503, 504].contains(status)
         default: return false
         }
@@ -138,7 +158,7 @@ public actor InferenceEngine {
         let model = try Difficulty.classify(request).choose(models, preferred: configuration.localModel, vision: request.image != nil)
         let budget = try LocalBudget(model: model, requestedContext: configuration.localContextTokens,
                                      requestedOutput: configuration.localOutputTokens, image: request.image != nil)
-        let messages = try Prompt.messages(request, cloudScope: nil, byteBudget: budget.inputBytes)
+        let messages = try Prompt.messages(request, cloudScope: nil, tokenBudget: budget.inputTokens)
         let body = try payload(model: model.name, messages: messages, image: request.image, format: .ollama, budget: budget)
         let url = localBase.appending(path: "api/chat")
         do {
@@ -150,6 +170,20 @@ public actor InferenceEngine {
             try await exchange(url: url, body: body, modelLabel: "Ollama · \(model.name)", format: .ollama,
                                key: "", cacheEnabled: configuration.cacheEnabled, onEvent: onEvent)
         }
+    }
+
+    /// Read Ollama's HTTP 400 body. A prompt longer than the window becomes `contextRefused`
+    /// with Ollama's exact counts; anything else stays `rejected(400)`.
+    private static func throwLocalRefusal(_ bytes: URLSession.AsyncBytes) async throws -> Never {
+        var body = Data()
+        for try await byte in bytes {
+            guard body.count < 16_384 else { break }
+            body.append(byte)
+        }
+        if let refusal = ContextRefusal(ollamaBody: body) {
+            throw InferenceFailure.contextRefused(promptTokens: refusal.promptTokens, window: refusal.window)
+        }
+        throw InferenceFailure.rejected(400)
     }
 
     private func check(_ response: URLResponse) throws {
@@ -174,6 +208,12 @@ public actor InferenceEngine {
         if let budget {
             body["keep_alive"] = "5m"
             body["options"] = ["num_ctx": budget.context, "num_predict": budget.output]
+            // Without these, Ollama silently drops the start of an over-long prompt (the system
+            // instructions) and, when an answer reaches the end of the window, discards the
+            // start of the context to keep going. With them it refuses the prompt (HTTP 400)
+            // or stops the answer, which the user sees as incomplete.
+            body["truncate"] = false
+            body["shift"] = false
         }
         return try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
     }
@@ -206,6 +246,9 @@ public actor InferenceEngine {
         let session = format == .ollama ? localNetwork : network
         let (bytes, response) = try await session.bytes(for: http)
         defer { bytes.task.cancel() }
+        if format == .ollama, (response as? HTTPURLResponse)?.statusCode == 400 {
+            try await Self.throwLocalRefusal(bytes)
+        }
         try check(response)
         var collected = ""
         do {

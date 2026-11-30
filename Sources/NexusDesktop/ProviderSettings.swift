@@ -27,14 +27,23 @@ final class ProviderSettings: ObservableObject {
         static let endpoint = "endpoint"
         static let cloudModel = "cloudModel"
         static let localModel = "localModel"
+        static let localContext = "localContextTokens"
+        static let localOutput = "localOutputTokens"
     }
 
-    /// The preferred local model is remembered as soon as it is chosen. The cloud endpoint
-    /// and model are remembered only by `saveProvider`. Consent is never remembered.
+    /// The preferred local model, context window and answer length are remembered as soon as
+    /// they are chosen. The cloud endpoint and model are remembered only by `saveProvider`.
+    /// Consent is never remembered.
     @Published var config: InferenceConfiguration {
         didSet {
             if config.localModel != oldValue.localModel {
                 defaults.set(config.localModel, forKey: Keys.localModel)
+            }
+            if config.localContextTokens != oldValue.localContextTokens {
+                defaults.set(config.localContextTokens, forKey: Keys.localContext)
+            }
+            if config.localOutputTokens != oldValue.localOutputTokens {
+                defaults.set(config.localOutputTokens, forKey: Keys.localOutput)
             }
         }
     }
@@ -61,6 +70,15 @@ final class ProviderSettings: ObservableObject {
         loaded.cloudEndpoint = defaults.string(forKey: Keys.endpoint) ?? ""
         loaded.cloudModel = defaults.string(forKey: Keys.cloudModel) ?? ""
         loaded.localModel = defaults.string(forKey: Keys.localModel) ?? ""
+        // Only a value the Models page offers is accepted; anything else keeps the default.
+        if let tokens = defaults.object(forKey: Keys.localContext) as? Int,
+           InferenceConfiguration.localContextChoices.contains(tokens) {
+            loaded.localContextTokens = tokens
+        }
+        if let tokens = defaults.object(forKey: Keys.localOutput) as? Int,
+           InferenceConfiguration.localOutputChoices.contains(tokens) {
+            loaded.localOutputTokens = tokens
+        }
         // Set the stored value directly, so `didSet` does not write it back.
         _config = Published(initialValue: loaded)
     }

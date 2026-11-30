@@ -68,6 +68,41 @@ final class ProviderSettingsTests: WorkspaceTestCase {
         XCTAssertEqual(defaults.string(forKey: localModelKey), "")
     }
 
+    // MARK: Local context window (INFE-1)
+
+    func testContextWindowAndAnswerLengthAreRememberedWhenChosen() {
+        let workspace = makeWorkspace()
+        XCTAssertEqual(workspace.config.localContextTokens, 16_384)
+        XCTAssertEqual(workspace.config.localOutputTokens, 4_096)
+
+        // The Models page's pickers.
+        workspace.config.localContextTokens = 8_192
+        XCTAssertEqual(storedKeys(), [ProviderSettings.Keys.localContext])
+        workspace.config.localOutputTokens = 2_048
+        XCTAssertEqual(storedKeys(), [ProviderSettings.Keys.localContext, ProviderSettings.Keys.localOutput])
+
+        workspace.end()
+        XCTAssertEqual(workspace.config.localContextTokens, 8_192, "Ending the session reset the window")
+        let next = makeWorkspace()
+        XCTAssertEqual(next.config.localContextTokens, 8_192)
+        XCTAssertEqual(next.config.localOutputTokens, 2_048)
+    }
+
+    func testAStoredWindowThePageDoesNotOfferIsIgnored() {
+        defaults.set(12_345, forKey: ProviderSettings.Keys.localContext)
+        defaults.set(3_000, forKey: ProviderSettings.Keys.localOutput)
+        let unoffered = makeWorkspace()
+        XCTAssertEqual(unoffered.config.localContextTokens, 16_384)
+        XCTAssertEqual(unoffered.config.localOutputTokens, 4_096)
+
+        // Offered values stored with the wrong type.
+        defaults.set("8192", forKey: ProviderSettings.Keys.localContext)
+        defaults.set("2048", forKey: ProviderSettings.Keys.localOutput)
+        let wrongType = makeWorkspace()
+        XCTAssertEqual(wrongType.config.localContextTokens, 16_384)
+        XCTAssertEqual(wrongType.config.localOutputTokens, 4_096)
+    }
+
     // MARK: Saving the provider
 
     func testSaveProviderRejectsAnythingButAFullHTTPSEndpoint() async {

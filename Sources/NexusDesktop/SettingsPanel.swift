@@ -24,6 +24,25 @@ struct SettingsPanel: View {
                         }
                     }
 
+                    Picker("Context window", selection: $studio.config.localContextTokens) {
+                        ForEach(InferenceConfiguration.localContextChoices, id: \.self) { tokens in
+                            Text("\(tokens.formatted()) tokens").tag(tokens)
+                        }
+                    }
+                    Picker("Answer length", selection: $studio.config.localOutputTokens) {
+                        ForEach(InferenceConfiguration.localOutputChoices, id: \.self) { tokens in
+                            Text("Up to \(tokens.formatted()) tokens").tag(tokens)
+                        }
+                    }
+                    let window = studio.config.localContextTokens
+                    let answerCap = min(studio.config.localOutputTokens, window / 2)
+                    Text("A larger window holds longer questions and attachments, but uses more memory and can "
+                         + "slow answers. Changing it reloads the model. An answer uses at most half the window"
+                         + (answerCap < studio.config.localOutputTokens
+                            ? ", so with this window answers stop at \(answerCap.formatted()) tokens." : "."))
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+
                     if !studio.models.isEmpty {
                         GlassDivider()
                     }
