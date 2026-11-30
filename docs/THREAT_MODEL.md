@@ -10,7 +10,7 @@ Risk: capturing unrelated people or content.
   - capture needs an explicit consent toggle, and only the Live page's buttons start it
   - the native macOS picker chooses what is shared
   - a toolbar indicator and per-source status show active capture
-  - closing the studio window ends the session
+  - closing the studio window or quitting ends the session, after asking when it has work
 - **Gaps:**
   - The consent check is in the view, not in the capture controller.
   - Nothing tells the other participants. Users must obtain their permission.

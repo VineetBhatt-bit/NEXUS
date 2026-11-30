@@ -7,7 +7,7 @@ This is the agent-independent continuity file. Any coding agent (Claude Code, Co
 | | |
 |---|---|
 | Last updated | 2026-11-30 |
-| Current phase | Phase 2 in progress: `Workspace` split complete, End-session confirmation, Liquid Glass UI, DESK-23 (window close ends the session), INFE-1 (local context window) and Codex's reviewed work committed locally (`ed61bf5`–`99627c5`, not pushed). Next: DESK-R1 (transcript review) and the owner's on-screen checks |
+| Current phase | Phase 2 in progress: `Workspace` split complete, End-session confirmation, Liquid Glass UI, DESK-23 (window close ends the session), INFE-1 (local context window) and Codex's reviewed work committed locally (`ed61bf5`–`99627c5`, not pushed). DESK-24 (close and quit ask first) is committed locally in `40d85a1`, not checked on screen. Next: the owner's on-screen checks, then DESK-R1 (transcript review) |
 | Overall completion | ≈ 37 % (see [PROJECT_STATUS.md](PROJECT_STATUS.md)) |
 
 ## Current project status
@@ -28,7 +28,53 @@ Full findings: [PROJECT_AUDIT.md](PROJECT_AUDIT.md). That file is a snapshot of 
 
 ## Last completed task
 
-Codex's 14:06 changes were reviewed, split and committed as `99627c5` (DATA-6, DATA-7). Nothing is pushed: `main` is 11 commits ahead of `origin/main` (`03a1771`).
+DESK-24: closing the studio window or quitting now asks first when the session has work. It is committed locally in `40d85a1` (not pushed), but **not checked on screen**. The owner confirmed the decision in Claude Code on 2026-11-30 ("Yes, build it"), after a reply first recorded in Codex's session.
+
+**Behaviour:**
+- **Work** is whatever "End session" would discard:
+  - the typed question
+  - an answer on screen or still arriving
+  - this session's answers, even ones saved to history
+  - the transcript
+  - the problem, code and test cases, or a running or finished check
+  - practice replies and reviews
+
+  Cloud consent, switches, blank test cases and capture that has heard nothing are not work. With no work, close and quit behave exactly as before.
+- **One check:** `Workspace.mayEndSession(_:)` asks through an injected `confirmExit` (the real alert in the app, `ExitAnswers` in tests). It never ends the session itself; the window really closing does (DESK-23).
+- **Quitting:** `AppLifecycle.applicationShouldTerminate` answers at once with `.terminateNow` or `.terminateCancel`. This covers ⌘Q, the Dock, logout and restart, and closing the last window. The studio is connected in `NexusApp` with `.onAppear { delegate.studio = studio }`.
+- **Closing:** `StudioCloseGuard` stands in front of SwiftUI's window delegate. It asks first, then lets SwiftUI decide, and forwards every other delegate message. It holds that delegate strongly while installed, so a freed delegate cannot crash the app. Nothing is swizzled and no private API is used.
+- **The question** is an app-wide alert that never shows session content:
+  - closing: "Close the studio and end this session?", with "End session and close" and "Cancel"
+  - quitting: "Quit NEXUS AI and end this session?", with "End session and quit" and "Cancel"
+  - Escape cancels and Return does nothing, as in the "End session" dialog
+- **No double prompts:** confirming a close that quits the app asks once, and a second exit while the question shows is refused.
+
+**Known gaps, by design or forced by AppKit:**
+- If a Dock Quit, logout or script quit arrives while the quit question is showing, macOS quits without asking the app again.
+- `NSWindow.close()` from code does not ask; it still ends the session.
+- With work open, a logout or restart waits for an answer. Unanswered, macOS cancels it.
+- The close guard relies on how SwiftUI sets up its window, which is not public API. This was observed only on macOS 27.3. If it changes, the guard fails open: no question, and the session ends as before.
+- The transcript's part in "work" has no unit test, because the capture code keeps the transcript private.
+
+**Verification:**
+- **Design:** three independent designs, a judge and an SDK feasibility check, with probes on macOS 27.3.
+- **New tests:** 27, mocked (`SessionExitTests`, `AppTerminationTests`, `StudioCloseGuardTests`).
+- **Mutation check:** 29 mutations. 28 are caught. The 29th, removing Escape from "Cancel", changes nothing, because AppKit gives that button Escape itself.
+- **Independent review:** three lenses with adversarial verifiers confirmed 9 findings and refuted 6. All 9 are fixed or recorded here. Two of them were tests that did not test their claim.
+- **Full suite:** 187 tests, 182 passed, 5 skipped (opt-in), 0 failed, 0 warnings, in the scratch clone and in the real folder.
+
+**Owner checks on screen** (build with `./scripts/build-app.sh` or `./script/build_and_run.sh`):
+1. Type a question and click the red close button: the question appears. Cancel and Escape keep everything, and Return does nothing. Confirming closes the window and quits with no second question.
+2. The same with Settings open: confirming closes the studio and the app stays. Reopened, the question is gone.
+3. With no work, closing and quitting show no question.
+4. ⌘Q, the app menu's Quit and Dock Quit ask, with the app active, inactive and hidden, the studio minimised or full screen, and Settings in front.
+5. Speak until the transcript shows, then close: it asks.
+6. Log out with work: Cancel stops the logout.
+7. SwiftUI still works: sidebar, toolbar, resizing, full screen, minimise and restore, and the window frame restored on relaunch.
+
+## Review and split of Codex's 14:06 changes (`99627c5`)
+
+Codex's 14:06 changes were reviewed, split and committed as `99627c5` (DATA-6, DATA-7). Nothing is pushed.
 
 **What Codex left.** At 14:06 on 2026-11-30, after the earlier commits, Codex changed four files without committing them.
 - Its main session asked the owner two questions. A reply recorded in that session at 14:06 answers both: "ready for a short local capture test" and, for closing or quitting with unsaved work, "Ask before discarding work".
@@ -229,9 +275,9 @@ Codex changed 24 tracked files and added 18 new ones without committing them (02
 - **DESK-23, closing the studio window ends the session** (`56ee389`, hardened in `90f4dac`).
   - Codex wrote `StudioCloseObserver` (`NSWindow.willCloseNotification`, without replacing SwiftUI's window delegate). Claude Code moved it into `StudioWindow`'s body and made it let clicks through.
   - Covered by 4 mocked tests (Codex's one, plus 3 added in `90f4dac`) and 7 mutations; Codex's own tests caught 2 of the first 5.
-  - The Privacy page says "Closing the studio window also ends the session."
+  - The Privacy page now says "Closing the studio window or quitting also ends the session, after asking when it has work."
   - Not seen on screen. Owner check: type a question, open Settings (⌘,), close the studio window, reopen it from the Window menu. The question should be gone.
-  - Should closing or quitting ask first? A reply recorded in Codex's session at 14:06 says "Ask before discarding work". Confirm with the owner before implementing it.
+  - Closing and quitting now ask first when there is work (DESK-24, see "Last completed task").
 - **DESK-10, "End session" asks first** (`0d7d7c7`; owner's on-screen check recorded in `03a1771`).
   - The toolbar button and the Session menu's "End Session…" (⌘⇧.) call `requestEnd()`. An alert lists what is cleared, checked line by line against `end()`.
   - `end()` withdraws a pending question, so a stale dialog cannot outlive an erase.
@@ -289,7 +335,9 @@ Codex changed 24 tracked files and added 18 new ones without committing them (02
 
 ## Latest successful build
 
-2026-11-30, Swift 6.4.2 with the Xcode 27.2 SDK: `99627c5` builds with 0 warnings in the real folder. In a scratch clone, each commit from `ed61bf5` to `325aefa` also built with 0 warnings. `c6ed738` adds only documents and scripts, and was not built.
+2026-11-30 at 20:12, on the tree later committed unchanged as `40d85a1`: `bash scripts/swift.sh build` and `./scripts/build-app.sh` succeed with 0 warnings, and `dist/NEXUS AI.app` passes `codesign --verify --strict`.
+
+Earlier, Swift 6.4.2 with the Xcode 27.2 SDK: `99627c5` builds with 0 warnings in the real folder. In a scratch clone, each commit from `ed61bf5` to `325aefa` also built with 0 warnings. `c6ed738` adds only documents and scripts, and was not built.
 
 Earlier the same day:
 
@@ -300,7 +348,9 @@ Earlier the same day:
 
 ## Latest verified tests
 
-2026-11-30, `bash scripts/swift.sh test` on the tree committed as `99627c5`, in the real folder: 160 tests, 155 passed, 5 skipped, 0 failed, 0 warnings. The skipped tests are opt-in: `LiveOllamaTests`, `testLiveContainerCases`, `testLiveGeneratedEdgeCases`, `testLiveLatencyBenchmark` and `StudioRenderTests`.
+2026-11-30 at 20:12, `bash scripts/swift.sh test` in the real folder, on the tree later committed unchanged as `40d85a1`: 187 tests, 182 passed, 5 skipped, 0 failed, 0 warnings. The same five opt-in tests are skipped.
+
+Before that, on the tree committed as `99627c5`: 160 tests, 155 passed, 5 skipped, 0 failed, 0 warnings. The skipped tests are opt-in: `LiveOllamaTests`, `testLiveContainerCases`, `testLiveGeneratedEdgeCases`, `testLiveLatencyBenchmark` and `StudioRenderTests`.
 
 At `325aefa` the suite had 152 tests, 149 passed and 3 skipped. The results for each commit are in "Committing the reviewed work".
 
@@ -405,7 +455,7 @@ Fixed:
 - DESK-6, INT-18 and DESK-20 (context and history scoped to their page) in Phase 1.4.
 - CAP-2, CAP-17 and CAP-18 (over-redaction of numbers, `@` and Bearer prose) after Phase 1.4. Known gaps are in docs/CAPTURE.md.
 - DESK-4 (`busy` stuck after an early return in the save path) in Phase 2, with a regression test.
-- DESK-23 (closing the main window did not end the session) in Phase 2, with 4 tests (`56ee389`, `90f4dac`). Close and quit do not ask first yet; see next step 3.
+- DESK-23 (closing the main window did not end the session) in Phase 2, with 4 tests (`56ee389`, `90f4dac`). Since DESK-24 (`40d85a1`), close and quit ask first when there is work.
 - INT-2 and INFE-1 (no context window; then a budget that rejected 2 KB questions) in Phase 2, with 15 tests (`325aefa`).
 - Codex's reviewed work (`ed61bf5`–`56ee389`):
   - fixed: VER-1, VER-5, VER-10, INT-3 (the transcript is sent as untrusted evidence), INT-4 in the hybrid fallback, DESK-5 and DESK-21
@@ -428,15 +478,14 @@ Fixed:
    - Clip newest-first with `TranscriptExcerpt.prepare` (INFE-3), and send exactly what the user reviewed.
    - Do not refuse a transcript the redactor or the clip changes, as Codex's version did; show the result instead.
    - History should keep the reviewed question, not the transcript.
-2. **Owner checks on screen:** DESK-23 (window close) and INFE-1 (Models pickers).
-3. **Close and quit confirmation:** a reply recorded in Codex's session at 14:06 chose "Ask before discarding work". Confirm this with the owner, then implement it with regression tests.
-4. **Live tests:**
+2. **Owner checks on screen:** DESK-24 (the seven checks in "Last completed task"), DESK-23 (window close) and INFE-1 (Models pickers).
+3. **Live tests:**
    - Re-run the live Ollama test, which predates INFE-1: `NEXUS_LIVE_OLLAMA=1 ./scripts/swift.sh test --filter LiveOllamaTests`.
    - Reproduce Codex's live container run and record it here: `NEXUS_VERIFY_LIVE=full` (see CLAUDE.md). Add `NEXUS_VERIFY_BENCHMARK=1` for the latency benchmark. `testLiveGeneratedEdgeCases` has never run.
-5. **DATA-8 and DATA-9:** report withheld turns in the route label, and tag answers only with the sources actually sent.
-6. **Push only if the owner asks.** `main` is 11 commits ahead of `origin/main`.
+4. **DATA-8 and DATA-9:** report withheld turns in the route label, and tag answers only with the sources actually sent.
+5. **Push only if the owner asks.** `main` is 13 commits ahead of `origin/main` (`03a1771`).
 
-**Codex may resume.** Its main session stopped on a usage limit at 14:06; Codex said to try again at 7:01 PM.
+**Codex may resume.** Its main session stopped on a usage limit at 14:06; Codex said to try again at 7:01 PM. As of 21:14 it had written nothing since.
 - It already holds the reply approving a short local capture test.
 - It said it would next prioritise transcript review, the nine-language runner and a tested installer, which overlaps DESK-R1.
 - Before starting DESK-R1, check `git status` and agree with the owner which agent does it.
@@ -461,3 +510,4 @@ Fixed:
 | 2026-11-30 | Claude Code | Committed the reviewed work in 7 commits (`ed61bf5`–`c6ed738`); each code commit was replayed, built and tested in a scratch clone first. Corrected docs/THREAT_MODEL.md (PACK-2, PACK-3; two independent checks). Found that both runner images exist. Not pushed. |
 | 2026-11-30 | OpenAI Codex | At 14:06, uncommitted changes to four files: transcript refusal and newest-first clipping, cloud refusal of unshared attachments, per-turn sources, two opt-in live verifier tests. Ran the live container tests (all nine languages) and the latency benchmark in its own session; not reproduced. A recorded reply answered its two questions; its turn then stopped on a usage limit. |
 | 2026-11-30 | Claude Code | Reviewed Codex's 14:06 changes (4 reviewers with adversarial verifiers, a probe, a scratch build): the transcript part broke "Answer spoken question" and 1 test, and the removed INFE-1 message failed another. Kept the DATA-6 and DATA-7 fixes, removed the transcript refusal, restored the INFE-1 message, added 6 mocked tests (11 mutations). Committed in `99627c5`. Suite 155 passed, 5 skipped. Not pushed. |
+| 2026-11-30 | Claude Code | DESK-24: closing the studio window or quitting asks first when the session has work. Owner decision confirmed. Three designs and a judge; built in a scratch clone; 27 mocked tests; 29 mutations (28 caught, 1 equivalent); independent review (9 confirmed findings fixed or recorded). Suite 182 passed, 5 skipped. App bundle rebuilt. Committed in `40d85a1` after the owner's OK; not checked on screen. Not pushed. |
