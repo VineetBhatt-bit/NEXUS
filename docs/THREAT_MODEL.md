@@ -1,0 +1,107 @@
+# Threat model
+
+This page describes the controls present in the code on 2026-11-30 and their known gaps. Bug IDs refer to HANDOVER.md. Code running as the user, the Mac itself, the Ollama service and the Docker daemon, VM and kernel are trusted.
+
+## Microphone, system audio and windows
+
+Risk: capturing unrelated people or content.
+
+- **Controls:**
+  - capture needs an explicit consent toggle, and only the Live page's buttons start it
+  - the native macOS picker chooses what is shared
+  - a toolbar indicator and per-source status show active capture
+  - closing the studio window ends the session
+- **Gaps:**
+  - The consent check is in the view, not in the capture controller.
+  - Nothing tells the other participants. Users must obtain their permission.
+  - Other processes and the system's permission state are outside the app's control.
+
+## Captured text, images and the profile
+
+Risks: prompt injection, or sensitive context sent to a model.
+
+- **Controls:**
+  - images are frozen and reviewed before they are attached
+  - OCR text is attached only when its switch is on
+  - every source has a size limit
+  - evidence is framed as untrusted in the prompt
+  - each source has its own cloud permission
+  - providers get no tools, cannot run commands, and cannot change capture permissions
+- **Gaps:**
+  - OCR text is not frozen. Each request attaches what the region reads at that moment.
+  - The live transcript is not reviewed: "Answer spoken question" sends the whole recent transcript (DESK-R1).
+  - Only OCR text gets the full redaction. The transcript, profile, question and earlier turns get a lighter filter (INFE-4).
+  - When earlier turns are shared with the cloud, they can repeat content from sources that are not shared (DATA-7).
+  - Model advice and redaction remain fallible.
+
+## Local provider
+
+Risks: a remote model or a redirect impersonating local inference, or truncation dropping the system instructions.
+
+- **Controls:**
+  - loopback only (`127.0.0.1:11434`), with proxies disabled
+  - the model inventory is filtered to exclude remote and cloud models
+  - redirects are rejected
+  - local requests ask Ollama to refuse an over-long prompt rather than truncate it (observed with Ollama 0.34.2; see docs/INFERENCE.md)
+- **Gaps:**
+  - The local endpoint is not authenticated. When Ollama is not running, any process running as the user can listen on that port. It would then receive local and hybrid requests with their attachments, which need no cloud consent.
+  - Older Ollama versions may ignore the request not to truncate.
+
+## Cloud endpoint
+
+Risks: a key disclosed to a changed destination, excess context, or disclosure through fallback.
+
+- **Controls:**
+  - HTTPS only
+  - API keys stored per endpoint
+  - explicit consent for each session
+  - a permission for each source
+  - filtered request construction
+- **Gaps:**
+  - Consent and sharing permissions are read when a request starts. Withdrawing them does not stop a hybrid request that is still waiting on Ollama (CRIT-1).
+  - API keys are in the login keychain, which Time Machine backs up.
+  - Erasing saved data leaves the API keys and the provider settings in place.
+  - Third-party retention is beyond the app's control.
+
+## Vault
+
+Risks: lost keys, copied files, or corrupt records.
+
+- **Controls:**
+  - records are encrypted with AES-GCM, with each record's ID authenticated
+  - the key is held in the Keychain
+  - the vault folder is excluded from Time Machine
+  - recovery and deletion are bounded
+- **Gaps:**
+  - Each record's ID and exact save time are stored unencrypted, and its size reveals the length of its text.
+  - Integrity covers single records, not the table: rows can be deleted, or an older copy of a record restored, without detection.
+  - The key is in the login keychain, which Time Machine backs up, so backups hold the key. Backups made before the exclusion or before an erase can also hold the database (STO-2).
+
+## Generated code
+
+Risks: host access, resource exhaustion, or data leakage.
+
+- **Controls:** each case runs in a fresh container with:
+  - no network and no host mounts
+  - a read-only root and all capabilities dropped
+  - an unprivileged user
+  - the daemon's default seccomp profile, checked before use
+  - CPU, memory, process, file and output limits
+
+  The runner image is pinned by ID and inspected locally.
+- **Gaps:**
+  - The dedicated Colima `nexus` VM is preferred. When its socket is missing, the app silently uses another local Docker daemon: Docker Desktop, the default Colima VM, OrbStack or `/var/run/docker.sock` (VERI-3).
+  - The app never checks a daemon's mounts. A `nexus` profile created without `--mount none`, as on the development Mac, or a fallback daemon may share the home folder, so escaping a container would reach it.
+  - Only the image's Debian base is pinned by digest. Its compilers and runtimes are installed unpinned at build time, so a rebuild can differ.
+
+## Distribution
+
+Risks: a modified app or vulnerable tooling.
+
+- **Controls:**
+  - a SHA-256 checksum beside the DMG (`scripts/package-dmg.sh`)
+  - SBOM scripts for the app and the runner image
+- **Gaps:**
+  - There is no build provenance, reproducible-build check or CI scanning yet.
+  - Builds are ad-hoc signed and not notarized, because no Developer ID is configured.
+  - A checksum alone does not authenticate the publisher.
