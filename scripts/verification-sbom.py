@@ -3,6 +3,7 @@
 """Emit a CycloneDX component inventory for a locally built verifier image."""
 import argparse
 import json
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -19,7 +20,10 @@ socket = next((path for path in sockets if path.is_socket()), None)
 if socket is None:
     sys.exit("Start the local Docker VM.")
 client = ["docker", "--host", "unix://" + str(socket)]
-image_id = subprocess.check_output(client + ["image", "inspect", "--format", "{{.Id}}", image], text=True).strip()
+pin_file = Path.home() / "Library" / "Application Support" / "NEXUS AI Verifier" / (args.tier + ".id")
+image_id = pin_file.read_text().strip()
+if re.fullmatch(r"sha256:[0-9a-f]{64}", image_id) is None:
+    sys.exit("Invalid image digest. Rebuild the verifier.")
 inventory = subprocess.check_output(client + [
     "run", "--rm", "--pull=never", "--network=none", "--read-only", "--cap-drop=ALL",
     "--security-opt=no-new-privileges=true", "--user=65534:65534", "--memory=128m",

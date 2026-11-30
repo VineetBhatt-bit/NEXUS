@@ -16,29 +16,42 @@ struct DockerRuntime: VerificationRuntime {
     }
 
     func selectImage(for language: CodingLanguage) async throws -> String {
-        let probe = try await invoke(["info", "--format", "{{.OSType}}|{{.MemoryLimit}}|{{.SwapLimit}}|{{.PidsLimit}}|{{.CPUCfsQuota}}|{{json .SecurityOptions}}"], seconds: 7)
+        let probe = try await probeDaemon(["info", "--format", "{{.OSType}}|{{.MemoryLimit}}|{{.SwapLimit}}|{{.PidsLimit}}|{{.CPUCfsQuota}}|{{json .SecurityOptions}}"], seconds: 7)
         guard probe.status == 0 else {
             throw RunnerError.unavailable("The local Docker daemon is unavailable. " + String(decoding: probe.stderr.prefix(512), as: UTF8.self))
         }
         guard Self.supportsLimits(String(decoding: probe.stdout, as: UTF8.self)) else {
             throw RunnerError.unavailable("The local Docker daemon must enforce Linux memory, swap, process, CPU and seccomp controls.")
         }
-        let tags = language == .python || language == .sql ? ["nexus-verifier:core-1", "nexus-verifier:1"] : ["nexus-verifier:1"]
-        var diagnostic = ""
-        for tag in tags {
+        let tiers = language == .python || language == .sql ? ["core", "full"] : ["full"]
+        let pinDirectory = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Application Support/NEXUS AI Verifier", isDirectory: true)
+        for tier in tiers {
             try Task.checkCancellation()
-            let result = try await invoke(["image", "inspect", "--format", "{{.Id}}", tag], seconds: 5)
-            let id = String(decoding: result.stdout, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-            if result.status == 0, id.range(of: #"^sha256:[0-9a-f]{64}$"#, options: .regularExpression) != nil { return id }
-            diagnostic = String(decoding: result.stderr.prefix(512), as: UTF8.self)
+            let pinURL = pinDirectory.appendingPathComponent(tier + ".id")
+            guard let pin = try? String(contentsOf: pinURL, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines),
+                  pin.utf8.count == 71,
+                  pin.range(of: #"^sha256:[0-9a-f]{64}$"#, options: .regularExpression) != nil else { continue }
+            let result = try await probeDaemon(["image", "inspect", "--format", "{{json .}}", pin], seconds: 5)
+            if result.status == 0, Self.matchesImage(result.stdout, pin: pin) { return pin }
         }
-        throw RunnerError.unavailable("Start the local Docker VM and build \(tags[0]) from packaging/verification. \(diagnostic)")
+        throw RunnerError.unavailable("Build the local verifier with scripts/verification-build.sh \(tiers[0]) to register its image digest.")
+    }
+
+    static func matchesImage(_ data: Data, pin: String) -> Bool {
+        guard let metadata = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let identity = metadata["Id"] as? String, identity == pin,
+              let config = metadata["Config"] as? [String: Any] else { return false }
+        guard let volumes = config["Volumes"], !(volumes is NSNull) else { return true }
+        return (volumes as? [String: Any])?.isEmpty == true
     }
 
     static func supportsLimits(_ output: String) -> Bool {
         let parts = output.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: "|")
-        return parts.count == 6 && parts[0] == "linux" && parts[1...4].allSatisfy { $0 == "true" }
-            && parts[5].contains("name=seccomp")
+        guard parts.count == 6, parts[0] == "linux", parts[1...4].allSatisfy({ $0 == "true" }),
+              let options = try? JSONDecoder().decode([String].self, from: Data(parts[5].utf8)) else { return false }
+        let profiles = options.filter { $0.split(separator: ",").contains("name=seccomp") }
+        return profiles == ["name=seccomp,profile=builtin"]
     }
 
     static func runArguments(name: String, image: String) -> [String] {
@@ -63,6 +76,13 @@ struct DockerRuntime: VerificationRuntime {
                 try? await self.invoke(["container", "rm", "--force", name], seconds: 5)
             }.value
             throw error
+        }
+    }
+
+    private func probeDaemon(_ arguments: [String], seconds: TimeInterval) async throws -> CLIResult {
+        do { return try await invoke(arguments, seconds: seconds) }
+        catch RunnerError.resourceLimit {
+            throw RunnerError.unavailable("The local Docker daemon exceeded its response limit while checking the runtime.")
         }
     }
 

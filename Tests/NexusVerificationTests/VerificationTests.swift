@@ -42,6 +42,16 @@ final class VerificationTests: XCTestCase {
         XCTAssertEqual(fields, ["language": "python", "source": "source", "input": "second"])
     }
 
+    func testEmptyExpectedOutputRequiresIntent() async {
+        let blank = VerificationCase(input: "", expectedOutput: "")
+        let runtime = StubRuntime([.init(status: 0, stdout: Data(), stderr: Data())])
+        let emptyDraft = await verifier.verify(language: .python, source: "pass", cases: [blank], runtime: runtime)
+        XCTAssertEqual(emptyDraft.status, .invalidInput)
+        let explicit = VerificationCase(input: "", expectedOutput: "", expectsEmptyOutput: true)
+        let intentional = await verifier.verify(language: .python, source: "pass", cases: [explicit], runtime: runtime)
+        XCTAssertEqual(intentional.status, .tested)
+    }
+
     func testResultsRepresentEvidence() async {
         for (exitCode, status): (Int32, VerificationStatus) in [(0, .tested), (30, .compileFailed), (31, .runtimeFailed),
                                                                 (32, .limitExceeded), (137, .limitExceeded), (125, .unavailable)] {
@@ -63,6 +73,18 @@ final class VerificationTests: XCTestCase {
         XCTAssertTrue(DockerRuntime.supportsLimits("linux|true|true|true|true|[\"name=seccomp,profile=builtin\"]\n"))
         XCTAssertFalse(DockerRuntime.supportsLimits("linux|true|false|true|true|[\"name=seccomp\"]"))
         XCTAssertFalse(DockerRuntime.supportsLimits("linux|true|true|true|true|[]"))
+        XCTAssertFalse(DockerRuntime.supportsLimits("linux|true|true|true|true|[\"name=seccomp,profile=unconfined\"]"))
+    }
+
+    func testImagePinRequiresCorrectIdentityAndNoVolumes() {
+        let pin = "sha256:" + String(repeating: "1", count: 64)
+        func image(_ config: [String: Any]) -> Data {
+            try! JSONSerialization.data(withJSONObject: ["Id": pin, "Config": config])
+        }
+        XCTAssertTrue(DockerRuntime.matchesImage(image([:]), pin: pin))
+        XCTAssertTrue(DockerRuntime.matchesImage(image(["Volumes": [:]]), pin: pin))
+        XCTAssertFalse(DockerRuntime.matchesImage(image(["Volumes": ["/work": [:]]]), pin: pin))
+        XCTAssertFalse(DockerRuntime.matchesImage(image([:]), pin: "other"))
     }
 
     func testOraclesCoverBoundariesAndMetamorphicExamples() {

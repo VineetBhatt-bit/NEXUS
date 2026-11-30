@@ -1,5 +1,5 @@
 # Copyright (c) 2026 Vineet Bhatt
-FROM debian:bookworm-slim AS core
+FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS core
 RUN apt-get update && apt-get install -y --no-install-recommends python3 coreutils && rm -rf /var/lib/apt/lists/*
 COPY runner.py /opt/nexus/runner.py
 RUN chmod 0444 /opt/nexus/runner.py

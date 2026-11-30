@@ -22,7 +22,9 @@ public enum CodingLanguage: String, CaseIterable, Identifiable, Codable, Sendabl
 public struct VerificationCase: Sendable, Equatable {
     public let input: String
     public let expectedOutput: String
-    public init(input: String, expectedOutput: String) {
+    public let expectsEmptyOutput: Bool
+    public init(input: String, expectedOutput: String, expectsEmptyOutput: Bool = false) {
+        self.expectsEmptyOutput = expectsEmptyOutput
         self.input = input
         self.expectedOutput = expectedOutput
     }
@@ -63,6 +65,9 @@ public struct CodeVerifier: Sendable {
         }
         guard (1...8).contains(cases.count), cases.allSatisfy({ $0.input.utf8.count <= 16_384 && $0.expectedOutput.utf8.count <= 16_384 }) else {
             return report(.invalidInput, "Provide 1–8 test cases, with up to 16 KiB per input or expected output.")
+        }
+        guard cases.allSatisfy({ $0.expectsEmptyOutput || !Self.normalize($0.expectedOutput).isEmpty }) else {
+            return report(.invalidInput, "Enter expected output for each test case.")
         }
         guard !Task.isCancelled else { return report(.cancelled, "Verification cancelled.") }
         guard let runtime else {

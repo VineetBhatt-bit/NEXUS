@@ -4,7 +4,15 @@ The Coding workspace compares the standard output of a submitted program against
 
 ## Set up a runner
 
-Use a local Docker VM with the default Linux seccomp profile, CPU quotas, memory and swap accounting, and process limits enabled. The app checks that seccomp is enabled, but not which profile is in use, so an unconfined profile also passes (VER-1, open). NEXUS recognizes Docker Desktop and Colima, including a dedicated Colima profile named `nexus`. The app checks local Unix sockets and pins each job to its selected local image ID. If the runtime, image or limits are unavailable, verification returns an actionable status.
+Use a local Docker VM with the default Linux seccomp profile, CPU quotas, memory and swap accounting, and process limits enabled. The client requires the daemon to report its built-in seccomp profile. It rejects custom or unconfined profiles. NEXUS recognizes Docker Desktop and Colima, including a dedicated Colima profile named `nexus`. The app checks local Unix sockets and pins each job to its selected local image ID. If the runtime, image or limits are unavailable, verification returns an actionable status.
+
+For a new dedicated Colima VM on Apple Silicon, start it with host file sharing disabled:
+
+```sh
+colima start --profile nexus --runtime docker --vm-type vz --mount none --activate=false
+```
+
+The isolated verifier sends files through stdin and needs no shared folder. Colima's default profile may share the user's home directory with the VM. For an existing profile, inspect its actual mounts with `colima ssh --profile nexus -- findmnt -rn -t virtiofs,9p,fuse.sshfs -o TARGET`. An empty result (exit 1) indicates no mounts of those types.
 
 From the checkout, build the image for the languages you need. Building uses Debian's repositories and downloads the toolchains. Running cases uses an existing image with network access disabled.
 
@@ -14,7 +22,7 @@ scripts/verification-build.sh full  # All nine languages
 NEXUS_VERIFY_LIVE=full swift test --filter VerificationTests.testLiveContainerCases
 ```
 
-The corresponding local tags are `nexus-verifier:core-1` and `nexus-verifier:1`. For core-only installations, set `NEXUS_VERIFY_LIVE=core`. The dedicated Colima socket takes priority when it exists. The app also recognizes the default Colima, Docker Desktop, OrbStack and system Docker sockets.
+The build script saves each image's immutable ID in `~/Library/Application Support/NEXUS AI Verifier/` after a successful build. Runtime lookup accepts the recorded digest and rejects images that declare persistent volumes. The corresponding local tags are `nexus-verifier:core-1` and `nexus-verifier:1`. For core-only installations, set `NEXUS_VERIFY_LIVE=core`. The dedicated Colima socket takes priority when it exists. The app also recognizes the default Colima, Docker Desktop, OrbStack and system Docker sockets.
 
 ## Programming conventions
 
@@ -30,7 +38,7 @@ The corresponding local tags are `nexus-verifier:core-1` and `nexus-verifier:1`.
 | Go | `package main` with `func main()`, standard library only |
 | SQL | One SQLite statement. The input is SQL that initializes a fresh database. Rows use LF separators and columns use `|`. NULL renders as empty text. |
 
-Text inputs pass verbatim to stdin for programming languages. Stdout comparison normalizes CRLF and a single trailing line ending. Whitespace, extra lines and ordering are significant. Compiler warnings and diagnostics use stderr. The core and full images share a Python entry point and SQLite's standard-library module. Rebuild after changing the image definition or entry point.
+An empty expected-output field is incomplete. API clients may set `expectsEmptyOutput: true` to check intentionally empty output. Text inputs pass verbatim to stdin for programming languages. Stdout comparison normalizes CRLF and a single trailing line ending. Whitespace, extra lines and ordering are significant. Compiler warnings and diagnostics use stderr. The core and full images share a Python entry point and SQLite's standard-library module. Rebuild after changing the image definition or entry point.
 
 The library includes two deterministic practice suites. The GCD suite checks zero, symmetry and scaled inputs against an exhaustive common-divisor oracle. The maximum-subarray suite checks negative-only inputs, boundaries and generated arrays against exhaustive contiguous sums. Both accept a reproducible 64-bit seed. General programs use user-provided input/expected-output examples.
 

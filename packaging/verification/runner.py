@@ -23,11 +23,22 @@ COMMANDS = {
 
 
 def run_checked(command, input_bytes, error_code, compiler=False):
-    output = sys.stderr if compiler else sys.stdout
-    completed = subprocess.run(command, input=input_bytes, stdout=output, stderr=sys.stderr, check=False)
-    if completed.returncode in (-signal.SIGKILL, -signal.SIGXCPU, -signal.SIGXFSZ):
+    if compiler:
+        # Keep the first diagnostics and drain the rest so an ordinary compilation
+        # failure retains its exit status even when a compiler reports many errors.
+        retained = bytearray()
+        with subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT) as process:
+            while chunk := process.stdout.read(8192):
+                retained.extend(chunk[:max(0, 4096 - len(retained))])
+            status = process.wait()
+        sys.stderr.buffer.write(retained)
+        sys.stderr.buffer.flush()
+    else:
+        status = subprocess.run(command, input=input_bytes, check=False).returncode
+    if status in (-signal.SIGKILL, -signal.SIGXCPU, -signal.SIGXFSZ):
         return 32
-    return 0 if completed.returncode == 0 else error_code
+    return 0 if status == 0 else error_code
 
 
 def run_sql(source, fixture):
