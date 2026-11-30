@@ -43,8 +43,10 @@ These are not made by a coding agent. Each phase that depends on one says so.
   - **Done:** storage (`SavedData`, injected `VaultService`), answering (`AnswerSession`, injected `AnswerEngine`) the Coding page's test run (`CodingSession`, injected `CodeRunner`, 8 tests in `CodingSessionTests`) the Mock studio's practice round (`MockInterview`, 6 tests in `MockInterviewTests`) and inference settings (`ProviderSettings`, injected `APIKeyStore`, 11 tests in `ProviderSettingsTests`). The split is complete. `Workspace` is now a facade, and the views are unchanged. `WorkspaceFlowTests` and `WorkspaceFacadeTests` (38 mocked tests) cover the Phase 1.4 flows: the shared first open, erase racing an open, a save, a reload, a profile save or a delete, the stale-key erase guard, an incomplete erase, save-error reporting, a deleted answer leaving later prompts, and the facade's change notifications and messages.
 - **Move view-local state that must survive navigation** into models: done (DESK-5, DESK-21; `56ee389`).
 - **Add a permissions onboarding view** showing Microphone, Speech Recognition and Screen Recording state, with links to System Settings (CAP-13). Partly done: the Live page has a read-only "macOS capture permissions" panel with System Settings links (`56ee389`).
-- **Fix the session controls:** done. "End session" asks first (DESK-10), and the `busy` early return (DESK-4) is fixed, each with regression tests. Closing the studio window now ends the session (DESK-23, `56ee389` and `90f4dac`). Open owner decision: should closing or quitting ask first when the session has work?
+- **Fix the session controls:** done. "End session" asks first (DESK-10), and the `busy` early return (DESK-4) is fixed, each with regression tests. Closing the studio window now ends the session (DESK-23, `56ee389` and `90f4dac`). Should closing or quitting ask first when the session has work? A reply recorded in Codex's session at 14:06 says "Ask before discarding work"; confirm it with the owner before implementing.
 - **Review the transcript before it is sent (DESK-R1):** "Answer spoken question" sends the whole rolling transcript without review. Let the user review or select it, clip it newest-first (INFE-3), and keep the reviewed image (DESK-R3).
+  - `TranscriptExcerpt.prepare` (`99627c5`) already clips newest-first at a scalar boundary, after redaction. It is unused so far.
+  - Send exactly what the user reviewed. Codex's first attempt instead refused any transcript the clip or the redactor changed; it broke the button for long transcripts and was removed.
 - **Formatting:** reformat touched files to one statement per line. No mass reformat of untouched files.
 
 ## Phase 3 — Audio and transcription
@@ -87,7 +89,7 @@ These are not made by a coding agent. Each phase that depends on one says so.
   - add native Anthropic Messages and Google Gemini clients; Groq goes through the OpenAI-compatible client with a preset
 - **Configuration:**
   - several configured providers, each with a Keychain key
-  - an ordered fallback chain, with fallback limited to real availability failures (INT-4). The hybrid path is fixed (`ec4788b`); the plain cloud route still silently omits unshared screen text, images, the profile and history (DATA-6), and hybrid no longer falls back when Ollama fails to load a model (INFE-5).
+  - an ordered fallback chain, with fallback limited to real availability failures (INT-4). Every cloud request now refuses unshared attachments (`ec4788b` for hybrid, `99627c5` for plain cloud, DATA-6). Earlier turns from unshared sources are left out (DATA-7), but the route label does not say so (DATA-8), and answers are tagged with sources of turns that were never sent (DATA-9). Hybrid no longer falls back when Ollama fails to load a model (INFE-5).
   - configurable Ollama host (INT-14)
 - **Reliability:** retries with exponential backoff and `Retry-After` handling, and surfaced provider error bodies (INT-7, INT-8).
 - **Context management:** done for local requests (INFE-1, `325aefa`). The engine reads `context_length`, sets `num_ctx` and `num_predict` (16,384 and 4,096 by default, both on the Models page), estimates tokens per character class with measured calibration, and sends `truncate: false` and `shift: false` so Ollama refuses instead of truncating.
@@ -101,7 +103,7 @@ These are not made by a coding agent. Each phase that depends on one says so.
 
 - **Verifier image:**
   - build it on the `nexus` Colima VM: done by Codex on 2026-11-30, both stages
-  - run the live verification tests for all nine languages and record the results
+  - run the live verification tests for all nine languages and record the results. Codex's session log shows all nine passing with the full image at 14:06 on 2026-11-30; reproduce and record it. `testLiveGeneratedEdgeCases` (`99627c5`) adds generated cases for two exercises; it has never run.
   - pin the image by digest and check the seccomp profile (VER-1, VER-10): done in `ed61bf5`
   - document a VM without the `$HOME` mount, and stop the silent fallback to other Docker daemons (VER-2, VERI-3)
 - **Verifier fixes:**
@@ -159,6 +161,7 @@ These are not made by a coding agent. Each phase that depends on one says so.
   - report P50, P95 and P99 where at least 20 samples exist
   - targets: time to first token, partial transcription latency, OCR latency per frame size, idle CPU use
   - measured numbers only
+  - `testLiveLatencyBenchmark` (`99627c5`, opt-in with `NEXUS_VERIFY_BENCHMARK=1`) times 25 one-case Python verifications. Codex's session reports one run (p50 500 ms, p95 518 ms, p99 531 ms), not reproduced. At n=25 its p99 is the slowest sample.
 
 ## Phase 11 — Documentation and packaging
 

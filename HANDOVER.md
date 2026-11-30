@@ -7,7 +7,7 @@ This is the agent-independent continuity file. Any coding agent (Claude Code, Co
 | | |
 |---|---|
 | Last updated | 2026-11-30 |
-| Current phase | Phase 2 in progress: `Workspace` split complete, End-session confirmation, Liquid Glass UI, DESK-23 (window close ends the session), INFE-1 (local context window) and Codex's reviewed work committed locally (`ed61bf5`–`c6ed738`, not pushed). Codex's later changes to four files (14:06) are uncommitted and unreviewed. Next: agree with the owner what to do with them, then DESK-R1 (transcript review) and the owner's on-screen checks |
+| Current phase | Phase 2 in progress: `Workspace` split complete, End-session confirmation, Liquid Glass UI, DESK-23 (window close ends the session), INFE-1 (local context window) and Codex's reviewed work committed locally (`ed61bf5`–`99627c5`, not pushed). Next: DESK-R1 (transcript review) and the owner's on-screen checks |
 | Overall completion | ≈ 37 % (see [PROJECT_STATUS.md](PROJECT_STATUS.md)) |
 
 ## Current project status
@@ -17,7 +17,10 @@ This is the agent-independent continuity file. Any coding agent (Claude Code, Co
 - **Real local inference works through the engine.** An opt-in integration test streams an answer from `qwen3-coder:30b` via `InferenceEngine` (Phase 1.3). It has not been re-run since INFE-1 (`325aefa`) changed every local request.
 - **The storage and answering flows are unit-tested** through injected fakes (Phase 2). These tests are mocked, not end-to-end.
 - **Not yet exercised in the running app:** individual pages, and the permission-gated features (microphone, speech, screen).
-- **Isolated code execution** has never run end to end. Codex built both runner images on 2026-11-30 (`nexus-verifier:core-1` and `nexus-verifier:1`). Both are still on the `nexus` VM, and their IDs match the pins the build script recorded. No run of the opt-in live container tests against them is recorded.
+- **Isolated code execution** has run end to end only in Codex's own session, not yet reproduced.
+  - Codex built both runner images on 2026-11-30 (`nexus-verifier:core-1` and `nexus-verifier:1`). Both are still on the `nexus` VM, and their IDs match the pins the build script recorded.
+  - Codex's session log shows `NEXUS_VERIFY_LIVE=full` runs at 14:05 and 14:06. The second passed all 11 verification tests, with all nine languages "tested".
+  - The project has no other record of these runs, and Claude Code has not reproduced them.
 - **Cloud providers** have never been called; the cloud path is mock-tested only.
 - **Licence:** AGPL-3.0-only, adopted by the owner on 2026-11-30. **Repository:** public, https://github.com/VineetBhatt-bit/NEXUS (remote `origin`).
 
@@ -25,7 +28,47 @@ Full findings: [PROJECT_AUDIT.md](PROJECT_AUDIT.md). That file is a snapshot of 
 
 ## Last completed task
 
-The reviewed work is committed, and the threat model is corrected (PACK-2, PACK-3). Nothing is pushed: `main` is 9 commits ahead of `origin/main` (`03a1771`).
+Codex's 14:06 changes were reviewed, split and committed as `99627c5` (DATA-6, DATA-7). Nothing is pushed: `main` is 11 commits ahead of `origin/main` (`03a1771`).
+
+**What Codex left.** At 14:06 on 2026-11-30, after the earlier commits, Codex changed four files without committing them.
+- Its main session asked the owner two questions. A reply recorded in that session at 14:06 answers both: "ready for a short local capture test" and, for closing or quitting with unsaved work, "Ask before discarding work".
+- The session then stopped on a usage limit (Codex said to try again at 7:01 PM). Its sub-sessions stopped mid-task.
+
+**Review.** The diff was applied to a scratch clone of `ae903ea`, built and tested. Four independent reviewers, each with an adversarial verifier, confirmed 24 findings (many overlapping) and refuted 4. A probe sent the same transcripts through `Prompt.messages` with and without the change:
+
+| Transcript | Before | With Codex's change |
+|---|---|---|
+| 9 KB of English, 16K window | Answered (clipped to 8 KB) | Refused |
+| Short, contains "bearer token" | Answered (phrase redacted) | Refused |
+| Short, contains an email address | Answered (address redacted) | Refused |
+| 5 KB, 4K window | Answered (shrunk to fit) | Refused (context exceeded) |
+| Short and clean | Answered | Answered |
+
+The three transcript refusals pointed to a review screen that does not exist; the fourth was a context-window refusal, because the transcript no longer shrank to fit. Codex's version also failed 2 existing tests (one from the transcript refusal, one from the removed INFE-1 message), saved the raw transcript (everyone's speech) as the History question, and removed the INFE-1 hybrid message.
+
+**Kept from Codex:**
+- every cloud request, plain or fallback, refuses unshared screen text, images, the profile or a transcript (DATA-6)
+- answers record their sources, and cloud requests leave out turns from unshared sources (DATA-7)
+- two opt-in live verifier tests. Codex's session log reports one run of the latency benchmark at 14:06 (n=25, p50 500 ms, p95 518 ms, p99 531 ms, where p99 is the slowest sample); it has not been reproduced. The generated-case test has never run.
+- `TranscriptExcerpt`, newest-first clipping at a scalar boundary, unused until DESK-R1
+
+**Changed by Claude Code:**
+- the transcript refusal is removed, and the transcript is redacted and clipped as before
+- History keeps the question asked
+- hybrid errors say again why local inference was not used (INFE-1)
+- errors name each source by its switch on the Inference permissions card (`ContextSource.sharingLabel`, which the card now uses too)
+- long lines are wrapped
+
+**Verification:**
+- **New tests:** 6, mocked (`CloudSharingTests`, `TurnSourcesTests`).
+- **Mutation check:** 11 mutations, all caught, including Codex's raw-transcript History line.
+- **Probe:** with the split, all five transcripts above are answered as before.
+- **Full suite** in the real folder: 160 tests, 155 passed, 5 skipped (opt-in), 0 failed, 0 warnings.
+- The edits were made and tested in the scratch clone first. They were copied in only after confirming that Codex's files still matched the reviewed snapshot.
+
+## Committing the reviewed work (2026-11-30)
+
+The reviewed work is committed, and the threat model is corrected (PACK-2, PACK-3).
 
 **Commits.** Codex's uncommitted work, DESK-23 and INFE-1 shared files, so the split was first replayed in a scratch clone. There each code commit was built and the full suite run. The six code commits were then made from the same trees. `c6ed738` differs from its replay draft as listed below.
 
@@ -119,7 +162,7 @@ Local answers no longer reject ordinary questions, and Ollama can no longer sile
 
 ## Review of Codex's work (2026-11-30)
 
-Codex changed 24 tracked files and added 18 new ones without committing them (02:54 and 09:20–09:22). Claude Code reviewed them with six area reviewers, an adversarial verifier per area and a completeness critic. 49 findings: 3 refuted, 46 kept. Claude Code reproduced or checked the top items itself. The reviewed work is now committed (see "Last completed task").
+Codex changed 24 tracked files and added 18 new ones without committing them (02:54 and 09:20–09:22). Claude Code reviewed them with six area reviewers, an adversarial verifier per area and a completeness critic. 49 findings: 3 refuted, 46 kept. Claude Code reproduced or checked the top items itself. The reviewed work is now committed (see "Committing the reviewed work (2026-11-30)").
 
 **Achieved by Codex's work:**
 - DESK-5 and DESK-21
@@ -151,10 +194,10 @@ Codex changed 24 tracked files and added 18 new ones without committing them (02
   - Small inaccuracies in the SBOM, NOTICE, PRIVACY and SECURITY files.
 - **Pre-existing, for the record:**
   - CRIT-1: withdrawing consent during a slow local attempt does not stop the hybrid fallback, because the configuration is copied when the request starts.
-  - DATA-6: the plain cloud route silently omits unshared screen text, images, the profile and history. An unshared transcript is refused.
+  - DATA-6: the plain cloud route silently omitted unshared screen text, images, the profile and history. Since `99627c5` it refuses unshared attachments. Unshared history is still left out without a label (DATA-8).
   - VERI-3: silent fallback to other Docker daemons, and the `nexus` VM mounts `$HOME`.
   - INFE-4: the transcript gets only the light prompt redaction.
-  - DATA-7: earlier turns shared with the cloud can repeat content from sources that are not shared.
+  - DATA-7: earlier turns shared with the cloud could repeat content from sources that are not shared. Fixed in `99627c5`.
 - **The threat-model check (2026-11-30) found more gaps**, now listed in docs/THREAT_MODEL.md. All are pre-existing:
   - The local Ollama port is not authenticated.
   - Cloud API keys are in the backed-up login keychain.
@@ -188,7 +231,7 @@ Codex changed 24 tracked files and added 18 new ones without committing them (02
   - Covered by 4 mocked tests (Codex's one, plus 3 added in `90f4dac`) and 7 mutations; Codex's own tests caught 2 of the first 5.
   - The Privacy page says "Closing the studio window also ends the session."
   - Not seen on screen. Owner check: type a question, open Settings (⌘,), close the studio window, reopen it from the Window menu. The question should be gone.
-  - Open owner decision: should closing or quitting ask first?
+  - Should closing or quitting ask first? A reply recorded in Codex's session at 14:06 says "Ask before discarding work". Confirm with the owner before implementing it.
 - **DESK-10, "End session" asks first** (`0d7d7c7`; owner's on-screen check recorded in `03a1771`).
   - The toolbar button and the Session menu's "End Session…" (⌘⇧.) call `requestEnd()`. An alert lists what is cleared, checked line by line against `end()`.
   - `end()` withdraws a pending question, so a stale dialog cannot outlive an erase.
@@ -246,7 +289,7 @@ Codex changed 24 tracked files and added 18 new ones without committing them (02
 
 ## Latest successful build
 
-2026-11-30, Swift 6.4.2 with the Xcode 27.2 SDK: in a scratch clone, each commit from `ed61bf5` to `325aefa` built with 0 warnings. `c6ed738` adds only documents and scripts, and was not built.
+2026-11-30, Swift 6.4.2 with the Xcode 27.2 SDK: `99627c5` builds with 0 warnings in the real folder. In a scratch clone, each commit from `ed61bf5` to `325aefa` also built with 0 warnings. `c6ed738` adds only documents and scripts, and was not built.
 
 Earlier the same day:
 
@@ -257,7 +300,9 @@ Earlier the same day:
 
 ## Latest verified tests
 
-2026-11-30, `bash scripts/swift.sh test` on the tree committed as `325aefa`, both in the real folder before committing and in the scratch clone: 152 tests, 149 passed, 3 skipped (opt-in `LiveOllamaTests`, `testLiveContainerCases` and `StudioRenderTests`), 0 failed, 0 warnings. Later commits change no Swift code. The results for each commit are in "Last completed task".
+2026-11-30, `bash scripts/swift.sh test` on the tree committed as `99627c5`, in the real folder: 160 tests, 155 passed, 5 skipped, 0 failed, 0 warnings. The skipped tests are opt-in: `LiveOllamaTests`, `testLiveContainerCases`, `testLiveGeneratedEdgeCases`, `testLiveLatencyBenchmark` and `StudioRenderTests`.
+
+At `325aefa` the suite had 152 tests, 149 passed and 3 skipped. The results for each commit are in "Committing the reviewed work".
 
 Earlier on 2026-11-30, inside the terminal sandbox (`./scripts/swift.sh test --disable-sandbox`):
 
@@ -286,6 +331,8 @@ Commits after `03a1771` are local; none is pushed.
 
 | Commit | Summary |
 |---|---|
+| `99627c5` | Refuse unshared attachments on every cloud request and withhold turns derived from them (DATA-6, DATA-7; started by Codex) |
+| `ae903ea` | Record the reviewed commits in the handover, status and roadmap |
 | `c6ed738` | Add governance, privacy, security and packaging documents (Codex; threat model corrected, PACK-2) |
 | `325aefa` | Size the local context window from measured token counts and never let Ollama truncate (INFE-1) |
 | `90f4dac` | Harden ending the session when the studio window closes (DESK-23) |
@@ -346,7 +393,8 @@ See [DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md). The next items in order:
 | CRIT-1 | Withdrawing cloud consent during a slow local attempt does not stop the hybrid fallback (pre-existing). |
 | DESK-22 | Saving a profile replaces an existing unreadable profile without asking. The old row is recoverable only with its old key. |
 | CAP-3 | Non-steady background noise still holds the speech gate open; Codex's gate learns steady noise (see CAPT-1). |
-| DATA-6 | The plain cloud route silently omits unshared screen text, images, the profile and history; an unshared transcript is refused (INT-4 remains outside hybrid). |
+| DATA-8 | When a cloud request leaves out earlier turns from unshared sources, the route label does not say so. Plain cloud mode never labels withheld history. |
+| DATA-9 | An answer is tagged with the sources of every earlier turn on its page, including turns that were never sent. After one spoken question, later Live turns may be withheld from the cloud more than necessary. |
 
 Fixed:
 - DESK-1 and DESK-2 (build) in Phase 1.1.
@@ -357,7 +405,7 @@ Fixed:
 - DESK-6, INT-18 and DESK-20 (context and history scoped to their page) in Phase 1.4.
 - CAP-2, CAP-17 and CAP-18 (over-redaction of numbers, `@` and Bearer prose) after Phase 1.4. Known gaps are in docs/CAPTURE.md.
 - DESK-4 (`busy` stuck after an early return in the save path) in Phase 2, with a regression test.
-- DESK-23 (closing the main window did not end the session) in Phase 2, with 4 tests (`56ee389`, `90f4dac`). Whether close or quit should first ask is still an owner decision.
+- DESK-23 (closing the main window did not end the session) in Phase 2, with 4 tests (`56ee389`, `90f4dac`). Close and quit do not ask first yet; see next step 3.
 - INT-2 and INFE-1 (no context window; then a budget that rejected 2 KB questions) in Phase 2, with 15 tests (`325aefa`).
 - Codex's reviewed work (`ed61bf5`–`56ee389`):
   - fixed: VER-1, VER-5, VER-10, INT-3 (the transcript is sent as untrusted evidence), INT-4 in the hybrid fallback, DESK-5 and DESK-21
@@ -365,27 +413,33 @@ Fixed:
   - CAP-4: ducking is set to the minimum, not yet checked by ear
   - DESK-18: answers render as plain text, so links in model output are not clickable. Not checked on screen.
 - PACK-2 and PACK-3 (false threat-model claims) in `c6ed738`.
+- DATA-6 (the plain cloud route dropped unshared attachments) and DATA-7 (earlier turns repeated unshared content) in `99627c5`, with 6 mocked tests and 11 mutations.
 
 ## Outstanding dependencies and blockers
 
 - **Apple Developer ID** (owner, paid). Needed for Developer ID signing and notarisation. Ad-hoc signing works without it.
-- **Verifier runner image.** Built by Codex on 2026-11-30 (`core` at 09:20, `full` at 09:30), and still on the `nexus` VM. No run of the live container tests (`NEXUS_VERIFY_LIVE=core|full`) is recorded. A rebuild needs network access to Debian mirrors.
+- **Verifier runner image.** Built by Codex on 2026-11-30 (`core` at 09:20, `full` at 09:30), and still on the `nexus` VM. Codex's session log shows the live container tests passing with `full` at 14:06; that run has not been reproduced. A rebuild needs network access to Debian mirrors.
 - **Cloud provider keys** (owner). None configured; only needed for live cloud tests.
 - **GitHub remote.** `origin` is https://github.com/VineetBhatt-bit/NEXUS (public). Push only when the owner asks. Never force-push.
 
 ## Exact next steps (Phase 2, rest)
 
-**Uncommitted work by another agent.** At 14:06 on 2026-11-30, after this handover was drafted, Codex changed four tracked files without committing them: `AnswerSession.swift`, `InferenceEngine.swift`, `Interview.swift` and `VerificationTests.swift`.
-- The changes clip the transcript newest-first (overlapping DESK-R1 and INFE-3), make the plain cloud route refuse unshared attachments (DATA-6), and record each turn's sources (DATA-7).
-- They also add two opt-in live verifier tests.
-- They are not reviewed, built or tested, and the verified suite above does not include them.
+1. **DESK-R1:** let the user review or select the transcript before "Answer spoken question" sends it, and keep the reviewed image.
+   - Clip newest-first with `TranscriptExcerpt.prepare` (INFE-3), and send exactly what the user reviewed.
+   - Do not refuse a transcript the redactor or the clip changes, as Codex's version did; show the result instead.
+   - History should keep the reviewed question, not the transcript.
+2. **Owner checks on screen:** DESK-23 (window close) and INFE-1 (Models pickers).
+3. **Close and quit confirmation:** a reply recorded in Codex's session at 14:06 chose "Ask before discarding work". Confirm this with the owner, then implement it with regression tests.
+4. **Live tests:**
+   - Re-run the live Ollama test, which predates INFE-1: `NEXUS_LIVE_OLLAMA=1 ./scripts/swift.sh test --filter LiveOllamaTests`.
+   - Reproduce Codex's live container run and record it here: `NEXUS_VERIFY_LIVE=full` (see CLAUDE.md). Add `NEXUS_VERIFY_BENCHMARK=1` for the latency benchmark. `testLiveGeneratedEdgeCases` has never run.
+5. **DATA-8 and DATA-9:** report withheld turns in the route label, and tag answers only with the sources actually sent.
+6. **Push only if the owner asks.** `main` is 11 commits ahead of `origin/main`.
 
-1. **Agree with the owner what to do with Codex's 14:06 changes** before starting DESK-R1, which they overlap.
-2. **DESK-R1:** let the user review or select the transcript before "Answer spoken question" sends it, clip it newest-first, and keep the reviewed image.
-3. **Owner checks on screen:** DESK-23 (window close) and INFE-1 (Models pickers).
-4. **Ask the owner** whether closing the window or quitting should first ask when the session has work.
-5. **Live tests:** re-run the live Ollama test, which predates INFE-1 (`NEXUS_LIVE_OLLAMA=1 ./scripts/swift.sh test --filter LiveOllamaTests`). The runner images exist, so isolated execution can now be tried end to end with `NEXUS_VERIFY_LIVE=core` (see CLAUDE.md).
-6. **Push only if the owner asks.** `main` is 9 commits ahead of `origin/main`.
+**Codex may resume.** Its main session stopped on a usage limit at 14:06; Codex said to try again at 7:01 PM.
+- It already holds the reply approving a short local capture test.
+- It said it would next prioritise transcript review, the nine-language runner and a tested installer, which overlaps DESK-R1.
+- Before starting DESK-R1, check `git status` and agree with the owner which agent does it.
 
 `docs/ASSIGNMENT-DRAFT.md` stays uncommitted at the owner's choice, until counsel has reviewed it.
 
@@ -405,3 +459,5 @@ Fixed:
 | 2026-11-30 | Claude Code | DESK-23 reviewed and hardened (observer moved into `StudioWindow`, click-through, 3 more tests, 7 mutations). Suite 134 passed, 3 skipped. Committed in `90f4dac`. |
 | 2026-11-30 | Claude Code | Reviewed Codex's uncommitted work (6 area reviewers, adversarial verification, critic; 46 findings kept). Fixed INFE-1: measured token counts and Ollama's truncation live, added `TokenEstimate`, `truncate`/`shift` off, 16K/4K defaults with Models pickers, hybrid fallback on overflow (15 tests, 25 mutations, independent review). Suite 149 passed, 3 skipped. Committed in `325aefa`. |
 | 2026-11-30 | Claude Code | Committed the reviewed work in 7 commits (`ed61bf5`–`c6ed738`); each code commit was replayed, built and tested in a scratch clone first. Corrected docs/THREAT_MODEL.md (PACK-2, PACK-3; two independent checks). Found that both runner images exist. Not pushed. |
+| 2026-11-30 | OpenAI Codex | At 14:06, uncommitted changes to four files: transcript refusal and newest-first clipping, cloud refusal of unshared attachments, per-turn sources, two opt-in live verifier tests. Ran the live container tests (all nine languages) and the latency benchmark in its own session; not reproduced. A recorded reply answered its two questions; its turn then stopped on a usage limit. |
+| 2026-11-30 | Claude Code | Reviewed Codex's 14:06 changes (4 reviewers with adversarial verifiers, a probe, a scratch build): the transcript part broke "Answer spoken question" and 1 test, and the removed INFE-1 message failed another. Kept the DATA-6 and DATA-7 fixes, removed the transcript refusal, restored the INFE-1 message, added 6 mocked tests (11 mutations). Committed in `99627c5`. Suite 155 passed, 5 skipped. Not pushed. |

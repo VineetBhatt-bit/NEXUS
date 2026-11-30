@@ -31,7 +31,7 @@ Risks: prompt injection, or sensitive context sent to a model.
   - OCR text is not frozen. Each request attaches what the region reads at that moment.
   - The live transcript is not reviewed: "Answer spoken question" sends the whole recent transcript (DESK-R1).
   - Only OCR text gets the full redaction. The transcript, profile, question and earlier turns get a lighter filter (INFE-4).
-  - When earlier turns are shared with the cloud, they can repeat content from sources that are not shared (DATA-7).
+  - Cloud requests leave out earlier turns derived from unshared sources (DATA-7, fixed), but the route label does not say so (DATA-8). Answers are tagged with the sources of turns that were never sent, so more turns are withheld than necessary (DATA-9).
   - Model advice and redaction remain fallible.
 
 ## Local provider
