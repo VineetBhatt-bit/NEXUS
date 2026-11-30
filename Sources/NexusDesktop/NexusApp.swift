@@ -12,6 +12,8 @@ struct NexusApp: App {
             StudioWindow()
                 .environmentObject(studio)
                 .frame(minWidth: 740, minHeight: 560)
+                // Quitting asks first when this session has work (DESK-24).
+                .onAppear { delegate.studio = studio }
         }
         .defaultSize(width: 1180, height: 790)
         .windowToolbarStyle(.unifiedCompact)
@@ -34,13 +36,32 @@ struct NexusApp: App {
     }
 }
 
+@MainActor
 final class AppLifecycle: NSObject, NSApplicationDelegate {
+    /// The studio's session, set when the studio window appears. Until then there can be
+    /// no session work, so quitting goes ahead.
+    weak var studio: Workspace?
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+
+    /// Every quit reaches here: ⌘Q, the Dock, logout and restart, and closing the last
+    /// window. With session work it asks first (DESK-24).
+    ///
+    /// The answer is immediate, never `.terminateLater`. Never await here, and never call
+    /// `NSApp.terminate` from a `Task` or a main-queue block: main-actor work waits while the
+    /// question shows. A confirmed quit does not end the session itself; closing the studio
+    /// window during termination does (DESK-23).
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let studio else {
+            return .terminateNow
+        }
+        return studio.mayEndSession(.quit) ? .terminateNow : .terminateCancel
+    }
 }
 
 // MARK: - Studio Window
@@ -52,6 +73,7 @@ struct StudioWindow: View {
         let capturing = studio.capture.isMicrophoneActive
             || studio.capture.isScreenActive
             || studio.capture.isSystemAudioActive
+        let workspace = studio
 
         NavigationSplitView {
             VStack(alignment: .leading, spacing: 0) {
@@ -180,8 +202,10 @@ struct StudioWindow: View {
         }
         .tint(Color(red: 0.24, green: 0.46, blue: 0.40))
         .task { await studio.bootstrap() }
-        // Closing this window ends the session. Closing Settings does not.
-        .background(StudioCloseObserver(onClose: studio.end))
+        // Closing this window ends the session, after asking when it has work (DESK-23,
+        // DESK-24). Closing Settings does neither.
+        .background(StudioCloseObserver(onClose: workspace.end,
+                                        shouldClose: { workspace.mayEndSession(.closeWindow) }))
     }
 
     @ViewBuilder

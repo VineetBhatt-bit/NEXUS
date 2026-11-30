@@ -85,6 +85,9 @@ final class Workspace: ObservableObject {
     let mock = MockInterview()
     let provider: ProviderSettings
     private let engine: AnswerEngine
+    private let confirmExit: @MainActor (SessionExit) -> Bool
+    /// The end-of-session question is showing (DESK-24).
+    private var askingToExit = false
     private var subscriptions: Set<AnyCancellable> = []
 
     init(
@@ -92,8 +95,10 @@ final class Workspace: ObservableObject {
         vaultService: VaultService = DefaultVaultService(),
         codeRunner: CodeRunner = CodeVerifier(),
         keyStore: APIKeyStore = KeychainAPIKeyStore(),
-        defaults: UserDefaults = .standard
+        defaults: UserDefaults = .standard,
+        confirmExit: @escaping @MainActor (SessionExit) -> Bool = SessionExitAlert.ask
     ) {
+        self.confirmExit = confirmExit
         let relay = MessageRelay()
         let saved = SavedData(service: vaultService, defaults: defaults, report: { relay.send($0) })
         self.saved = saved
@@ -287,6 +292,38 @@ final class Workspace: ObservableObject {
     /// The user confirmed "End session".
     func confirmEnd() {
         end()
+    }
+
+    /// What ending the session now would discard (DESK-24).
+    var sessionWork: SessionWork {
+        SessionWork(question: question, answer: answers.answer, answering: answers.busy,
+                    turns: answers.current.count, problem: coding.problem, code: coding.draftCode,
+                    cases: coding.caseRows, checking: coding.checking, hasReport: coding.report != nil,
+                    reply: mock.reply, reviews: mock.reviews.count, transcript: capture.transcript)
+    }
+
+    var hasSessionWork: Bool {
+        sessionWork.exists
+    }
+
+    /// Whether closing the studio or quitting may go ahead. With session work, asks first
+    /// (DESK-24). It never ends the session itself: that happens only when the window really
+    /// closes (DESK-23), so a refused or cancelled exit loses nothing.
+    ///
+    /// A second exit that arrives while the question is showing is refused, so the user is
+    /// never asked twice at once.
+    func mayEndSession(_ exit: SessionExit) -> Bool {
+        guard hasSessionWork else {
+            return true
+        }
+        guard !askingToExit else {
+            return false
+        }
+        askingToExit = true
+        defer {
+            askingToExit = false
+        }
+        return confirmExit(exit)
     }
 
     /// End the session at once. Used after confirmation and by erase, which has its own

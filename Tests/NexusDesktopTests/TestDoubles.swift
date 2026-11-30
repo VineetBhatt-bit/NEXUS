@@ -6,6 +6,7 @@
 //
 // Every gate gives up after `gateDeadline` and records that it did, so a test that never
 // releases one fails in tearDown instead of hanging the run.
+import AppKit
 import CryptoKit
 import Foundation
 import NexusStorage
@@ -495,8 +496,16 @@ class WorkspaceTestCase: XCTestCase {
         return SavedData(service: service, defaults: defaults, report: { log.append($0) })
     }
 
-    func makeWorkspace(engine: any AnswerEngine = FakeEngine()) -> Workspace {
-        Workspace(engine: engine, vaultService: service, codeRunner: runner, keyStore: keyStore, defaults: defaults)
+    /// The default `confirmExit` fails the test, so no test can show a real alert and wait.
+    func makeWorkspace(
+        engine: any AnswerEngine = FakeEngine(),
+        confirmExit: @escaping @MainActor (SessionExit) -> Bool = { exit in
+            XCTFail("Unexpected end-of-session question: \(exit)")
+            return false
+        }
+    ) -> Workspace {
+        Workspace(engine: engine, vaultService: service, codeRunner: runner, keyStore: keyStore, defaults: defaults,
+                  confirmExit: confirmExit)
     }
 
     func makeHeldEngine() -> HeldEngine {
@@ -545,6 +554,46 @@ final class MessageLog {
 
     func append(_ message: String) {
         messages.append(message)
+    }
+}
+
+/// Answers the end-of-session question (DESK-24) and records each one asked. It never
+/// shows an alert.
+@MainActor
+final class ExitAnswers {
+    private(set) var asked: [SessionExit] = []
+    var answer: Bool
+    /// Runs while the question is "showing", before the answer is returned.
+    var onAsk: (() -> Void)?
+
+    init(_ answer: Bool) {
+        self.answer = answer
+    }
+
+    func ask(_ exit: SessionExit) -> Bool {
+        asked.append(exit)
+        onAsk?()
+        return answer
+    }
+}
+
+/// Stands in for the window delegate SwiftUI installs, and records what it is sent.
+@MainActor
+final class RecordingWindowDelegate: NSObject, NSWindowDelegate {
+    private(set) var calls: [String] = []
+    var allowsClose = true
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        calls.append("shouldClose")
+        return allowsClose
+    }
+
+    func windowDidResize(_ notification: Notification) {
+        calls.append("didResize")
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        calls.append("willClose")
     }
 }
 
