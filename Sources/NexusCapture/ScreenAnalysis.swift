@@ -77,9 +77,11 @@ public final class ScreenFrameAnalyzer {
     private var latest: (CIImage, [CGRect])?
     private var previousDigest: SHA256.Digest?
     private var previousRevision = -1
+    private var previousCrop: CGRect?
 
     func reset() {
         previousDigest = nil
+        previousCrop = nil
         previousRevision = -1
         latest = nil
     }
@@ -112,25 +114,24 @@ public final class ScreenFrameAnalyzer {
     public func read(_ pixelBuffer: CVPixelBuffer, region: CGRect, revision: Int) throws -> ScreenReading? {
         guard !region.isEmpty, !region.isNull else { reset(); return ScreenReading(text: "", summary: "Select a nonempty region.", milliseconds: 0) }
         let start = DispatchTime.now().uptimeNanoseconds
-        guard CVPixelBufferLockBaseAddress(pixelBuffer, .readOnly) == kCVReturnSuccess else { return nil }
-        let digest: SHA256.Digest?
-        if let address = CVPixelBufferGetBaseAddress(pixelBuffer) {
-            let size = CVPixelBufferGetBytesPerRow(pixelBuffer) * CVPixelBufferGetHeight(pixelBuffer)
-            digest = SHA256.hash(data: Data(bytesNoCopy: address, count: size, deallocator: .none))
-        } else { digest = nil }
-        CVPixelBufferUnlockBaseAddress(pixelBuffer, .readOnly)
-        if let digest, digest == previousDigest, previousRevision == revision { return nil }
-        let request = VNRecognizeTextRequest()
-        request.recognitionLevel = .accurate
-        request.usesLanguageCorrection = false // Preserve punctuation and identifiers in source code.
-        request.automaticallyDetectsLanguage = true
         let entireImage = CIImage(cvPixelBuffer: pixelBuffer)
         let roi = VNImageRectForNormalizedRect(region, CVPixelBufferGetWidth(pixelBuffer), CVPixelBufferGetHeight(pixelBuffer))
             .intersection(entireImage.extent)
         // Round inward. Pixels outside a selected privacy region must never reach an attachment.
         let crop = CGRect(x: ceil(roi.minX), y: ceil(roi.minY), width: floor(roi.maxX) - ceil(roi.minX), height: floor(roi.maxY) - ceil(roi.minY))
         guard crop.width >= 1, crop.height >= 1 else { reset(); return ScreenReading(text: "", summary: "Region too small.", milliseconds: 0) }
+        let digest = regionDigest(of: pixelBuffer, crop: crop)
         let selected = entireImage.cropped(to: crop).transformed(by: CGAffineTransform(translationX: -crop.minX, y: -crop.minY))
+        if let digest, digest == previousDigest, previousCrop == crop, previousRevision == revision {
+            // ScreenChannel already holds this new frame. Point the cached crop at the same
+            // IOSurface so the previous full frame can return to ScreenCaptureKit's buffer pool.
+            if let boxes = latest?.1 { latest = (selected, boxes) }
+            return nil
+        }
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = .accurate
+        request.usesLanguageCorrection = false // Preserve punctuation and identifiers in source code.
+        request.automaticallyDetectsLanguage = true
         try VNImageRequestHandler(ciImage: selected).perform([request])
         let lines = (request.results ?? []).compactMap { observation -> ScreenLine? in
             guard let candidate = observation.topCandidates(1).first else { return nil }
@@ -139,7 +140,30 @@ public final class ScreenFrameAnalyzer {
         let (text, summary) = ScreenStructure.describe(lines)
         latest = (selected, ScreenPrivacy.sensitiveBounds(in: lines))
         previousRevision = revision
+        previousCrop = crop
         previousDigest = digest
         return ScreenReading(text: text, summary: summary, milliseconds: Double(DispatchTime.now().uptimeNanoseconds - start) / 1_000_000)
+    }
+
+    private func regionDigest(of buffer: CVPixelBuffer, crop: CGRect) -> SHA256.Digest? {
+        // ScreenCaptureKit supplies packed BGRA. For other formats skip the optimization.
+        guard CVPixelBufferGetPixelFormatType(buffer) == kCVPixelFormatType_32BGRA,
+              CVPixelBufferLockBaseAddress(buffer, .readOnly) == kCVReturnSuccess else { return nil }
+        defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
+        guard let base = CVPixelBufferGetBaseAddress(buffer) else { return nil }
+        let stride = CVPixelBufferGetBytesPerRow(buffer)
+        let bytes = Int(crop.width) * 4
+        // Vision and CI use bottom-left coordinates. A pixel buffer's first scanline is at the top.
+        let top = CVPixelBufferGetHeight(buffer) - Int(crop.maxY)
+        let first = base.advanced(by: top * stride + Int(crop.minX) * 4)
+        var hash = SHA256()
+        if bytes == stride {
+            hash.update(bufferPointer: UnsafeRawBufferPointer(start: first, count: bytes * Int(crop.height)))
+        } else {
+            for row in 0..<Int(crop.height) {
+                hash.update(bufferPointer: UnsafeRawBufferPointer(start: first.advanced(by: row * stride), count: bytes))
+            }
+        }
+        return hash.finalize()
     }
 }

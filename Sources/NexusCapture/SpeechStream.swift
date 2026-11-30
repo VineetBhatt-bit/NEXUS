@@ -31,28 +31,53 @@ enum CaptureFailure: LocalizedError {
 
 struct SpeechGate {
     private var noiseFloor: Float = 0.002
+    private var steadyLevel: Float = 0
+    private var steadySince: Double?
+    private var possibleOnset: Double?
     private var lastVoice: Double?
     private var started: Double?
 
     enum Action { case idle, begin, append, end }
 
     mutating func sample(rms: Float, time: Double) -> Action {
-        let hasVoice = rms > max(0.003, min(0.03, noiseFloor * 2.8))
-        if hasVoice { lastVoice = time }
-        else { noiseFloor = min(0.012, 0.98 * noiseFloor + 0.02 * rms) }
+        // Learn stationary sound even while the gate is open. Updating the floor only
+        // below threshold would turn an air conditioner into a forty-second utterance.
+        if steadySince == nil || abs(rms - steadyLevel) > max(0.001, steadyLevel * 0.22) {
+            steadyLevel = rms
+            steadySince = time
+        } else if let steadySince, time - steadySince >= 0.45 {
+            noiseFloor = rms
+        }
+        let hasVoice = rms > max(0.003, noiseFloor * 1.8)
+        if hasVoice {
+            lastVoice = time
+        } else {
+            possibleOnset = nil
+            // A switch to a quieter room must quickly make quieter speech audible again.
+            if rms < noiseFloor { noiseFloor = 0.9 * noiseFloor + 0.1 * rms }
+        }
         if let started, let lastVoice {
             if time - lastVoice >= 1.05 || time - started >= 40 {
-                self.started = nil
-                self.lastVoice = nil
+                finishUtterance()
                 return .end
             }
             return .append
         }
-        if hasVoice {
+        guard hasVoice else { return .idle }
+        if let possibleOnset, time - possibleOnset >= 0.035 {
             started = time
+            self.possibleOnset = nil
             return .begin
         }
+        if possibleOnset == nil { possibleOnset = time }
         return .idle
+    }
+
+    /// A final recognition result closes its utterance but retains the learned room level.
+    mutating func finishUtterance() {
+        started = nil
+        lastVoice = nil
+        possibleOnset = nil
     }
 }
 
@@ -258,7 +283,10 @@ private actor Decoder {
                 event(.warning("Speech recognition: " + error))
                 lastFailure = ProcessInfo.processInfo.systemUptime
             }
-            if active?.id == id { closeActive(); gate = SpeechGate() }
+            if active?.id == id {
+                closeActive()
+                gate.finishUtterance()
+            }
             complete(id)
         } else { emit(segment, final: false) }
     }

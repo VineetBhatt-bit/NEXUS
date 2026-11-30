@@ -10,15 +10,24 @@ private final class MicrophoneInput: @unchecked Sendable {
     private let queue = DispatchQueue(label: "ai.nexus.microphone")
     private var engine: AVAudioEngine?
     private var observer: NSObjectProtocol?
+    private let stopLock = NSLock()
+    private var stopped = false
 
     func start(_ sink: SpeechStream, disconnected: @escaping @Sendable () -> Void) async throws {
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             queue.async { [self] in
                 do {
+                    guard !stopLock.withLock({ stopped }) else { throw CancellationError() }
                     let engine = AVAudioEngine()
                     let input = engine.inputNode
                     // Some external interfaces do not implement the voice-processing IO unit.
                     try? input.setVoiceProcessingEnabled(true)
+                    if input.isVoiceProcessingEnabled {
+                        input.voiceProcessingOtherAudioDuckingConfiguration = .init(
+                            enableAdvancedDucking: false,
+                            duckingLevel: .min
+                        )
+                    }
                     let format = input.outputFormat(forBus: 0)
                     guard format.channelCount > 0, format.sampleRate > 0 else {
                         throw CaptureFailure.message("No microphone input is available.")
@@ -26,6 +35,7 @@ private final class MicrophoneInput: @unchecked Sendable {
                     input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in sink.offer(buffer) }
                     do {
                         engine.prepare()
+                        guard !stopLock.withLock({ stopped }) else { throw CancellationError() }
                         try engine.start()
                     } catch {
                         input.removeTap(onBus: 0)
@@ -44,6 +54,7 @@ private final class MicrophoneInput: @unchecked Sendable {
     }
 
     func stop() {
+        stopLock.withLock { stopped = true }
         queue.async {
             if let observer = self.observer { NotificationCenter.default.removeObserver(observer) }
             self.observer = nil
@@ -77,13 +88,13 @@ private final class ScreenChannel: NSObject, SCStreamOutput, SCStreamDelegate, @
     private var region: CGRect
     private var revision: Int
     private let reading: @Sendable (ScreenReading, Int) -> Void
-    private let warning: @Sendable (String) -> Void
+    private let warning: @Sendable (String, Int) -> Void
     private let ended: @Sendable (String) -> Void
     private var lastFailure: Double = -.infinity
     private var latestBuffer: CVPixelBuffer?
     private var isClosed = false
 
-    init(audio: SpeechStream?, region: CGRect, revision: Int, reading: @escaping @Sendable (ScreenReading, Int) -> Void, warning: @escaping @Sendable (String) -> Void, ended: @escaping @Sendable (String) -> Void) {
+    init(audio: SpeechStream?, region: CGRect, revision: Int, reading: @escaping @Sendable (ScreenReading, Int) -> Void, warning: @escaping @Sendable (String, Int) -> Void, ended: @escaping @Sendable (String) -> Void) {
         self.audio = audio; self.region = region; self.revision = revision
         self.reading = reading; self.warning = warning; self.ended = ended
     }
@@ -136,7 +147,10 @@ private final class ScreenChannel: NSObject, SCStreamOutput, SCStreamDelegate, @
         } catch {
             reader.reset()
             let now = ProcessInfo.processInfo.systemUptime
-            if now - lastFailure > 5 { warning("Screen OCR: " + error.localizedDescription); lastFailure = now }
+            if now - lastFailure > 5 {
+                warning("Screen OCR: " + error.localizedDescription, currentRevision)
+                lastFailure = now
+            }
         }
     }
     func stream(_ stream: SCStream, didStopWithError error: Error) { ended(error.localizedDescription) }
@@ -157,8 +171,11 @@ public final class CaptureController: ObservableObject {
     @Published public private(set) var questionCount = 0
     @Published public private(set) var lastOCRMilliseconds: Double = 0
 
-    private var micID: UUID?
-    private var screenID: UUID?
+    @Published private var micID: UUID?
+    @Published private var screenID: UUID?
+    public var isMicrophonePending: Bool { micID != nil && !isMicrophoneActive }
+    public var isScreenPending: Bool { screenID != nil && !isScreenActive }
+    private let authorization: CaptureAuthorization
     private var microphone: MicrophoneInput?
     private var micSpeech: SpeechStream?
     private var screenSpeech: SpeechStream?
@@ -178,30 +195,41 @@ public final class CaptureController: ObservableObject {
     private var clearedSegments: Set<UUID> = []
     private var levels: [String: Double] = [:]
 
-    public init() {}
+    public init() { authorization = .system }
+
+    init(authorization: CaptureAuthorization) { self.authorization = authorization }
 
     private func authorizeSpeech() async throws {
-        let current = SFSpeechRecognizer.authorizationStatus()
-        let allowed: SFSpeechRecognizerAuthorizationStatus
-        if current == .notDetermined {
-            allowed = await withCheckedContinuation { continuation in
-                SFSpeechRecognizer.requestAuthorization { continuation.resume(returning: $0) }
-            }
-        } else { allowed = current }
-        guard allowed == .authorized else { throw CaptureFailure.message("Allow Speech Recognition for NEXUS AI in System Settings → Privacy & Security.") }
+        guard await authorization.speech() else {
+            throw CaptureFailure.message("Allow Speech Recognition for NEXUS AI in System Settings → Privacy & Security.")
+        }
     }
 
     public func startMicrophone(locale: CaptureLanguage = .automatic) async {
-        guard micID == nil else { return }
+        guard micID == nil, !Task.isCancelled else { return }
         let id = UUID()
         micID = id
+        await withTaskCancellationHandler {
+            await beginMicrophone(id: id, locale: locale)
+        } onCancel: {
+            Task { @MainActor [weak self] in
+                guard let self, self.micID == id else { return }
+                self.stopMicrophone()
+            }
+        }
+    }
+
+    private func beginMicrophone(id: UUID, locale: CaptureLanguage) async {
         status = "Requesting microphone and on-device speech access…"
         do {
-            guard await AVCaptureDevice.requestAccess(for: .audio) else {
+            try Task.checkCancellation()
+            guard await authorization.microphone() else {
                 throw CaptureFailure.message("Allow Microphone for NEXUS AI in System Settings → Privacy & Security.")
             }
+            try Task.checkCancellation()
             guard micID == id else { return }
             try await authorizeSpeech()
+            try Task.checkCancellation()
             guard micID == id else { return }
             let speech = try speechStream(locale, source: "Microphone", id: id)
             let input = MicrophoneInput()
@@ -214,25 +242,48 @@ public final class CaptureController: ObservableObject {
                     self.status = "Microphone configuration changed. Start capture to use the selected input."
                 }
             }
-            guard micID == id else { input.stop(); return }
+            try Task.checkCancellation()
+            guard micID == id else {
+                input.stop()
+                return
+            }
             isMicrophoneActive = true
             status = "Microphone transcription is active."
         } catch {
-            if micID == id { stopMicrophone(); status = error.localizedDescription }
+            if micID == id {
+                stopMicrophone()
+                if !(error is CancellationError) { status = error.localizedDescription }
+            }
         }
     }
 
     public func chooseScreen(includeSystemAudio: Bool = false, locale: CaptureLanguage = .automatic) async {
-        guard screenID == nil else { return }
+        guard screenID == nil, !Task.isCancelled else { return }
         let id = UUID()
         screenID = id
+        await withTaskCancellationHandler {
+            await requestScreen(id: id, includeSystemAudio: includeSystemAudio, locale: locale)
+        } onCancel: {
+            Task { @MainActor [weak self] in
+                guard let self, self.screenID == id else { return }
+                self.stopScreen()
+            }
+        }
+    }
+
+    private func requestScreen(id: UUID, includeSystemAudio: Bool, locale: CaptureLanguage) async {
+        guard !Task.isCancelled, screenID == id else { return }
         if includeSystemAudio {
             do {
                 try await authorizeSpeech()
+                try Task.checkCancellation()
                 guard screenID == id else { return }
                 screenSpeech = try speechStream(locale, source: "System audio", id: id)
             } catch {
-                if screenID == id { stopScreen(); status = error.localizedDescription }
+                if screenID == id {
+                    stopScreen()
+                    if !(error is CancellationError) { status = error.localizedDescription }
+                }
                 return
             }
         }
@@ -288,10 +339,12 @@ public final class CaptureController: ObservableObject {
                 self.screenText = reading.text; self.screenSummary = reading.summary
                 self.lastOCRMilliseconds = reading.milliseconds
             }
-        }, warning: { [weak self] warning in
+        }, warning: { [weak self] warning, revision in
             Task { @MainActor in
-                guard let self, self.screenID == id else { return }
-                self.screenText = ""; self.screenSummary = ""; self.status = warning
+                guard let self, self.screenID == id, self.revision == revision else { return }
+                self.screenText = ""
+                self.screenSummary = ""
+                self.status = warning
             }
         }, ended: { [weak self] error in
             Task { @MainActor in
