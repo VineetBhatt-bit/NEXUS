@@ -7,7 +7,7 @@ This is the agent-independent continuity file. Any coding agent (Claude Code, Co
 | | |
 |---|---|
 | Last updated | 2026-12-02 |
-| Current phase | Phase 2 in progress: `Workspace` split complete, End-session confirmation, Liquid Glass UI, DESK-23 (window close ends the session), INFE-1 (local context window), DESK-24 (close and quit ask first, `40d85a1`, not checked on screen) and DESK-R1 steps 1–5 (`ed8cc83`–`a8e851d`), all on GitHub. Codex's unreviewed work of 2026-11-30 and 2026-12-01 is kept on the local branch `codex/unreviewed-2026-12-01`. Next: DESK-R1 steps 6–7 (the review card, then checks), then the review of Codex's branch |
+| Current phase | Phase 2 in progress: `Workspace` split complete, End-session confirmation, Liquid Glass UI, DESK-23 (window close ends the session), INFE-1 (local context window), DESK-24 (close and quit ask first, `40d85a1`, not checked on screen) and DESK-R1 steps 1–6 (`ed8cc83`–`1214911`; the review card is not checked on screen), all on GitHub. Codex's unreviewed work of 2026-11-30 and 2026-12-01 is kept on the local branch `codex/unreviewed-2026-12-01`. Next: the owner's on-screen check of the review card, DESK-R1 step 7 (final checks), then the review of Codex's branch |
 | Overall completion | ≈ 37 % (see [PROJECT_STATUS.md](PROJECT_STATUS.md)) |
 
 ## Current project status
@@ -28,13 +28,49 @@ Full findings: [PROJECT_AUDIT.md](PROJECT_AUDIT.md). That file is a snapshot of 
 
 ## Last completed task
 
-DESK-R1 step 5 (2026-12-02): the studio can review and send a spoken question. Commit `a8e851d`, pushed to GitHub. The Live page does not offer it yet; step 6 adds the review card and removes the one-click "Answer spoken question" button.
+DESK-R1 step 6 (2026-12-02): the Live page reviews a spoken question before sending it. Commits `e0a90e3`, `59f1c03` and `1214911`, pushed to GitHub. The owner chose the card's design on 2026-12-02 ("Yes, recommended"): an inline card, not a sheet; the ticked-line rule of step 4; the card stays open after an answer, with "Answer again"; ⌘↩ answers the review while it is open and unanswered; and a window that must shorten the transcript leaves the other references at their floor. **The card has not been checked on screen.**
+
+**Behaviour:**
+- "Review spoken question…" (needs consent) freezes the transcript's lines and opens a card between Capture controls and Question. The one-click path is gone: `Workspace.ask` no longer takes a transcript.
+- The card shows the suggested question, editable, and what it will be sent as. It also shows the frozen lines with ticks (the question line is always sent), "Use as question", and tags for lines still being transcribed or left out to fit.
+- It shows the exact excerpt that will be sent, with its size, and says what the filter hides and what it does not (names, spoken numbers).
+- "Also sent" lists the reviewed image, the OCR text (read at send time, only when there is any), the profile and the number of earlier turns. Earlier turns are counted with the engine's DATA-7 rule (`InterviewTurn.isShareable`, `e0a90e3`), so in Cloud mode only the turns the cloud may receive are counted.
+- Warnings name cloud consent that is off and every sharing switch the request needs, worded for Hybrid as a possible fallback. They also name earlier turns the cloud will leave out, and why.
+- "Answer spoken question", then "Answer again" once an answer has arrived. A refused or failed request leaves the review unanswered, and any edit makes it unanswered again. While an unanswered review is open, ⌘↩ answers it instead of the typed question.
+- "Review newer speech (N)" refreezes after more speech, replacing the edits. "Discard" removes the card, and withdrawing consent removes it too.
+- The privacy settings and PRIVACY.md say that saved history keeps the reviewed question, with masked text still masked, and not the transcript (`1214911`).
+
+**Verification:**
+- 4 new mocked tests in `SpokenQuestionWorkspaceTests` (a fake engine, a temporary vault, speech fed straight to the capture controller): the answered state and shortcut routing, and the warnings in both directions, including turns withheld because an earlier turn carried the profile. `TurnSourcesTests` now goes through the review.
+- The opt-in render test draws the whole card at the 740-point minimum width. The screenshot showed every part; the action buttons look faint offscreen, so check them on screen.
+- Full suite: 257 tests, 252 passed, 5 skipped, 0 failed, 0 warnings. Each of the three code commits was built with 0 warnings and its full suite run on its own in a clone.
+- Mutation check on the final code: 19 mutants, all caught. Four were re-run after the last test change.
+- An independent review with adversarial verifiers confirmed 18 findings, several reported more than once. All are fixed except the on-screen checks:
+  - the card claimed an answer for requests that were refused before anything left the Mac
+  - the earlier-turn count and warnings ignored DATA-7 withholding
+  - OCR was listed when there was none
+  - the VoiceOver labels did not name their lines
+  - the render test could not fail
+  - the Hybrid wording
+
+**Owner checks on screen** (from the bundle: `./script/build_and_run.sh`):
+1. On Live, after authorization and consent, start capture with system audio and play a question. "Review spoken question…" opens the card between Capture controls and Question, with the question suggested and its lines ticked.
+2. Ticking lines and "Use as question" change the excerpt; the question line cannot be unticked.
+3. ⌘↩ answers the spoken question, not the typed one, while the card is unanswered. After the answer, the button reads "Answer again" and ⌘↩ answers the typed question again.
+4. More speech shows "Review newer speech (N)"; "Discard" removes the card; withdrawing consent removes it.
+5. In Cloud mode with sharing switches off, the warnings appear and the request is refused with the same switch names.
+6. At the narrowest window, the card fits and its buttons are readable. VoiceOver reads each checkbox with its line.
+7. Closing the window or quitting with an open review asks first (DESK-24).
+
+## DESK-R1 step 5: the studio wiring
+
+DESK-R1 step 5 (2026-12-02): the studio can review and send a spoken question. Commit `a8e851d`, pushed to GitHub. Step 6 added the review card and removed the one-click "Answer spoken question" button.
 
 **Behaviour:**
 - `Workspace.reviewSpokenQuestion(anchor:)` needs consent and freezes `capture.lines` into a `SpokenQuestionReview`. It sends nothing; with nothing heard, it says so.
-- `answerSpokenQuestion()` needs consent, in any interview mode, and a question. It sends the app's own text as the question, the reviewed question (redacted) as `spokenQuestion` and the reviewed excerpt as the transcript, with the Live page's switches as for a typed question, including the frozen image when "Attach reviewed image" is on (DESK-R3). The review stays after sending, so a refused or failed request can be sent again (the owner's choice 3, still to confirm).
+- `answerSpokenQuestion()` needs consent, in any interview mode, and a question. It sends the app's own text as the question, the reviewed question (redacted) as `spokenQuestion` and the reviewed excerpt as the transcript, with the Live page's switches as for a typed question, including the frozen image when "Attach reviewed image" is on (DESK-R3). The review stays after sending, so a refused or failed request can be sent again (the owner confirmed this on 2026-12-02).
 - Withdrawing consent, End session and erase clear the review. A pending review counts as session work, so closing or quitting asks first (DESK-24).
-- History, the vault when saving is on, and later turns record a spoken answer under the reviewed, redacted question. The Settings text and PRIVACY.md must say so in step 6.
+- History, the vault when saving is on, and later turns record a spoken answer under the reviewed, redacted question. The Settings text and PRIVACY.md say so since step 6.
 
 **Verification:** 13 mocked tests (`SpokenQuestionWorkspaceTests`: a fake engine, a temporary vault, speech fed straight to the capture controller). Full suite: 253 tests, 248 passed, 5 skipped, 0 failed, 0 warnings. Mutation check on the final code: 14 of 15 caught; the survivor was a redundant clear in `end()`, which was removed. An independent review confirmed 4 findings, all test gaps, and they are fixed; its run was stopped once by a usage limit and resumed from its saved results.
 
@@ -391,6 +427,8 @@ Codex changed 24 tracked files and added 18 new ones without committing them (02
 
 ## Latest successful build
 
+2026-12-02: `bash scripts/swift.sh build --build-tests` succeeds with 0 warnings on each of `e0a90e3`, `59f1c03` and `1214911` in a clone. The app bundle was not rebuilt for this step.
+
 2026-12-01: `bash scripts/swift.sh build --build-tests` succeeds with 0 warnings on `87252b0`, on `2519211`, and on each of `ed8cc83`, `2e998c1` and `9546b18` in a clone. The app bundle was not rebuilt for this step.
 
 2026-11-30 at 20:12, on the tree later committed unchanged as `40d85a1`: `bash scripts/swift.sh build` and `./scripts/build-app.sh` succeed with 0 warnings, and `dist/NEXUS AI.app` passes `codesign --verify --strict`.
@@ -405,6 +443,8 @@ Earlier the same day:
 - **Not verified on screen yet:** visual appearance of the updated Liquid Glass UI in the running app window.
 
 ## Latest verified tests
+
+2026-12-02, `bash scripts/swift.sh test` on `1214911`: 257 tests, 252 passed, 5 skipped, 0 failed, 0 warnings.
 
 2026-12-02, `bash scripts/swift.sh test` on `a8e851d`: 253 tests, 248 passed, 5 skipped, 0 failed, 0 warnings.
 
@@ -441,10 +481,14 @@ Earlier on 2026-11-30, inside the terminal sandbox (`./scripts/swift.sh test --d
 
 ## Recent commits
 
-Everything on `main` up to the DESK-R1 step 1 documentation commits is on GitHub (`origin/main`).
+Everything on `main` up to the DESK-R1 step 6 documents is on GitHub (`origin/main`).
 
 | Commit | Summary |
 |---|---|
+| `e0d2d1d` | Describe the reviewed spoken question in the threat model and inference notes |
+| `1214911` | Say in Settings and PRIVACY.md that history keeps reviewed spoken questions |
+| `59f1c03` | Add the spoken-question review card to the Live page (DESK-R1) |
+| `e0a90e3` | Share one rule for which earlier turns a cloud request may carry (DATA-7) |
 | `a8e851d` | Wire the spoken-question review into the studio (DESK-R1) |
 | `e2a5f47` | Add a pure model for reviewing a spoken question before it is sent (DESK-R1) |
 | `dc3539f` | Publish the live transcript's lines and share the question heuristic (DESK-R1) |
@@ -507,7 +551,7 @@ Everything on `main` up to the DESK-R1 step 1 documentation commits is on GitHub
 
 See [DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md). The next items in order:
 
-1. Phase 2, continued: fix DESK-R1 (transcript review). See "Review of Codex's work".
+1. Phase 2, continued: finish DESK-R1 (the owner's on-screen check of the review card, then step 7).
 2. The owner clicks through every page and triggers the microphone and screen permission prompts once by hand, and the results are recorded.
 
 ## Known bugs (most important)
@@ -515,7 +559,7 @@ See [DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md). The next items in order:
 | ID | Summary |
 |---|---|
 | STO-2 | The vault key is in the file-based login keychain, which Time Machine backs up. Older backups therefore still hold both the database and its key. Needs the data-protection keychain and a signed build. |
-| DESK-R1 | "Answer spoken question" sends the rolling transcript without review; the cloud toggle calls it "reviewed". Clipping now keeps the newest question (INFE-3); the prompt field, capture lines and review model exist (`7a79f50`–`e2a5f47`), and the studio can review and send (`a8e851d`); the Live page does not offer it yet. |
+| DESK-R1 | Fixed in code, not checked on screen: the Live page reviews a spoken question in a card before sending it (`59f1c03`), and the one-click path is gone. Step 7 (final checks) and the owner's on-screen checks remain. |
 | CAPT-1 | The new speech gate can learn a steady voice as noise with ~100 ms packets (unmeasured on real audio). |
 | CRIT-1 | Withdrawing cloud consent during a slow local attempt does not stop the hybrid fallback (pre-existing). |
 | DESK-22 | Saving a profile replaces an existing unreadable profile without asking. The old row is recoverable only with its old key. |
@@ -552,10 +596,9 @@ Fixed:
 
 ## Exact next steps (Phase 2, rest)
 
-1. **DESK-R1, steps 6–7** (steps 1–5 are done):
-   - Step 6: the review card on the Live page; remove the one-click path and `ask(transcript:)`; say in the Settings text and PRIVACY.md that saved history keeps reviewed spoken questions; the owner's on-screen checks.
-   - Step 7: mutation check, independent review, documents.
-   - Owner choices to confirm before step 6: an inline card rather than a sheet; the ticked-line rule above; the card stays open after sending with "Answer again"; ⌘↩ answers the review while it is open; and whether a window that must shorten the transcript should also keep the other references larger.
+1. **DESK-R1, the rest** (steps 1–6 are done):
+   - The owner's seven on-screen checks of the review card (in "Last completed task"). Record the results here.
+   - Step 7: a final mutation check and independent review of steps 1–6 as a whole, fixes for anything they find, and the documents.
 2. **Owner checks on screen:** DESK-24 (the seven checks in "DESK-24: close and quit ask first"), DESK-23 (window close) and INFE-1 (Models pickers).
 3. **Live tests:**
    - Re-run the live Ollama test, which predates INFE-1: `NEXUS_LIVE_OLLAMA=1 ./scripts/swift.sh test --filter LiveOllamaTests`.
@@ -597,3 +640,4 @@ Review it as before, then take the good parts in separate commits. Before Codex 
 | 2026-12-01 | Claude Code | Preserved Codex's batch on `codex/unreviewed-2026-12-01`. DESK-R1 step 1: newest-first transcript clipping and prompt redaction fixes, 21 unit tests, three review rounds (12, 16 and 4 confirmed findings), mutation check. Four code commits `ed8cc83`–`2519211`, each built and tested on its own, a test commit `87252b0` after a pre-push fact-check, and documents; pushed to GitHub. |
 | 2026-12-01 | Claude Code | DESK-R1 steps 2–4: untrusted `spokenQuestion` field, transcript shrinks last with a route label, capture publishes its lines, and a pure review model. Two independent reviews (15 and 11 confirmed findings, fixed), mutation checks 41 of 41. Commits `7a79f50`–`e2a5f47`, each built and tested on its own; pushed to GitHub. |
 | 2026-12-02 | Claude Code | DESK-R1 step 5: `Workspace` reviews and sends a spoken question, with the reviewed image and the reviewed question in history. 13 mocked tests, mutation check, independent review (4 confirmed test gaps, fixed). Commit `a8e851d`; pushed to GitHub. |
+| 2026-12-02 | Claude Code | DESK-R1 step 6, with the owner's card choices: the review card on the Live page, the one-click path removed, the Settings and PRIVACY.md disclosure. 4 new mocked tests, render check at 740 points, 19 of 19 mutants caught, independent review (18 confirmed findings; fixed, except the on-screen checks). Commits `e0a90e3`–`1214911`, each built and tested on its own; pushed to GitHub. Not checked on screen. |
