@@ -159,6 +159,8 @@ private final class ScreenChannel: NSObject, SCStreamOutput, SCStreamDelegate, @
 @MainActor
 public final class CaptureController: ObservableObject {
     @Published public private(set) var transcript = ""
+    /// The utterances behind `transcript`, oldest first, at most 64.
+    @Published public private(set) var lines: [TranscriptLine] = []
     @Published public private(set) var screenText = ""
     @Published public private(set) var screenSummary = ""
     @Published public private(set) var frozenJPEG: Data?
@@ -185,13 +187,6 @@ public final class CaptureController: ObservableObject {
     private var region = CGRect(x: 0, y: 0, width: 1, height: 1)
     private var revision = 0
     private var freezeID = UUID()
-    private struct Utterance {
-        let id: UUID
-        let source: String
-        var text: String
-        var final: Bool
-    }
-    private var utterances: [Utterance] = []
     private var clearedSegments: Set<UUID> = []
     private var levels: [String: Double] = [:]
 
@@ -231,7 +226,7 @@ public final class CaptureController: ObservableObject {
             try await authorizeSpeech()
             try Task.checkCancellation()
             guard micID == id else { return }
-            let speech = try speechStream(locale, source: "Microphone", id: id)
+            let speech = try speechStream(locale, source: TranscriptLine.microphone, id: id)
             let input = MicrophoneInput()
             micSpeech = speech
             microphone = input
@@ -278,7 +273,7 @@ public final class CaptureController: ObservableObject {
                 try await authorizeSpeech()
                 try Task.checkCancellation()
                 guard screenID == id else { return }
-                screenSpeech = try speechStream(locale, source: "System audio", id: id)
+                screenSpeech = try speechStream(locale, source: TranscriptLine.systemAudio, id: id)
             } catch {
                 if screenID == id {
                     stopScreen()
@@ -371,7 +366,7 @@ public final class CaptureController: ObservableObject {
     private func speechStream(_ language: CaptureLanguage, source: String, id: UUID) throws -> SpeechStream {
         try SpeechStream(language: language) { [weak self] event in
             Task { @MainActor in
-                guard let self, (source == "Microphone" ? self.micID : self.screenID) == id else { return }
+                guard let self, (source == TranscriptLine.microphone ? self.micID : self.screenID) == id else { return }
                 switch event {
                 case .level(let level):
                     self.levels[source] = level
@@ -383,26 +378,38 @@ public final class CaptureController: ObservableObject {
         }
     }
 
-    private func receive(_ update: TranscriptUpdate, source: String) {
+    /// Applies one recognizer update. Internal so tests can feed speech without a microphone.
+    func receive(_ update: TranscriptUpdate, source: String) {
         if clearedSegments.contains(update.segment) {
-            if update.final { clearedSegments.remove(update.segment) }
+            if update.final {
+                clearedSegments.remove(update.segment)
+            }
             return
         }
-        if let index = utterances.firstIndex(where: { $0.id == update.segment }) {
-            guard !utterances[index].final else { return }
-            utterances[index].text = update.text; utterances[index].final = update.final
+        // Work on a copy and publish once, so observers never see 65 lines or a half-updated line.
+        var updated = lines
+        if let index = updated.firstIndex(where: { $0.id == update.segment }) {
+            guard !updated[index].isFinal else {
+                return
+            }
+            updated[index].text = update.text
+            updated[index].isFinal = update.final
         } else {
-            utterances.append(Utterance(id: update.segment, source: source, text: update.text, final: update.final))
+            updated.append(TranscriptLine(id: update.segment, source: source, text: update.text, isFinal: update.final))
         }
-        if utterances.count > 64 { utterances.removeFirst(utterances.count - 64) }
-        transcript = String(utterances.map { "\($0.source): \($0.text)" }.joined(separator: "\n").suffix(16_000))
+        if updated.count > 64 {
+            updated.removeFirst(updated.count - 64)
+        }
+        lines = updated
+        transcript = String(updated.map(\.rendered).joined(separator: "\n").suffix(16_000))
         detectedLanguage = update.language
-        if update.final && Self.resemblesQuestion(update.text) { questionCount += 1 }
+        if update.final && Self.resemblesQuestion(update.text) {
+            questionCount += 1
+        }
     }
 
     static func resemblesQuestion(_ text: String) -> Bool {
-        let lower = text.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
-        return lower.contains("?") || ["how ", "why ", "what ", "can you ", "could you ", "tell me ", "explain ", "describe ", "क्या ", "कैसे ", "क्यों ", "बताइए "].contains(where: lower.hasPrefix)
+        SpokenQuestion.resembles(text)
     }
 
     /// Normalized Vision coordinates, with origin at bottom left. Narrowing the region clears the
@@ -437,8 +444,8 @@ public final class CaptureController: ObservableObject {
     }
 
     public func clearTranscript() {
-        clearedSegments.formUnion(utterances.filter { !$0.final }.map(\.id))
-        utterances.removeAll()
+        clearedSegments.formUnion(lines.filter { !$0.isFinal }.map(\.id))
+        lines.removeAll()
         transcript = ""; detectedLanguage = ""; questionCount = 0
     }
 
@@ -447,7 +454,8 @@ public final class CaptureController: ObservableObject {
         microphone?.stop(); microphone = nil
         micSpeech?.stop(); micSpeech = nil
         isMicrophoneActive = false
-        levels.removeValue(forKey: "Microphone"); audioLevel = levels.values.max() ?? 0
+        levels.removeValue(forKey: TranscriptLine.microphone)
+        audioLevel = levels.values.max() ?? 0
         status = "Microphone capture stopped."
     }
 
@@ -462,7 +470,8 @@ public final class CaptureController: ObservableObject {
         if let old { Task { try? await old.stopCapture() } }
         screenSpeech?.stop(); screenSpeech = nil
         isScreenActive = false; isSystemAudioActive = false
-        levels.removeValue(forKey: "System audio"); audioLevel = levels.values.max() ?? 0
+        levels.removeValue(forKey: TranscriptLine.systemAudio)
+        audioLevel = levels.values.max() ?? 0
         screenText = ""; screenSummary = ""; lastOCRMilliseconds = 0
         status = "Screen capture stopped."
     }
