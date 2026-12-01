@@ -164,7 +164,8 @@ struct SettingsPanel: View {
                     Toggle("Save completed answers in encrypted history", isOn: $studio.consentToSave)
 
                     Text("Saved history stays on this Mac. It is excluded from Time Machine, so it is not restored "
-                         + "from a backup or moved to a new Mac.")
+                         + "from a backup or moved to a new Mac. An answer to a spoken question is saved under the "
+                         + "question you reviewed, with masked text still masked; the transcript is not saved.")
                         .font(.callout)
                         .foregroundStyle(.secondary)
 
