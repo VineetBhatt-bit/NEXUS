@@ -44,8 +44,8 @@ These are not made by a coding agent. Each phase that depends on one says so.
 - **Move view-local state that must survive navigation** into models: done (DESK-5, DESK-21; `56ee389`).
 - **Add a permissions onboarding view** showing Microphone, Speech Recognition and Screen Recording state, with links to System Settings (CAP-13). Partly done: the Live page has a read-only "macOS capture permissions" panel with System Settings links (`56ee389`).
 - **Fix the session controls:** done. "End session" asks first (DESK-10), and the `busy` early return (DESK-4) is fixed, each with regression tests. Closing the studio window now ends the session (DESK-23, `56ee389` and `90f4dac`). Closing the studio window or quitting now asks first when the session has work (DESK-24, `40d85a1`, the owner's decision; not checked on screen yet).
-- **Review the transcript before it is sent (DESK-R1):** "Answer spoken question" sends the whole rolling transcript without review. Let the user review or select it, clip it newest-first (INFE-3), and keep the reviewed image (DESK-R3).
-  - `TranscriptExcerpt.prepare` (`99627c5`) already clips newest-first at a scalar boundary, after redaction. It is unused so far.
+- **Review the transcript before it is sent (DESK-R1):** "Answer spoken question" sends the rolling transcript without review. Let the user review or select it, and keep the reviewed image (DESK-R3). Step 1, newest-first clipping (INFE-3), is done (`9546b18`, `2519211`); the steps left are in HANDOVER.md.
+  - The prompt uses `TranscriptExcerpt.prepare` since `2519211`: it cuts at a line start, a word or a scalar boundary, and redacts before and after the cut.
   - Send exactly what the user reviewed. Codex's first attempt instead refused any transcript the clip or the redactor changed; it broke the button for long transcripts and was removed.
 - **Formatting:** reformat touched files to one statement per line. No mass reformat of untouched files.
 
