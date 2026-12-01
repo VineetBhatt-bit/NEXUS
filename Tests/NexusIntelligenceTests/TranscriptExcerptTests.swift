@@ -300,6 +300,23 @@ final class TranscriptExcerptTests: XCTestCase {
         XCTAssertTrue(evidence.hasPrefix(marker + "\n[redacted]"))
     }
 
+    func testAMaskFromTheFirstCutSurvivesFurtherShortening() throws {
+        // The 8,000-byte cut lands on "sk-…" just after an "x", so the first excerpt masks the
+        // token. When a small window shortens the transcript further, the rest of the token must
+        // stay masked rather than come back from the raw transcript.
+        let head = "System audio: then the key she read out was x"
+        let transcript = head + "s" + "k-" + String(repeating: "a", count: 7_964)
+        let cutPoint = transcript.utf8.count - (limit - marker.utf8.count - 1)
+        XCTAssertEqual(cutPoint, head.utf8.count, "Control: the first cut lands on \"sk-\"")
+        let screen = String(repeating: "OCR line with code: let value = compute(index) // 42\n", count: 400)
+        let request = InterviewRequest(question: "Answer the spoken question.", mode: .live,
+                                       screen: screen, transcript: transcript)
+        for budget in stride(from: 4_000, through: 800, by: -400) {
+            let evidence = try evidenceField(request, tokenBudget: budget)
+            XCTAssertEqual(evidence, marker + "\n[redacted]", "budget \(budget)")
+        }
+    }
+
     func testATokenDenseTranscriptAtTheFloorIsStillAnswered() throws {
         // A model with a 2,048-token window leaves 896 tokens for input. Every reference is at
         // its smallest and the newest speech is Hindi, which costs more tokens per byte. The old
