@@ -5,10 +5,10 @@ Copyright (c) 2026 Vineet Bhatt.
 | | |
 |---|---|
 | Last updated | 2026-12-02 |
-| Based on | `a8e851d` (Codex's reviewed work, DESK-23, INFE-1, the governance documents, the DATA-6/DATA-7 fixes, DESK-24 and DESK-R1 steps 1–5), and the audit in [PROJECT_AUDIT.md](PROJECT_AUDIT.md) |
+| Based on | `1214911` (Codex's reviewed work, DESK-23, INFE-1, the governance documents, the DATA-6/DATA-7 fixes, DESK-24 and DESK-R1 steps 1–6), and the audit in [PROJECT_AUDIT.md](PROJECT_AUDIT.md) |
 | Overall weighted completion | **≈ 37 %** (judgement, ±5 points) |
 | Build | All targets compile with 0 warnings. `scripts/build-app.sh` produces an ad-hoc-signed `NEXUS AI.app` that launches and shows its main window. Pages and permission prompts have not been exercised yet. |
-| Tests | Full suite: 253 XCTest cases, 248 pass, 5 skipped (the opt-in live Ollama, studio render and three live Docker tests), 0 failed. The opt-in live Ollama test passed 3 of 3 runs at `c20ba1d`; it has not been re-run since `325aefa` changed the local request. |
+| Tests | Full suite: 257 XCTest cases, 252 pass, 5 skipped (the opt-in live Ollama, studio render and three live Docker tests), 0 failed. The opt-in live Ollama test passed 3 of 3 runs at `c20ba1d`; it has not been re-run since `325aefa` changed the local request. |
 | Release readiness | Not releasable |
 
 Update this file after every development milestone. Keep [HANDOVER.md](HANDOVER.md) in step with it.
@@ -172,3 +172,4 @@ Legend: ✅ complete · 🟡 partially implemented · 🧪 implemented but untes
 | 2026-12-01 | `ed8cc83`–`87252b0` (DESK-R1 step 1) | A long transcript keeps its newest question (INFE-3, DATA-1), and the prompt's redaction filter closes four gaps found by the reviews. 21 unit tests, three independent review rounds, mutation check. Suite 208 tests, 203 passed, 5 skipped, 0 failed. M9 67 → 68 % (redaction gaps closed, unit-tested only). Total 37.28 → 37.35. The review step itself (the rest of DESK-R1) is still open. |
 | 2026-12-01 | `7a79f50`–`e2a5f47` (DESK-R1 steps 2–4) | The prompt can carry a reviewed spoken question as untrusted evidence; the transcript shrinks last and a shortened one is named; capture publishes its lines; a pure review model. Unit and mocked tests only, and the app does not use them yet, so no score change. Suite 240 tests, 235 passed, 5 skipped, 0 failed. |
 | 2026-12-02 | `a8e851d` (DESK-R1 step 5) | The studio can review a spoken question and send it with the reviewed image; history keeps the reviewed question. Mocked tests only, and the Live page does not offer it yet, so no score change. Suite 253 tests, 248 passed, 5 skipped, 0 failed. |
+| 2026-12-02 | `e0a90e3`–`1214911` (DESK-R1 step 6) | The Live page reviews a spoken question in a card before sending it, and the one-click path is gone; Settings and PRIVACY.md say that history keeps the reviewed question. 4 new mocked tests, an offscreen render, 19 of 19 mutants caught, an independent review (18 confirmed findings). Not checked on screen, so no score change. Suite 257 tests, 252 passed, 5 skipped, 0 failed. |
