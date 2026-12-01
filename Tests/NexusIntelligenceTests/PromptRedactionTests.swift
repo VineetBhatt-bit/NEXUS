@@ -44,6 +44,31 @@ final class PromptRedactionTests: XCTestCase {
         }
     }
 
+    func testEmailMatchingIsLinearAndUnchanged() {
+        // A long run of address characters with no "@" (a base64 blob on screen, say) used to
+        // be rescanned from every position, which took quadratic time.
+        let blob = String(repeating: "QUJDREVGR0hJSktMTU5PUA", count: 2_000)
+        let start = ProcessInfo.processInfo.systemUptime
+        XCTAssertEqual(Prompt.redact(blob), blob)
+        XCTAssertLessThan(ProcessInfo.processInfo.systemUptime - start, 2, "44 KB took too long")
+        // The matches are those a plain leftmost search finds, glued addresses included.
+        let address = "first.last+tag" + "@" + "mail.example.org"
+        XCTAssertEqual(Prompt.redact("Mail " + address + ", then call."), "Mail [redacted], then call.")
+        XCTAssertEqual(Prompt.redact("x" + address), "[redacted]")
+        XCTAssertEqual(Prompt.redact("(" + address + ")"), "([redacted])")
+        XCTAssertEqual(Prompt.redact("user@localhost"), "user@localhost")
+        let glued: [(String, String)] = [
+            ("alice" + "@example.com-bob" + "@example.org", "[redacted][redacted]"),
+            ("alice" + "@example.com_bob" + "@example.org", "[redacted][redacted]"),
+            ("u0" + "@ex.comu1" + "@ex.comu2" + "@ex.com", "[redacted][redacted][redacted]"),
+            ("x" + "@y.co.uk;z" + "@w.io", "[redacted];[redacted]"),
+            ("a@b" + "@c.com", "a@[redacted]")
+        ]
+        for (text, masked) in glued {
+            XCTAssertEqual(Prompt.redact(text), masked, text)
+        }
+    }
+
     func testBearerNeverSwallowsTheNextTranscriptLine() {
         let speech = "System audio: what is a bearer\nMicrophone: token rotation"
         XCTAssertEqual(Prompt.redact(speech), speech, "The next speaker label must survive")
