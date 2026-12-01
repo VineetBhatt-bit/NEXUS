@@ -29,8 +29,8 @@ Risks: prompt injection, or sensitive context sent to a model.
   - providers get no tools, cannot run commands, and cannot change capture permissions
 - **Gaps:**
   - OCR text is not frozen. Each request attaches what the region reads at that moment.
-  - The live transcript is not reviewed: "Answer spoken question" sends the whole recent transcript (DESK-R1).
-  - Only OCR text gets the full redaction. The transcript, profile, question and earlier turns get a lighter filter (INFE-4).
+  - The live transcript is not reviewed: "Answer spoken question" sends the recent transcript, clipped to its newest 8,000 bytes (DESK-R1).
+  - Only OCR text gets the full redaction. The transcript, profile, question and earlier turns get a lighter filter (INFE-4). It masks common credential formats and email addresses, including run-together tokens and tokens next to non-Latin text. A wrapped Bearer value is masked only when it is 20 characters or longer and directly on the next line.
   - Cloud requests leave out earlier turns derived from unshared sources (DATA-7, fixed), but the route label does not say so (DATA-8). Answers are tagged with the sources of turns that were never sent, so more turns are withheld than necessary (DATA-9).
   - Model advice and redaction remain fallible.
 
