@@ -262,6 +262,27 @@ final class LocalContextTests: XCTestCase {
         XCTAssertEqual(options["num_predict"] as? Int, 4_096)
     }
 
+    func testAShortenedTranscriptIsNamedInTheRouteLabel() async throws {
+        var small = defaults
+        small.localContextTokens = 4_096
+        small.localOutputTokens = 2_048
+        // Under 8,000 bytes, so the shortening is the window's doing, not the excerpt's.
+        let lines = (0..<120).map { "System audio: line \($0) talks about queues, stacks and hash maps." }
+        let ask = "Answer the spoken question."
+        let long = InterviewRequest(question: ask, transcript: lines.joined(separator: "\n"))
+        let short = InterviewRequest(question: ask, transcript: "System audio: What is a heap?")
+        let cases = [(long, "Ollama · local:4b · transcript shortened"), (short, "Ollama · local:4b")]
+        for (request, expected) in cases {
+            let driver = engine(chat: .init(status: 200, type: "application/x-ndjson", body: Self.localStream))
+            let answer = Answer()
+            try await driver.answer(request, configuration: small) {
+                await answer.record($0)
+            }
+            let route = await answer.route
+            XCTAssertEqual(route, expected)
+        }
+    }
+
     func testWarmUpUsesTheSameWindowAsLaterRequests() async throws {
         let driver = engine(chat: .init(status: 200, type: "application/x-ndjson", body: Self.localStream))
         try await driver.warmUp(model: "local:4b")

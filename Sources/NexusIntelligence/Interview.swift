@@ -362,8 +362,15 @@ enum Prompt {
         }
     }
 
+    static let clipMarker = "\n[… omitted …]\n"
+
+    /// The first two-thirds and last third of `input` within about `limit` bytes. Input that the
+    /// marker would make no shorter is returned whole, so a reference never grows as the prompt
+    /// shrinks.
     static func clipped(_ input: String, limit: Int) -> String {
-        guard input.utf8.count > limit else { return input }
+        guard input.utf8.count > limit + clipMarker.utf8.count else {
+            return input
+        }
         let bytes = input.utf8
         var head = bytes.index(bytes.startIndex, offsetBy: limit * 2 / 3)
         var tail = bytes.index(bytes.endIndex, offsetBy: -(limit / 3))
@@ -374,7 +381,7 @@ enum Prompt {
             tail = bytes.index(after: tail)
         }
         return String(decoding: bytes[..<head], as: UTF8.self)
-            + "\n[… omitted …]\n" + String(decoding: bytes[tail...], as: UTF8.self)
+            + clipMarker + String(decoding: bytes[tail...], as: UTF8.self)
     }
 
     struct Message: Codable {
@@ -395,10 +402,23 @@ enum Prompt {
         return question
     }
 
-    /// `tokenBudget` is the room for input in the local context window, compared with
-    /// `TokenEstimate`. Cloud requests pass nil.
+    /// The messages for a request, and whether the local window forced the transcript below the
+    /// excerpt the user could review.
+    struct Built {
+        let messages: [Message]
+        let transcriptShortened: Bool
+    }
+
+    /// The messages of `build`.
     static func messages(_ request: InterviewRequest, cloudScope: Set<ContextSource>?,
                          tokenBudget: Int? = nil) throws -> [Message] {
+        try build(request, cloudScope: cloudScope, tokenBudget: tokenBudget).messages
+    }
+
+    /// `tokenBudget` is the room for input in the local context window, compared with
+    /// `TokenEstimate`. Cloud requests pass nil.
+    static func build(_ request: InterviewRequest, cloudScope: Set<ContextSource>?,
+                      tokenBudget: Int? = nil) throws -> Built {
         let question = request.question.trimmingCharacters(in: .whitespacesAndNewlines)
         let carriesScreen = !request.screen.isEmpty && (cloudScope?.contains(.screen) ?? true)
         let carriesImage = request.image != nil && (cloudScope?.contains(.image) ?? true)
@@ -469,14 +489,17 @@ enum Prompt {
             let body = try encode()
             let bodyTokens = TokenEstimate.tokens(in: body)
             if bodyTokens <= maximum {
-                return [.init(role: "system", content: instruction), .init(role: "user", content: body)]
+                let system = Message(role: "system", content: instruction)
+                let user = Message(role: "user", content: body)
+                return Built(messages: [system, user], transcriptShortened: speechDivisor > 1)
             }
+            // The transcript shrinks last: the other references reach their floor first, so the
+            // excerpt the user could review is sent whole whenever that is enough. Then the
+            // transcript alone shrinks, past the old floor once more, so for ordinary speech it
+            // needs no more room than the old middle clip.
             if divisor < 32 {
                 divisor *= 2
-                speechDivisor = divisor
             } else if carriesSpeech && speechDivisor < 64 {
-                // Past the other references' floor the transcript alone shrinks once more, so for
-                // ordinary speech a newest-first excerpt needs no more room than the old middle clip.
                 speechDivisor *= 2
             } else {
                 throw InferenceFailure.contextExceeded(needed: instructionTokens + bodyTokens, available: budget)

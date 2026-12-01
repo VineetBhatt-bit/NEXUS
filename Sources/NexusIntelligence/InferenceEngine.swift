@@ -163,16 +163,19 @@ public actor InferenceEngine {
         let model = try Difficulty.classify(request).choose(models, preferred: configuration.localModel, vision: request.image != nil)
         let budget = try LocalBudget(model: model, requestedContext: configuration.localContextTokens,
                                      requestedOutput: configuration.localOutputTokens, image: request.image != nil)
-        let messages = try Prompt.messages(request, cloudScope: nil, tokenBudget: budget.inputTokens)
-        let body = try payload(model: model.name, messages: messages, image: request.image, format: .ollama, budget: budget)
+        let built = try Prompt.build(request, cloudScope: nil, tokenBudget: budget.inputTokens)
+        let body = try payload(model: model.name, messages: built.messages, image: request.image, format: .ollama,
+                               budget: budget)
         let url = localBase.appending(path: "api/chat")
+        // The label says when the window forced the transcript below the excerpt the user could review.
+        let label = "Ollama · \(model.name)" + (built.transcriptShortened ? " · transcript shortened" : "")
         do {
-            try await exchange(url: url, body: body, modelLabel: "Ollama · \(model.name)", format: .ollama,
+            try await exchange(url: url, body: body, modelLabel: label, format: .ollama,
                                key: "", cacheEnabled: configuration.cacheEnabled, onEvent: onEvent)
         } catch let error as URLError where [.networkConnectionLost, .timedOut].contains(error.code) {
             // Retry a local transient failure only before the first answer token.
             try await Task.sleep(nanoseconds: 200_000_000)
-            try await exchange(url: url, body: body, modelLabel: "Ollama · \(model.name)", format: .ollama,
+            try await exchange(url: url, body: body, modelLabel: label, format: .ollama,
                                key: "", cacheEnabled: configuration.cacheEnabled, onEvent: onEvent)
         }
     }
