@@ -7,7 +7,7 @@ This is the agent-independent continuity file. Any coding agent (Claude Code, Co
 | | |
 |---|---|
 | Last updated | 2026-12-01 |
-| Current phase | Phase 2 in progress: `Workspace` split complete, End-session confirmation, Liquid Glass UI, DESK-23 (window close ends the session), INFE-1 (local context window), DESK-24 (close and quit ask first, `40d85a1`, not checked on screen) and DESK-R1 step 1 (newest-first transcript clipping and redaction fixes, `ed8cc83`–`2519211`), all on GitHub. Codex's unreviewed work of 2026-11-30 and 2026-12-01 is kept on the local branch `codex/unreviewed-2026-12-01`. Next: DESK-R1 steps 2–7, then the review of Codex's branch |
+| Current phase | Phase 2 in progress: `Workspace` split complete, End-session confirmation, Liquid Glass UI, DESK-23 (window close ends the session), INFE-1 (local context window), DESK-24 (close and quit ask first, `40d85a1`, not checked on screen) and DESK-R1 steps 1–4 (`ed8cc83`–`e2a5f47`), all on GitHub. Codex's unreviewed work of 2026-11-30 and 2026-12-01 is kept on the local branch `codex/unreviewed-2026-12-01`. Next: DESK-R1 steps 5–7, then the review of Codex's branch |
 | Overall completion | ≈ 37 % (see [PROJECT_STATUS.md](PROJECT_STATUS.md)) |
 
 ## Current project status
@@ -27,6 +27,25 @@ This is the agent-independent continuity file. Any coding agent (Claude Code, Co
 Full findings: [PROJECT_AUDIT.md](PROJECT_AUDIT.md). That file is a snapshot of the Codex baseline and is not updated.
 
 ## Last completed task
+
+DESK-R1 steps 2–4 (2026-12-01): the prompt can carry a reviewed spoken question, the capture code exposes its lines, and a pure model holds the review. Commits `7a79f50`, `b440592`, `dc3539f` and `e2a5f47`, pushed to GitHub. Nothing in the app uses them yet: "Answer spoken question" still sends the rolling transcript without review until steps 5 and 6.
+
+**Step 2, the prompt (`7a79f50`, `b440592`):**
+- `InterviewRequest.spokenQuestion` is the question the user reviewed. It is untrusted: it goes in its own JSON field, redacted and never clipped, with a 48 KB limit. The `question` field keeps the app's own text (INT-3), and no speech enters the system instruction. Only a request that carries a spoken question gets instruction wording about it; every other request keeps the earlier instruction byte for byte.
+- It counts as a transcript source, so the cloud needs transcript sharing for it on every route (DATA-6), and turns derived from it are withheld (DATA-7). A whitespace-only one counts as none. It also informs the local model choice.
+- In a small local window the transcript now shrinks last, after the screen text, profile and earlier turns reach their floor; the route label then says " · transcript shortened". The trade-off, to confirm with the owner: a window that must shorten the transcript anyway leaves the other references at their floor.
+- Clipping never makes a reference longer, so for ordinary text nothing answered before is refused.
+
+**Step 3, capture (`dc3539f`):** `CaptureController.lines` publishes the utterances as `TranscriptLine`s (at most 64), published once per update; the transcript is built from them exactly as before. The question heuristic moved unchanged to `SpokenQuestion.resembles`. Known limit (CAP-8): a Hindi question without "?" or a leading question word is not recognised.
+
+**Step 4, the review model (`e2a5f47`):** `SpokenQuestionReview` is a pure value: a frozen copy of the lines, the suggested question (the newest question-like line from system audio, shown redacted), the ticked lines (that line, up to two before and one after, same source), and the exact excerpt the prompt will send, fitted within 8,000 bytes. The suggestion rules are the proposed defaults and still need the owner's confirmation. The question is redacted on its own, so a mask that depends on a neighbouring line applies to the excerpt only.
+
+**Verification:**
+- Full suite: 240 tests, 235 passed, 5 skipped (opt-in), 0 failed, 0 warnings. Each of the four commits was built and its full suite run on its own in a clone.
+- Mutation checks on the final code: 15 of 15 for step 2, 10 of 10 for step 3 and 16 of 16 for step 4.
+- Independent reviews with adversarial verifiers: step 2 confirmed 15 findings and steps 3–4 confirmed 11, all low or nit, none a privacy defect; all are fixed or recorded here. The step-2 review was stopped once when the Claude Code session ended and was resumed from its saved results.
+
+## DESK-R1 step 1: newest-first transcript clipping
 
 DESK-R1 step 1 (2026-12-01): a long transcript keeps its newest question, and the prompt's redaction filter closes gaps found on the way. Commits `ed8cc83`, `2e998c1`, `9546b18`, `2519211` and `87252b0`, pushed to GitHub. The "Answer spoken question" button still sends the rolling transcript without review; steps 2–7 below remain.
 
@@ -375,6 +394,8 @@ Earlier the same day:
 
 ## Latest verified tests
 
+2026-12-01, `bash scripts/swift.sh test` on `e2a5f47`: 240 tests, 235 passed, 5 skipped, 0 failed, 0 warnings.
+
 2026-12-01, `bash scripts/swift.sh test` on `87252b0`: 208 tests, 203 passed, 5 skipped, 0 failed, 0 warnings. The same five opt-in tests are skipped.
 
 2026-11-30 at 20:12, `bash scripts/swift.sh test` in the real folder, on the tree later committed unchanged as `40d85a1`: 187 tests, 182 passed, 5 skipped, 0 failed, 0 warnings. The same five opt-in tests are skipped.
@@ -410,6 +431,10 @@ Everything on `main` up to the DESK-R1 step 1 documentation commits is on GitHub
 
 | Commit | Summary |
 |---|---|
+| `e2a5f47` | Add a pure model for reviewing a spoken question before it is sent (DESK-R1) |
+| `dc3539f` | Publish the live transcript's lines and share the question heuristic (DESK-R1) |
+| `b440592` | Send a reviewed spoken question as untrusted evidence in its own field (DESK-R1) |
+| `7a79f50` | Shrink the transcript last and say when it was shortened (DESK-R1) |
 | `87252b0` | Test that a token masked by the first transcript cut stays masked |
 | `2519211` | Shorten the transcript newest-first in the prompt (INFE-3, DATA-1) |
 | `9546b18` | Keep the newest speech when a transcript excerpt is clipped (INFE-3) |
@@ -475,7 +500,7 @@ See [DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md). The next items in order:
 | ID | Summary |
 |---|---|
 | STO-2 | The vault key is in the file-based login keychain, which Time Machine backs up. Older backups therefore still hold both the database and its key. Needs the data-protection keychain and a signed build. |
-| DESK-R1 | "Answer spoken question" sends the rolling transcript without review; the cloud toggle calls it "reviewed". Clipping now keeps the newest question (INFE-3, `9546b18`, `2519211`). |
+| DESK-R1 | "Answer spoken question" sends the rolling transcript without review; the cloud toggle calls it "reviewed". Clipping now keeps the newest question (INFE-3); the prompt field, capture lines and review model exist (`7a79f50`–`e2a5f47`); the app does not use them yet. |
 | CAPT-1 | The new speech gate can learn a steady voice as noise with ~100 ms packets (unmeasured on real audio). |
 | CRIT-1 | Withdrawing cloud consent during a slow local attempt does not stop the hybrid fallback (pre-existing). |
 | DESK-22 | Saving a profile replaces an existing unreadable profile without asking. The old row is recoverable only with its old key. |
@@ -512,15 +537,11 @@ Fixed:
 
 ## Exact next steps (Phase 2, rest)
 
-1. **DESK-R1, steps 2–7** (step 1 is done). The judged design from 2026-11-30:
-   - Step 2: send the reviewed question in its own untrusted JSON field `spokenQuestion`, keep the app's own text in `question` (INT-3), shrink the transcript last, and add " · transcript shortened" to the route label.
-   - Step 3: `CaptureController` publishes its utterances as `TranscriptLine`s (the CAP-8 seam).
-   - Step 4: a pure `SpokenQuestionReview` model: anchor on the newest question-like line (system audio first), tick the line and up to 2 before and 1 after from the same source, fit within 8,000 bytes.
-   - Step 5: `Workspace` wiring: consent, the reviewed image (DESK-R3), history keeps the reviewed question, End session and DESK-24's question clear it.
+1. **DESK-R1, steps 5–7** (steps 1–4 are done):
+   - Step 5: `Workspace` wiring: `reviewSpokenQuestion()` freezes `capture.lines` into a `SpokenQuestionReview`; `answerSpokenQuestion()` sends `spokenQuestion` and the excerpt with the reviewed image (DESK-R3) through `LiveAttachments`; history keeps the reviewed question; consent-off, End session and DESK-24's question clear the review. Mocked tests.
    - Step 6: the review card on the Live page; remove the one-click path; the owner's on-screen checks.
    - Step 7: mutation check, independent review, documents.
-   - Owner choices proposed, to confirm before step 4: an inline card rather than a sheet; ticked lines as above; the card stays open after sending with "Answer again"; ⌘↩ answers the review while it is open.
-   - Do not refuse a transcript the redactor or the clip changes, as Codex's sheet does; show the result instead.
+   - Owner choices to confirm before step 6: an inline card rather than a sheet; the ticked-line rule above; the card stays open after sending with "Answer again"; ⌘↩ answers the review while it is open; and whether a window that must shorten the transcript should also keep the other references larger.
 2. **Owner checks on screen:** DESK-24 (the seven checks in "DESK-24: close and quit ask first"), DESK-23 (window close) and INFE-1 (Models pickers).
 3. **Live tests:**
    - Re-run the live Ollama test, which predates INFE-1: `NEXUS_LIVE_OLLAMA=1 ./scripts/swift.sh test --filter LiveOllamaTests`.
@@ -560,3 +581,4 @@ Review it as before, then take the good parts in separate commits. Before Codex 
 | 2026-11-30 | Claude Code | DESK-24: closing the studio window or quitting asks first when the session has work. Owner decision confirmed. Three designs and a judge; built in a scratch clone; 27 mocked tests; 29 mutations (28 caught, 1 equivalent); independent review (9 confirmed findings fixed or recorded). Suite 182 passed, 5 skipped. App bundle rebuilt. Committed in `40d85a1` after the owner's OK; not checked on screen. Not pushed. |
 | 2026-12-01 | OpenAI Codex | 23:48–01:11: wrote its own spoken-question sheet, consent cancellation, VERI-3 start, a CI workflow, script changes and a live-run record (live Ollama test, full verifier and inference benchmark passed). Stopped on a usage limit. Uncommitted; kept as `629c605` on a local branch. |
 | 2026-12-01 | Claude Code | Preserved Codex's batch on `codex/unreviewed-2026-12-01`. DESK-R1 step 1: newest-first transcript clipping and prompt redaction fixes, 21 unit tests, three review rounds (12, 16 and 4 confirmed findings), mutation check. Four code commits `ed8cc83`–`2519211`, each built and tested on its own, a test commit `87252b0` after a pre-push fact-check, and documents; pushed to GitHub. |
+| 2026-12-01 | Claude Code | DESK-R1 steps 2–4: untrusted `spokenQuestion` field, transcript shrinks last with a route label, capture publishes its lines, and a pure review model. Two independent reviews (15 and 11 confirmed findings, fixed), mutation checks 41 of 41. Commits `7a79f50`–`e2a5f47`, each built and tested on its own; pushed to GitHub. |
