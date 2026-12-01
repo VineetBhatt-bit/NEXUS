@@ -102,20 +102,93 @@ public extension InterviewRequest {
     }
 }
 
+/// The transcript evidence a request carries: redacted, then clipped to the newest speech.
+///
+/// The transcript has one "Source: text" line per utterance, oldest first. When it is longer
+/// than the limit, the newest speech is kept after `omissionMarker`, so the latest question
+/// survives (INFE-3). The cut falls at a line start when one is near; otherwise it falls inside
+/// the line, at a word when one starts nearby, else at a Unicode scalar boundary.
 public enum TranscriptExcerpt {
     public static let byteLimit = 8000
+    /// The first line of an excerpt that left out older speech.
+    public static let omissionMarker = "[… earlier speech omitted …]"
+    /// How far past the cut point a cut inside a line looks for a space.
+    static let spaceSearchBytes = 64
+    /// The most rounds `prepare` takes. Realistic speech needs one; a cut that starts a token
+    /// needs two.
+    static let maximumRounds = 8
 
-    /// Keep the newest speech at a Unicode scalar boundary; redact before clipping secrets.
-    /// Not used yet: it is meant for the transcript review step (DESK-R1).
-    public static func prepare(_ raw: String) -> String {
-        let text = Prompt.redact(raw).trimmingCharacters(in: .whitespacesAndNewlines)
-        let bytes = text.utf8
-        guard bytes.count > byteLimit else { return text }
-        var start = bytes.index(bytes.endIndex, offsetBy: -byteLimit)
-        while start < bytes.endIndex && bytes[start] & 0xc0 == 0x80 {
-            start = bytes.index(after: start)
+    /// Redacts, trims and keeps the newest speech within `limit` bytes.
+    ///
+    /// Redaction runs before the cut, so a cut never exposes part of a secret. A cut inside a
+    /// line can start a new match ("xsk-…" becomes "sk-…"), so this repeats until the text
+    /// stops changing. A result is therefore unchanged by `prepare` with the same limit.
+    public static func prepare(_ raw: String, limit: Int = byteLimit) -> String {
+        var text = raw
+        for _ in 0..<maximumRounds {
+            let next = newest(redacted(text), limit: limit)
+            if next == text {
+                break
+            }
+            text = next
         }
-        return String(decoding: bytes[start...], as: UTF8.self)
+        return text
+    }
+
+    /// The prompt's redaction and trimming, without clipping.
+    public static func redacted(_ text: String) -> String {
+        Prompt.redact(text).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// The newest speech in `text` within `limit` bytes, after `omissionMarker` on a line of its
+    /// own. Text that fits is returned unchanged.
+    public static func newest(_ text: String, limit: Int = byteLimit) -> String {
+        let bytes = Array(text.utf8)
+        guard bytes.count > limit else {
+            return text
+        }
+        let header = Array((omissionMarker + "\n").utf8)
+        guard limit > header.count else {
+            // No room for the marker. Unreachable from the prompt, whose smallest limit is 125.
+            let start = scalarStart(in: bytes, from: bytes.count - max(limit, 0))
+            return String(decoding: bytes[start...], as: UTF8.self)
+        }
+        let room = limit - header.count
+        let earliest = bytes.count - room
+        var start = earliest
+        while start < bytes.count && bytes[start - 1] != UInt8(ascii: "\n") {
+            start += 1
+        }
+        // Whole lines when the next line starts near the cut point. Otherwise cut inside the line
+        // that straddles it, so a long question followed by a short reply is not dropped.
+        if start - earliest > room / 8 {
+            let lineEnd = start == bytes.count ? bytes.count - 1 : start - 1
+            start = wordStart(in: bytes, from: earliest, before: lineEnd)
+        }
+        return omissionMarker + "\n" + String(decoding: bytes[start...], as: UTF8.self)
+    }
+
+    /// A cut point inside a line, at or after `index`: `index` itself when a word starts there,
+    /// else just after the next space within `spaceSearchBytes` and before `lineEnd`, else a
+    /// Unicode scalar boundary. The search never reaches the next line's speaker label.
+    private static func wordStart(in bytes: [UInt8], from index: Int, before lineEnd: Int) -> Int {
+        if bytes[index - 1] == UInt8(ascii: " ") {
+            return index
+        }
+        let window = index..<max(index, min(lineEnd, index + spaceSearchBytes))
+        if let space = window.first(where: { bytes[$0] == UInt8(ascii: " ") }) {
+            return space + 1
+        }
+        return scalarStart(in: bytes, from: index)
+    }
+
+    /// The first index at or after `index` that starts a Unicode scalar.
+    private static func scalarStart(in bytes: [UInt8], from index: Int) -> Int {
+        var start = index
+        while start < bytes.count && bytes[start] & 0xc0 == 0x80 {
+            start += 1
+        }
+        return start
     }
 }
 

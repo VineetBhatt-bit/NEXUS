@@ -1,0 +1,277 @@
+// Copyright (c) 2026 Vineet Bhatt
+//
+// Transcript excerpt and prompt redaction tests (INFE-3, DESK-R1 step 1). Unit tests of pure
+// functions and of the prompt builder: no model, network or capture is involved. Fake secrets
+// are assembled by string concatenation, so secret scanners do not flag them.
+import Foundation
+import XCTest
+@testable import NexusIntelligence
+
+final class TranscriptExcerptTests: XCTestCase {
+    private let marker = TranscriptExcerpt.omissionMarker
+    private let limit = TranscriptExcerpt.byteLimit
+    private let awsKey = "AKIA" + "ABCDEFGHIJKLMNOP"
+
+    // MARK: Clipping
+
+    func testPrepareKeepsTheNewestWholeLinesWithAMarker() {
+        let all = lines(300)
+        let text = all.joined(separator: "\n")
+        XCTAssertGreaterThan(text.utf8.count, limit)
+
+        let excerpt = TranscriptExcerpt.prepare(text)
+        XCTAssertLessThanOrEqual(excerpt.utf8.count, limit)
+        var kept = excerpt.components(separatedBy: "\n")
+        XCTAssertEqual(kept.removeFirst(), marker)
+        XCTAssertEqual(kept, Array(all.suffix(kept.count)), "Only whole lines, newest last")
+        let oneMore = ([marker] + all.suffix(kept.count + 1)).joined(separator: "\n")
+        XCTAssertGreaterThan(oneMore.utf8.count, limit, "As many lines as fit")
+
+        let fits = lines(10).joined(separator: "\n")
+        XCTAssertEqual(TranscriptExcerpt.prepare(fits), fits, "Speech that fits is unchanged")
+        XCTAssertEqual(TranscriptExcerpt.prepare("  Microphone: short\n"), "Microphone: short")
+        let exact = String(repeating: "a", count: limit)
+        XCTAssertEqual(TranscriptExcerpt.newest(exact), exact, "Exactly the limit fits")
+    }
+
+    func testAnOverlongLineIsCutSafely() throws {
+        let room = limit - marker.utf8.count - 1
+
+        // No spaces: the cut falls on a Unicode scalar boundary inside multi-byte text.
+        let packed = "System audio: " + String(repeating: "क्याहै", count: 600)
+        let packedBytes = Array(packed.utf8)
+        XCTAssertEqual(packedBytes[packedBytes.count - room] & 0xc0, 0x80, "Control: the cut point splits a scalar")
+        let cut = TranscriptExcerpt.prepare(packed)
+        let cutBody = try XCTUnwrap(body(of: cut))
+        XCTAssertLessThanOrEqual(cut.utf8.count, limit)
+        XCTAssertTrue(packedBytes.ends(with: cutBody), "The excerpt is the end of the line")
+        XCTAssertFalse(cut.unicodeScalars.contains("\u{FFFD}"), "The cut split a Unicode scalar")
+        XCTAssertGreaterThanOrEqual(cutBody.count, room - 3, "At most one partial scalar is dropped")
+
+        // With a space within 64 bytes of the cut, the excerpt starts at a word.
+        let words = "System audio: " + (0..<2_000).map { "w\($0)" }.joined(separator: " ")
+        let wordBytes = Array(words.utf8)
+        let before = wordBytes[wordBytes.count - room - 1]
+        XCTAssertNotEqual(before, UInt8(ascii: " "), "Control: the cut point is not already at a word")
+        let wordBody = try XCTUnwrap(body(of: TranscriptExcerpt.prepare(words)))
+        XCTAssertTrue(wordBytes.ends(with: wordBody))
+        XCTAssertEqual(wordBytes[wordBytes.count - wordBody.count - 1], UInt8(ascii: " "), "Cut after a space")
+        XCTAssertGreaterThanOrEqual(wordBody.count, room - TranscriptExcerpt.spaceSearchBytes)
+        let cutPoint = wordBytes.count - room
+        let chosen = wordBytes.count - wordBody.count - 1
+        XCTAssertLessThanOrEqual(cutPoint, chosen, "The excerpt never starts before the cut point")
+        if cutPoint <= chosen {
+            let skipped = wordBytes[cutPoint..<chosen]
+            XCTAssertFalse(skipped.contains(UInt8(ascii: " ")), "The cut takes the first space after the cut point")
+        }
+
+        // A cut point that already starts a word is kept, even with a space just after it.
+        let tail = " yy " + String(repeating: "y", count: room - 3)
+        let atWord = "System audio: " + String(repeating: "x", count: 500) + tail
+        let atWordBody = try XCTUnwrap(body(of: TranscriptExcerpt.prepare(atWord)))
+        XCTAssertEqual(atWordBody.count, room)
+        XCTAssertTrue(atWordBody.starts(with: Array("yy ".utf8)))
+    }
+
+    func testALongQuestionFollowedByAShortReplyIsKept() throws {
+        // The question line is longer than the room, and a short reply follows it. Cutting only at
+        // line starts would keep the reply alone and drop the question.
+        let words = (0..<80).map { "word\($0)" }.joined(separator: " ")
+        let question = "System audio: Could you explain " + words + " and how you would test it?"
+        let replies = [
+            "Microphone: Sure.",
+            "Microphone: Okay, let me think.",
+            "Microphone: Okay, let me think about that for a sec."
+        ]
+        XCTAssertEqual(replies.map(\.utf8.count), [17, 31, 52])
+        for reply in replies {
+            let text = [lines(20).joined(separator: "\n"), question, reply].joined(separator: "\n")
+            for room in [125, 250, 500] {
+                let excerpt = TranscriptExcerpt.prepare(text, limit: room)
+                let label = "limit \(room), reply of \(reply.utf8.count) bytes"
+                XCTAssertLessThanOrEqual(excerpt.utf8.count, room, label)
+                XCTAssertTrue(excerpt.hasSuffix("how you would test it?\n" + reply), "\(label): \(excerpt)")
+                XCTAssertGreaterThan(excerpt.utf8.count, room - TranscriptExcerpt.spaceSearchBytes - 16, label)
+            }
+        }
+    }
+
+    func testTheSpaceSearchStaysInsideTheLineItCuts() {
+        // The end of the question has no space near the cut point, and the next line starts 30
+        // bytes after it. A search that ran on would cut after the next line's speaker label.
+        let reply = "Microphone: Let me think about those trade-offs for a moment."
+        let question = "System audio: What does this identifier mean? " + String(repeating: "x", count: 60) + "?"
+        let text = [lines(20).joined(separator: "\n"), question, reply].joined(separator: "\n")
+        let bytes = Array(text.utf8)
+        let newline = bytes.count - reply.utf8.count - 1
+        let cutPoint = bytes.count - (125 - marker.utf8.count - 1)
+        XCTAssertEqual(newline - cutPoint, 30, "Control: the next line starts 30 bytes after the cut point")
+        let excerpt = TranscriptExcerpt.prepare(text, limit: 125)
+        XCTAssertTrue(excerpt.hasSuffix("x?\n" + reply), excerpt)
+    }
+
+    func testShorteningAnExcerptAgainKeepsOneMarkerWithinEachLimit() {
+        // The prompt shortens a prepared excerpt, which already starts with the marker, to
+        // 8,000 / divisor bytes. Sizes just over each limit catch a marker left out of the count.
+        let excerpt = TranscriptExcerpt.prepare(lines(300).joined(separator: "\n"))
+        let newestLine = lines(1, from: 299)[0]
+        for divisor in [1, 2, 4, 8, 16, 32, 64] {
+            let room = limit / divisor
+            let shorter = TranscriptExcerpt.prepare(excerpt, limit: room)
+            XCTAssertLessThanOrEqual(shorter.utf8.count, room, "divisor \(divisor)")
+            XCTAssertTrue(shorter.hasPrefix(marker + "\n"), "divisor \(divisor)")
+            XCTAssertEqual(shorter.components(separatedBy: marker).count, 2, "One marker at divisor \(divisor)")
+            XCTAssertTrue(shorter.hasSuffix(newestLine), "divisor \(divisor)")
+            for extra in 1...(marker.utf8.count + 2) {
+                let filler = String(repeating: "q", count: room + extra - marker.utf8.count - 1)
+                let marked = marker + "\n" + filler
+                XCTAssertLessThanOrEqual(TranscriptExcerpt.newest(marked, limit: room).utf8.count, room,
+                                         "\(extra) bytes over \(room)")
+            }
+        }
+        // A space as the very last byte is never a cut point, so the cut keeps some text.
+        let trailing = String(repeating: "z", count: 100) + " "
+        XCTAssertFalse(TranscriptExcerpt.newest(trailing, limit: 40).hasSuffix(marker + "\n"))
+    }
+
+    // MARK: Redaction
+
+    func testSecretsAreMaskedBeforeTheCutAndOrdinarySpeechIsUnchanged() throws {
+        let ordinary = """
+        Microphone: let total = count + 1; token = next(); the secretary: Alice
+        System audio: What is O(n log n)? Use a key-value store. Our password policy matters.
+        """
+        XCTAssertEqual(TranscriptExcerpt.prepare(ordinary), ordinary)
+
+        let secrets = [
+            "sk-" + "proj" + "abcdef123456",
+            "hunter" + "22",
+            "candidate" + "@" + "example.com",
+            "abc" + ".def-ghi",
+            "MIIabc" + "secretbody"
+        ]
+        let spoken = """
+        System audio: The key is \(secrets[0]) and the pass\("word"): \(secrets[1]).
+        Microphone: Mail \(secrets[2]) with the header Bear\("er") \(secrets[3]).
+        System audio: -----BEGIN RSA \("PRIVATE") KEY-----
+        \(secrets[4])
+        -----END RSA \("PRIVATE") KEY-----
+        """
+        let masked = TranscriptExcerpt.prepare(spoken)
+        for secret in secrets {
+            XCTAssertFalse(masked.contains(secret), "Leaked \(secret)")
+        }
+        XCTAssertTrue(masked.contains("System audio: The key is [redacted]"), masked)
+
+        // A cut before redaction would land inside this token and send its tail. Redacting
+        // first replaces the whole token, so no part of it is sent.
+        let token = "gh" + "p_" + String(repeating: "Ab1", count: 40)
+        let straddle = "System audio: " + String(repeating: "x", count: 2_000) + " " + token + " "
+            + String(repeating: "y", count: 7_852)
+        let earliest = straddle.utf8.count - (limit - marker.utf8.count - 1)
+        let tokenStart = 14 + 2_000 + 1
+        XCTAssertEqual(earliest, tokenStart + 10, "Control: the cut point lies inside the token")
+        let clippedFirst = TranscriptExcerpt.redacted(TranscriptExcerpt.newest(straddle))
+        XCTAssertTrue(clippedFirst.contains("Ab1Ab1Ab1"), "Control: clipping first leaks the token's tail")
+        let excerpt = TranscriptExcerpt.prepare(straddle)
+        XCTAssertFalse(excerpt.contains("Ab1Ab1"), "Part of the token was sent")
+        XCTAssertTrue(excerpt.contains("[redacted]"))
+    }
+
+    func testAnUnterminatedPrivateKeyHeaderMasksEverythingAfterIt() {
+        // Pinned (INFE-4): the key pattern runs to the end of the text when there is no END
+        // line, so later speech, the question included, is masked rather than sent.
+        let question = "System audio: What is a heap?"
+        let header = "Microphone: -----BEGIN RSA " + "PRIVATE" + " KEY-----"
+        let excerpt = TranscriptExcerpt.prepare([header, "Microphone: MIIabc", question].joined(separator: "\n"))
+        XCTAssertEqual(excerpt, "Microphone: [redacted]")
+        XCTAssertFalse(excerpt.contains(question))
+    }
+
+    func testPrepareIsAFixedPointOnTheProbeCorpus() {
+        let corpus: [(String, String)] = [
+            ("300 lines", lines(300).joined(separator: "\n")),
+            ("packed Hindi", "System audio: " + String(repeating: "क्याहै", count: 600)),
+            ("words", "System audio: " + (0..<2_000).map { "w\($0)" }.joined(separator: " ")),
+            ("emoji", "Microphone: " + String(repeating: "👩‍💻", count: 800)),
+            ("a cut that starts a token", newMatchProbe()),
+            ("four run-together key IDs", "System audio: the ids are " + String(repeating: awsKey, count: 4) + " ok"),
+            ("run-together key IDs at the cut", keyIDsAtTheCut()),
+            ("bearer across a line break", (lines(150) + ["System audio: what is a bearer", "Microphone: token"])
+                .joined(separator: "\n")),
+            ("blank lines", lines(150).joined(separator: "\n\n")),
+            ("whitespace", "  \n "),
+            ("empty", "")
+        ]
+        for (name, text) in corpus {
+            let once = TranscriptExcerpt.prepare(text)
+            XCTAssertEqual(TranscriptExcerpt.prepare(once), once, name)
+            XCTAssertEqual(TranscriptExcerpt.redacted(once), once, "\(name): redaction changes the excerpt")
+            XCTAssertEqual(TranscriptExcerpt.newest(once), once, name)
+            XCTAssertLessThanOrEqual(once.utf8.count, limit, name)
+            XCTAssertFalse(once.unicodeScalars.contains("\u{FFFD}"), name)
+            XCTAssertFalse(once.contains("AKIA"), name)
+        }
+        XCTAssertEqual(TranscriptExcerpt.prepare(newMatchProbe()), marker + "\n[redacted]")
+    }
+
+    // MARK: Helpers
+
+    /// `count` transcript lines of about 64 bytes, alternating sources, numbered from `first`.
+    private func lines(_ count: Int, from first: Int = 0) -> [String] {
+        (first..<(first + count)).map { index in
+            let source = index.isMultiple(of: 2) ? "System audio" : "Microphone"
+            return "\(source): line \(index) talks about queues, stacks and hash maps."
+        }
+    }
+
+    /// Whole lines totalling at least `bytes` bytes with their line breaks.
+    private func lines(bytes: Int, from first: Int) -> [String] {
+        var result: [String] = []
+        var total = 0
+        var index = first
+        while total < bytes {
+            let line = lines(1, from: index)[0]
+            result.append(line)
+            total += line.utf8.count + 1
+            index += 1
+        }
+        return result
+    }
+
+    /// An overlong line whose cut point falls on "sk-…" just after an "x", so the cut itself
+    /// starts something the redactor matches.
+    private func newMatchProbe() -> String {
+        let head = "System audio: " + String(repeating: "a", count: 500) + "x"
+        let probe = head + "s" + "k-" + "abcdefghijklmnop" + String(repeating: "b", count: 7_948)
+        let earliest = probe.utf8.count - (limit - marker.utf8.count - 1)
+        XCTAssertEqual(earliest, head.utf8.count, "Control: the probe's cut point lies on \"sk-\"")
+        return probe
+    }
+
+    /// An overlong line whose cut point falls on the first of three run-together key IDs, which
+    /// follow an "x" and so are not masked before the cut.
+    private func keyIDsAtTheCut() -> String {
+        let head = "System audio: " + String(repeating: "a", count: 400) + "x"
+        let probe = head + String(repeating: awsKey, count: 3) + String(repeating: "b", count: 7_907)
+        let earliest = probe.utf8.count - (limit - marker.utf8.count - 1)
+        XCTAssertEqual(earliest, head.utf8.count, "Control: the probe's cut point lies on the first key")
+        return probe
+    }
+
+    /// The bytes after the marker line, or nil when there is no marker.
+    private func body(of excerpt: String) -> [UInt8]? {
+        let bytes = Array(excerpt.utf8)
+        let header = Array((marker + "\n").utf8)
+        guard bytes.starts(with: header) else {
+            return nil
+        }
+        return Array(bytes.dropFirst(header.count))
+    }
+}
+
+private extension Array where Element == UInt8 {
+    func ends(with suffix: [UInt8]) -> Bool {
+        count >= suffix.count && Array(self[(count - suffix.count)...]) == suffix
+    }
+}
