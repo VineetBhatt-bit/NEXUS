@@ -247,16 +247,42 @@ enum Difficulty {
 }
 
 enum Prompt {
+    // Keywords run before tokens, so "Bearer password=…" masks the value, and a keyword's value
+    // may start with a Bearer scheme, so "secret: Bearer …" masks the token. A token or keyword
+    // must not follow an ASCII letter, digit or underscore scalar; `\b` would also reject one that
+    // follows Hindi or Chinese text, which ICU counts as word characters. Run-together AWS key
+    // IDs are one match. Bearer crosses one line break only into a token of 20 or more
+    // characters, so a wrapped header is masked and the next transcript line's speaker label is
+    // not; a value after a blank line, or a shorter wrapped one, is no longer masked.
     private static let redactions: [NSRegularExpression] = [
         #"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)"#,
-        #"(?i)\b(?:sk-[a-z0-9_-]{10,}|gh[pousr]_[a-z0-9_]{15,}|github_pat_[a-z0-9_]{15,}|AKIA[A-Z0-9]{16}|Bearer\s+[a-z0-9_.~+/-]+=*)"#,
-        #"(?i)\b(?:password|passwd|api[_-]?key|secret|access[_-]?token)\s*[:=]\s*["']?[^\s,"';}]+"#,
+        #"(?i)(?<![a-z0-9_])(?:password|passwd|api[_-]?key|secret|access[_-]?token)\s*[:=]\s*["']?"#
+            + #"(?:bearer(?:\h+|\h*\R\h*(?=[a-z0-9_.~+/-]{20})))?[^\s,"';}]+"#,
+        #"(?i)(?<![a-z0-9_])(?:sk-[a-z0-9_-]{10,}|gh[pousr]_[a-z0-9_]{15,}|github_pat_[a-z0-9_]{15,}"#
+            + #"|(?:AKIA[A-Z0-9]{16})+|Bearer(?:\h+|\h*\R\h*(?=[a-z0-9_.~+/-]{20}))[a-z0-9_.~+/-]+=*)"#,
         #"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"#
     ].map { try! NSRegularExpression(pattern: $0) }
 
+    /// Replaces every match until none is left. One pass is not enough: a match that ends just
+    /// before the next token hides the boundary that token needs. Each pass that changes the text
+    /// replaces at least one character outside a placeholder, and a placeholder alone never
+    /// matches, so the loop ends long before its bound, which only guards against a hang.
     static func redact(_ text: String) -> String {
+        var current = text
+        for _ in 0...text.utf8.count {
+            let next = redactOnce(current)
+            if next == current {
+                return current
+            }
+            current = next
+        }
+        return current
+    }
+
+    private static func redactOnce(_ text: String) -> String {
         redactions.reduce(text) { current, regex in
-            regex.stringByReplacingMatches(in: current, range: NSRange(current.startIndex..., in: current), withTemplate: "[redacted]")
+            let range = NSRange(current.startIndex..., in: current)
+            return regex.stringByReplacingMatches(in: current, range: range, withTemplate: "[redacted]")
         }
     }
 
