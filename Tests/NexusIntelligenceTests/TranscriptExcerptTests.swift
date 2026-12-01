@@ -176,6 +176,13 @@ final class TranscriptExcerptTests: XCTestCase {
         let excerpt = TranscriptExcerpt.prepare(straddle)
         XCTAssertFalse(excerpt.contains("Ab1Ab1"), "Part of the token was sent")
         XCTAssertTrue(excerpt.contains("[redacted]"))
+
+        // The same holds in the request the model receives.
+        let evidence = try evidenceField(InterviewRequest(question: "Answer it.", transcript: straddle))
+        XCTAssertFalse(evidence.isEmpty)
+        XCTAssertFalse(evidence.contains("Ab1Ab1"))
+        let newMatch = try evidenceField(InterviewRequest(question: "Answer it.", transcript: newMatchProbe()))
+        XCTAssertEqual(newMatch, marker + "\n[redacted]", "A cut that starts a token is redacted too")
     }
 
     func testAnUnterminatedPrivateKeyHeaderMasksEverythingAfterIt() {
@@ -213,6 +220,143 @@ final class TranscriptExcerptTests: XCTestCase {
             XCTAssertFalse(once.contains("AKIA"), name)
         }
         XCTAssertEqual(TranscriptExcerpt.prepare(newMatchProbe()), marker + "\n[redacted]")
+    }
+
+    // MARK: The prompt (INFE-3)
+
+    func testTheNewestQuestionSurvivesWhereTheOldClipDroppedIt() throws {
+        // 6,000 bytes of older speech, the question, then 3,000 bytes of later speech. The old
+        // clip kept the oldest two-thirds and the newest third, and lost the question between.
+        let older = lines(bytes: 6_000, from: 0)
+        let question = "System audio: How would you design a rate limiter for a public API?"
+        let later = lines(bytes: 3_000, from: 1_000)
+        let transcript = (older + [question] + later).joined(separator: "\n")
+        XCTAssertFalse(Prompt.clipped(transcript, limit: 8_000).contains(question), "Control: the old clip loses it")
+
+        let request = InterviewRequest(question: "Answer the spoken question.", transcript: transcript)
+        let model = LocalModel(name: "m", size: 1, supportsVision: false)
+        let window = try LocalBudget(model: model, requestedContext: 16_384, requestedOutput: 4_096, image: false)
+        let small = try LocalBudget(model: model, requestedContext: 3_072, requestedOutput: 256, image: false)
+        let newest = try XCTUnwrap(later.last)
+        let cloud = try evidenceField(request, cloudScope: [.transcript])
+        let local = try evidenceField(request, tokenBudget: window.inputTokens)
+        let halved = try evidenceField(request, tokenBudget: small.inputTokens)
+        XCTAssertLessThanOrEqual(halved.utf8.count, limit / 2, "Control: the small window halved it")
+        for (route, evidence) in [("cloud", cloud), ("local", local), ("local, halved", halved)] {
+            XCTAssertTrue(evidence.contains(question), route)
+            XCTAssertTrue(evidence.hasPrefix(marker + "\n"), route)
+            XCTAssertTrue(evidence.hasSuffix(newest), route)
+        }
+    }
+
+    func testABudgetShortenedTranscriptKeepsItsNewestLines() throws {
+        // A small window forces the prompt to shorten its references. The transcript keeps its
+        // newest lines, and a question 2,000 bytes from the end survives.
+        let question = "System audio: Why is a B-tree better than a binary tree on disk?"
+        let later = lines(bytes: 2_000, from: 1_000)
+        let all = lines(bytes: 7_000, from: 0) + [question] + later
+        let request = InterviewRequest(question: "Answer the spoken question.", transcript: all.joined(separator: "\n"))
+        let model = LocalModel(name: "m", size: 1, supportsVision: false)
+        let small = try LocalBudget(model: model, requestedContext: 3_072, requestedOutput: 256, image: false)
+        let evidence = try evidenceField(request, tokenBudget: small.inputTokens)
+
+        XCTAssertLessThanOrEqual(evidence.utf8.count, limit / 2, "Control: the window halved it")
+        XCTAssertGreaterThan(evidence.utf8.count, limit / 4, "Control: only once")
+        XCTAssertTrue(evidence.hasPrefix(marker + "\n"))
+        XCTAssertTrue(evidence.contains(question))
+        XCTAssertTrue(evidence.hasSuffix(try XCTUnwrap(later.last)))
+        XCTAssertFalse(evidence.contains("[… omitted …]"), "Shortened newest-first, not in the middle")
+    }
+
+    func testAShortenedExcerptIsRedactedAgain() throws {
+        // The prompt shortens the excerpt to 4,000 bytes for a small window. That cut lands on
+        // "sk-…" just after an "x", which no earlier pass masked, so the shorter excerpt must be
+        // redacted again.
+        var after = "s" + "k-" + "abcdefghijklmnop" + String(repeating: "q", count: 60)
+        var index = 0
+        while after.utf8.count < 3_950 {
+            after += " v\(index)"
+            index += 1
+        }
+        after += String(repeating: "z", count: 3_967 - after.utf8.count)
+        let before = "System audio: " + (0..<1_500).map { "w\($0)" }.joined(separator: " ") + " x"
+        let line = before + after
+        let excerpt = TranscriptExcerpt.prepare(line)
+        let cutOnly = TranscriptExcerpt.newest(excerpt, limit: limit / 2)
+        XCTAssertTrue(cutOnly.hasPrefix(marker + "\n" + "sk-"), "Control: the 4,000-byte cut starts a token")
+
+        let request = InterviewRequest(question: "Answer the spoken question.", transcript: line)
+        var shortened: String?
+        for budget in stride(from: 6_000, to: 500, by: -25) {
+            let evidence = try evidenceField(request, tokenBudget: budget)
+            if evidence.utf8.count <= limit / 2 {
+                shortened = evidence
+                break
+            }
+        }
+        let evidence = try XCTUnwrap(shortened)
+        XCTAssertGreaterThan(evidence.utf8.count, limit / 4, "Control: shortened once, to 4,000 bytes")
+        XCTAssertFalse(evidence.contains("sk-"))
+        XCTAssertTrue(evidence.hasPrefix(marker + "\n[redacted]"))
+    }
+
+    func testATokenDenseTranscriptAtTheFloorIsStillAnswered() throws {
+        // A model with a 2,048-token window leaves 896 tokens for input. Every reference is at
+        // its smallest and the newest speech is Hindi, which costs more tokens per byte. The old
+        // middle clip fitted this, so the newest-first excerpt must too.
+        let hindiLine = "System audio: " + String(repeating: "क्या है ", count: 12)
+        let spoken = (lines(bytes: 9_000, from: 0) + Array(repeating: hindiLine, count: 40)).joined(separator: "\n")
+        let answer = String(repeating: "A heap is a tree. ", count: 30)
+        let turns = (0..<4).map { InterviewTurn(question: "What is a heap number \($0)?", answer: answer) }
+        let request = InterviewRequest(
+            question: "Answer the interview question in the attached transcript.",
+            mode: .live,
+            history: turns,
+            resume: String(repeating: " Worked on caching systems.", count: 40),
+            screen: String(repeating: "func insert(_ value: Int) { heap.append(value) } ", count: 60),
+            transcript: spoken
+        )
+        let evidence = try evidenceField(request, tokenBudget: 896)
+        XCTAssertLessThanOrEqual(evidence.utf8.count, limit / 64, "Control: shortened past the others' floor")
+        XCTAssertTrue(evidence.hasPrefix(marker + "\n"))
+        XCTAssertFalse(evidence.unicodeScalars.contains("\u{FFFD}"))
+        let newestLine = hindiLine.trimmingCharacters(in: .whitespaces)
+        XCTAssertTrue(newestLine.hasSuffix(String(evidence.dropFirst(marker.count + 1))), "The newest speech")
+    }
+
+    func testHandoverProbeTableIsAnsweredNotRefused() throws {
+        // The probes in HANDOVER.md that Codex's refusal failed. Each is answered, locally and
+        // in the cloud, and shows what was masked or left out.
+        let model = LocalModel(name: "m", size: 1, supportsVision: false)
+        let wide = try LocalBudget(model: model, requestedContext: 16_384, requestedOutput: 4_096, image: false)
+        let narrow = try LocalBudget(model: model, requestedContext: 4_096,
+                                     requestedOutput: InferenceConfiguration.defaultLocalOutputTokens, image: false)
+        let english9K = lines(bytes: 9_000, from: 0)
+        let english5K = lines(bytes: 5_000, from: 0)
+        let email = "candidate" + "@" + "example.com"
+        let probes: [(name: String, transcript: String, window: LocalBudget)] = [
+            ("9 KB of English, 16K window", english9K.joined(separator: "\n"), wide),
+            ("bearer token", "System audio: How does a bearer token work?", wide),
+            ("email address", "System audio: Send the slides to \(email) after the call.", wide),
+            ("5 KB, 4K window", english5K.joined(separator: "\n"), narrow),
+            ("short and clean", "System audio: What is a heap?", wide)
+        ]
+        var answered: [String: String] = [:]
+        for probe in probes {
+            let request = InterviewRequest(question: "Answer the spoken question.", transcript: probe.transcript)
+            let cloud = try evidenceField(request, cloudScope: [.transcript])
+            answered[probe.name] = try evidenceField(request, tokenBudget: probe.window.inputTokens)
+            if probe.transcript.utf8.count < 1_000 {
+                XCTAssertEqual(cloud, answered[probe.name], probe.name)
+            }
+        }
+        XCTAssertEqual(answered["bearer token"], "System audio: How does a [redacted] work?")
+        XCTAssertEqual(answered["email address"], "System audio: Send the slides to [redacted] after the call.")
+        XCTAssertEqual(answered["short and clean"], "System audio: What is a heap?")
+        XCTAssertTrue(answered["9 KB of English, 16K window"]?.hasSuffix(english9K.last ?? "-") == true)
+        let narrowEvidence = try XCTUnwrap(answered["5 KB, 4K window"])
+        XCTAssertTrue(narrowEvidence.hasPrefix(marker + "\n"), "Control: the 4K window shortened it")
+        XCTAssertTrue(narrowEvidence.hasSuffix(english5K.last ?? "-"))
     }
 
     // MARK: Helpers
@@ -267,6 +411,14 @@ final class TranscriptExcerptTests: XCTestCase {
             return nil
         }
         return Array(bytes.dropFirst(header.count))
+    }
+
+    private func evidenceField(_ request: InterviewRequest, cloudScope: Set<ContextSource>? = nil,
+                               tokenBudget: Int? = nil) throws -> String {
+        let messages = try Prompt.messages(request, cloudScope: cloudScope, tokenBudget: tokenBudget)
+        let content = try XCTUnwrap(messages.last?.content)
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(content.utf8)) as? [String: Any])
+        return try XCTUnwrap(json["transcriptEvidence"] as? String)
     }
 }
 

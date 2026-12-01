@@ -441,13 +441,21 @@ enum Prompt {
               selectedHistory.allSatisfy({ $0.question.utf8.count <= 1_000_000 && $0.answer.utf8.count <= 1_000_000 }) else {
             throw InferenceFailure.invalid("Shorten reference text to 1 MB per item before attaching it.")
         }
-        let speech = carriesSpeech ? redact(request.transcript) : ""
+        // The transcript keeps its newest speech when it is shortened (INFE-3). Preparing it once
+        // here lets later rounds work on at most 8,000 bytes. It changes no output unless the
+        // 8,000-byte cut itself starts a redaction match; then the prompt masks more.
+        let speech = carriesSpeech ? TranscriptExcerpt.prepare(request.transcript) : ""
         let screen = carriesScreen ? redact(request.screen) : ""
         let profile = redact(selectedProfile)
         let history = selectedHistory.map { InterviewTurn(question: redact($0.question), answer: redact($0.answer)) }
         var divisor = 1
+        var speechDivisor = 1
         while true {
-            if carriesSpeech { payload["transcriptEvidence"] = clipped(speech, limit: 8000 / divisor) }
+            if carriesSpeech {
+                // Shortening goes through prepare, so a cut that starts a token is redacted too.
+                let room = TranscriptExcerpt.byteLimit / speechDivisor
+                payload["transcriptEvidence"] = TranscriptExcerpt.prepare(speech, limit: room)
+            }
             if carriesScreen { payload["screenEvidence"] = clipped(screen, limit: 10000 / divisor) }
             if !profile.isEmpty {
                 payload["candidateFacts"] = clipped(profile, limit: 8000 / divisor)
@@ -463,10 +471,16 @@ enum Prompt {
             if bodyTokens <= maximum {
                 return [.init(role: "system", content: instruction), .init(role: "user", content: body)]
             }
-            guard divisor < 32 else {
+            if divisor < 32 {
+                divisor *= 2
+                speechDivisor = divisor
+            } else if carriesSpeech && speechDivisor < 64 {
+                // Past the other references' floor the transcript alone shrinks once more, so for
+                // ordinary speech a newest-first excerpt needs no more room than the old middle clip.
+                speechDivisor *= 2
+            } else {
                 throw InferenceFailure.contextExceeded(needed: instructionTokens + bodyTokens, available: budget)
             }
-            divisor *= 2
         }
     }
 }
