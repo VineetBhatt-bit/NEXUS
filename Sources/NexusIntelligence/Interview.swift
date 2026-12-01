@@ -96,6 +96,14 @@ public struct InterviewRequest: Sendable {
     }
 }
 
+public extension InterviewTurn {
+    /// Whether a cloud request may carry this turn: earlier turns must be shared, and so must
+    /// every source the turn was derived from (DATA-7).
+    func isShareable(in cloudContext: Set<ContextSource>) -> Bool {
+        cloudContext.contains(.history) && (sources ?? []).isSubset(of: cloudContext)
+    }
+}
+
 public extension InterviewRequest {
     var attachmentSources: Set<ContextSource> {
         var sources: Set<ContextSource> = []
@@ -492,7 +500,7 @@ enum Prompt {
         let maximum = budget - instructionTokens
         let selectedHistory = request.history.filter { turn in
             guard let cloudScope else { return true }
-            return cloudScope.contains(.history) && (turn.sources ?? []).isSubset(of: cloudScope)
+            return turn.isShareable(in: cloudScope)
         }.suffix(4)
         let selectedProfile = (cloudScope?.contains(.resume) ?? true) ? request.resume : ""
         let raw = [carriesSpeech ? request.transcript : "", carriesScreen ? request.screen : "", selectedProfile]
