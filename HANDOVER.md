@@ -6,8 +6,8 @@ This is the agent-independent continuity file. Any coding agent (Claude Code, Co
 
 | | |
 |---|---|
-| Last updated | 2026-11-30 |
-| Current phase | Phase 2 in progress: `Workspace` split complete, End-session confirmation, Liquid Glass UI, DESK-23 (window close ends the session), INFE-1 (local context window) and Codex's reviewed work committed locally (`ed61bf5`–`99627c5`, not pushed). DESK-24 (close and quit ask first) is committed locally in `40d85a1`, not checked on screen. Next: the owner's on-screen checks, then DESK-R1 (transcript review) |
+| Last updated | 2026-12-01 |
+| Current phase | Phase 2 in progress: `Workspace` split complete, End-session confirmation, Liquid Glass UI, DESK-23 (window close ends the session), INFE-1 (local context window), DESK-24 (close and quit ask first, `40d85a1`, not checked on screen) and DESK-R1 step 1 (newest-first transcript clipping and redaction fixes, `ed8cc83`–`2519211`), all on GitHub. Codex's unreviewed work of 2026-11-30 and 2026-12-01 is kept on the local branch `codex/unreviewed-2026-12-01`. Next: DESK-R1 steps 2–7, then the review of Codex's branch |
 | Overall completion | ≈ 37 % (see [PROJECT_STATUS.md](PROJECT_STATUS.md)) |
 
 ## Current project status
@@ -28,7 +28,32 @@ Full findings: [PROJECT_AUDIT.md](PROJECT_AUDIT.md). That file is a snapshot of 
 
 ## Last completed task
 
-DESK-24: closing the studio window or quitting now asks first when the session has work. It is committed locally in `40d85a1` (not pushed), but **not checked on screen**. The owner confirmed the decision in Claude Code on 2026-11-30 ("Yes, build it"), after a reply first recorded in Codex's session.
+DESK-R1 step 1 (2026-12-01): a long transcript keeps its newest question, and the prompt's redaction filter closes gaps found on the way. Commits `ed8cc83`, `2e998c1`, `9546b18`, `2519211` and `87252b0`, pushed to GitHub. The "Answer spoken question" button still sends the rolling transcript without review; steps 2–7 below remain.
+
+**Behaviour:**
+- **Clipping (INFE-3, DATA-1).** `TranscriptExcerpt.prepare` keeps the newest speech within 8,000 bytes, after an "[… earlier speech omitted …]" line that counts toward the limit.
+  - It cuts at a line start when one is near the cut point. Otherwise it cuts inside the line, at a word or a Unicode scalar boundary, so a long question followed by a short reply is kept. The search for a space never reaches the next line.
+  - The prompt uses it at every size, so a small local window shortens the transcript from the oldest end, and each cut is redacted again.
+  - Past the other references' floor, the transcript alone shrinks once more, to 125 bytes. For ordinary speech, nothing answered before is refused now; text dense in control characters can still need more room.
+- **Redaction (`Prompt.redact`, used for the question, transcript, OCR text, profile and earlier turns, local and cloud):**
+  - It repeats until nothing changes, and run-together AWS key IDs are one match. One pass used to leave all but the first unmasked.
+  - Tokens and keywords glued to Hindi or Chinese text are masked. Nothing changes after an ASCII letter, digit or underscore.
+  - Bearer takes any horizontal space (no-break, ideographic, thin) and crosses one line break only into a token of 20 or more characters, so a wrapped header is masked and the next transcript line's speaker label survives. **Given up on purpose:** a value after a blank line, or a wrapped value shorter than 20 characters, is no longer masked.
+  - Keywords run before tokens, and a keyword's value may start with a Bearer scheme, so "Bearer password=…" and "secret: Bearer …" are both masked.
+  - Email addresses are matched in linear time. A long run without "@", such as a base64 blob in OCR text, took quadratic time before.
+- **Unchanged:** INFE-4 (the transcript still gets only this lighter filter, not the screen redaction). An unterminated private-key header still masks everything after it, including later speech; a test pins this.
+
+**Verification:**
+- 21 new unit tests (`TranscriptExcerptTests`, `PromptRedactionTests`), nothing external.
+- Full suite on the final tree: 208 tests, 203 passed, 5 skipped (opt-in), 0 failed, 0 warnings. Each of the four code commits was built and its full suite run on its own in a clone; `87252b0` adds one test.
+- Mutation check on the final code (`87252b0`): 33 mutants, all caught. A pre-push fact-check showed that an earlier claim, that M2 (skipping the up-front preparation) changed no output, was wrong: it leaked a token's tail. `87252b0` adds the test that catches it. A 34th mutant targeted a redundant condition, which was removed.
+- Three independent review rounds with adversarial verifiers confirmed 12, 16 and 4 findings (the first round's record was lost when `/tmp` was cleared). All are fixed or documented here. The last round found that running keywords first leaked "secret: Bearer <token>", and that the 125-byte floor could still drop the question; both are fixed and tested.
+
+**How the work was split:** Codex's unreviewed batch was committed unchanged as `629c605` on the local branch `codex/unreviewed-2026-12-01`, so `main` could move on. The `/tmp` scratch area was cleared by a reboot during this work; the step was rebuilt in the repository.
+
+## DESK-24: close and quit ask first (`40d85a1`)
+
+DESK-24: closing the studio window or quitting now asks first when the session has work. It is committed in `40d85a1` and on GitHub, but **not checked on screen**. The owner confirmed the decision in Claude Code on 2026-11-30 ("Yes, build it"), after a reply first recorded in Codex's session.
 
 **Behaviour:**
 - **Work** is whatever "End session" would discard:
@@ -335,6 +360,8 @@ Codex changed 24 tracked files and added 18 new ones without committing them (02
 
 ## Latest successful build
 
+2026-12-01: `bash scripts/swift.sh build --build-tests` succeeds with 0 warnings on `87252b0`, on `2519211`, and on each of `ed8cc83`, `2e998c1` and `9546b18` in a clone. The app bundle was not rebuilt for this step.
+
 2026-11-30 at 20:12, on the tree later committed unchanged as `40d85a1`: `bash scripts/swift.sh build` and `./scripts/build-app.sh` succeed with 0 warnings, and `dist/NEXUS AI.app` passes `codesign --verify --strict`.
 
 Earlier, Swift 6.4.2 with the Xcode 27.2 SDK: `99627c5` builds with 0 warnings in the real folder. In a scratch clone, each commit from `ed61bf5` to `325aefa` also built with 0 warnings. `c6ed738` adds only documents and scripts, and was not built.
@@ -347,6 +374,8 @@ Earlier the same day:
 - **Not verified on screen yet:** visual appearance of the updated Liquid Glass UI in the running app window.
 
 ## Latest verified tests
+
+2026-12-01, `bash scripts/swift.sh test` on `87252b0`: 208 tests, 203 passed, 5 skipped, 0 failed, 0 warnings. The same five opt-in tests are skipped.
 
 2026-11-30 at 20:12, `bash scripts/swift.sh test` in the real folder, on the tree later committed unchanged as `40d85a1`: 187 tests, 182 passed, 5 skipped, 0 failed, 0 warnings. The same five opt-in tests are skipped.
 
@@ -377,10 +406,18 @@ Earlier on 2026-11-30, inside the terminal sandbox (`./scripts/swift.sh test --d
 
 ## Recent commits
 
-Commits after `03a1771` are local; none is pushed.
+Everything on `main` up to the DESK-R1 step 1 documentation commits is on GitHub (`origin/main`).
 
 | Commit | Summary |
 |---|---|
+| `87252b0` | Test that a token masked by the first transcript cut stays masked |
+| `2519211` | Shorten the transcript newest-first in the prompt (INFE-3, DATA-1) |
+| `9546b18` | Keep the newest speech when a transcript excerpt is clipped (INFE-3) |
+| `2e998c1` | Match email addresses in linear time |
+| `ed8cc83` | Mask run-together secrets, secrets after non-Latin text and wrapped Bearer headers |
+| `594113f` | Record DESK-24 in the handover, status, roadmap and threat model |
+| `40d85a1` | Ask before closing the studio or quitting discards session work (DESK-24) |
+| `ab71030` | Record the review of Codex's 14:06 changes and the DATA-6/DATA-7 fixes |
 | `99627c5` | Refuse unshared attachments on every cloud request and withhold turns derived from them (DATA-6, DATA-7; started by Codex) |
 | `ae903ea` | Record the reviewed commits in the handover, status and roadmap |
 | `c6ed738` | Add governance, privacy, security and packaging documents (Codex; threat model corrected, PACK-2) |
@@ -438,7 +475,7 @@ See [DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md). The next items in order:
 | ID | Summary |
 |---|---|
 | STO-2 | The vault key is in the file-based login keychain, which Time Machine backs up. Older backups therefore still hold both the database and its key. Needs the data-protection keychain and a signed build. |
-| DESK-R1 | "Answer spoken question" sends the whole rolling transcript without review; the cloud toggle calls it "reviewed". The newest question can be clipped (INFE-3). |
+| DESK-R1 | "Answer spoken question" sends the rolling transcript without review; the cloud toggle calls it "reviewed". Clipping now keeps the newest question (INFE-3, `9546b18`, `2519211`). |
 | CAPT-1 | The new speech gate can learn a steady voice as noise with ~100 ms packets (unmeasured on real audio). |
 | CRIT-1 | Withdrawing cloud consent during a slow local attempt does not stop the hybrid fallback (pre-existing). |
 | DESK-22 | Saving a profile replaces an existing unreadable profile without asking. The old row is recoverable only with its old key. |
@@ -464,6 +501,7 @@ Fixed:
   - DESK-18: answers render as plain text, so links in model output are not clickable. Not checked on screen.
 - PACK-2 and PACK-3 (false threat-model claims) in `c6ed738`.
 - DATA-6 (the plain cloud route dropped unshared attachments) and DATA-7 (earlier turns repeated unshared content) in `99627c5`, with 6 mocked tests and 11 mutations.
+- INFE-3 and DATA-1 (clipping could drop the newest question) in `9546b18` and `2519211`. Prompt redaction gaps (run-together tokens, tokens after non-Latin text, Bearer swallowing the next line, quadratic email matching) in `ed8cc83` and `2e998c1`.
 
 ## Outstanding dependencies and blockers
 
@@ -474,21 +512,30 @@ Fixed:
 
 ## Exact next steps (Phase 2, rest)
 
-1. **DESK-R1:** let the user review or select the transcript before "Answer spoken question" sends it, and keep the reviewed image.
-   - Clip newest-first with `TranscriptExcerpt.prepare` (INFE-3), and send exactly what the user reviewed.
-   - Do not refuse a transcript the redactor or the clip changes, as Codex's version did; show the result instead.
-   - History should keep the reviewed question, not the transcript.
-2. **Owner checks on screen:** DESK-24 (the seven checks in "Last completed task"), DESK-23 (window close) and INFE-1 (Models pickers).
+1. **DESK-R1, steps 2–7** (step 1 is done). The judged design from 2026-11-30:
+   - Step 2: send the reviewed question in its own untrusted JSON field `spokenQuestion`, keep the app's own text in `question` (INT-3), shrink the transcript last, and add " · transcript shortened" to the route label.
+   - Step 3: `CaptureController` publishes its utterances as `TranscriptLine`s (the CAP-8 seam).
+   - Step 4: a pure `SpokenQuestionReview` model: anchor on the newest question-like line (system audio first), tick the line and up to 2 before and 1 after from the same source, fit within 8,000 bytes.
+   - Step 5: `Workspace` wiring: consent, the reviewed image (DESK-R3), history keeps the reviewed question, End session and DESK-24's question clear it.
+   - Step 6: the review card on the Live page; remove the one-click path; the owner's on-screen checks.
+   - Step 7: mutation check, independent review, documents.
+   - Owner choices proposed, to confirm before step 4: an inline card rather than a sheet; ticked lines as above; the card stays open after sending with "Answer again"; ⌘↩ answers the review while it is open.
+   - Do not refuse a transcript the redactor or the clip changes, as Codex's sheet does; show the result instead.
+2. **Owner checks on screen:** DESK-24 (the seven checks in "DESK-24: close and quit ask first"), DESK-23 (window close) and INFE-1 (Models pickers).
 3. **Live tests:**
    - Re-run the live Ollama test, which predates INFE-1: `NEXUS_LIVE_OLLAMA=1 ./scripts/swift.sh test --filter LiveOllamaTests`.
    - Reproduce Codex's live container run and record it here: `NEXUS_VERIFY_LIVE=full` (see CLAUDE.md). Add `NEXUS_VERIFY_BENCHMARK=1` for the latency benchmark. `testLiveGeneratedEdgeCases` has never run.
 4. **DATA-8 and DATA-9:** report withheld turns in the route label, and tag answers only with the sources actually sent.
-5. **Push only if the owner asks.** `main` is 13 commits ahead of `origin/main` (`03a1771`).
+5. **Push only when the owner asks.** The owner asked on 2026-12-01 for verified commits to be pushed as separate contributions. Never force-push.
 
-**Codex may resume.** Its main session stopped on a usage limit at 14:06; Codex said to try again at 7:01 PM. As of 21:14 it had written nothing since.
-- It already holds the reply approving a short local capture test.
-- It said it would next prioritise transcript review, the nine-language runner and a tested installer, which overlaps DESK-R1.
-- Before starting DESK-R1, check `git status` and agree with the owner which agent does it.
+**Codex's branch.** Codex wrote 22 files between 23:48 on 2026-11-30 and 01:11 on 2026-12-01, then stopped on a usage limit. The owner reported it as Codex's weekly limit, and Codex's log says to try again on 2026-12-06. They are kept unchanged and unreviewed as `629c605` on the local branch `codex/unreviewed-2026-12-01`, not pushed:
+- its own spoken-question sheet (overlaps DESK-R1; history keeps the placeholder, and it refuses when redaction changes the text)
+- cancelling a running answer when consent or cloud settings narrow (part of CRIT-1)
+- `CaptureController.acceptsSelection` and capture acceptance benchmarks
+- VERI-3 started (`HostMountInventory.swift`), possibly unfinished
+- a GitHub Actions workflow and `.gitleaksignore` (needs an owner decision: the workflow would run on every push to the public repository), and `build-app.sh` and `package-dmg.sh` changes
+- a live-run record (`benchmarks/results/2026-12-01-live-runs.md`): the live Ollama test, the full live verifier and the inference benchmark all passed on 2026-12-01, run by Codex on a tree with its own changes
+Review it as before, then take the good parts in separate commits. Before Codex works again, agree with the owner which agent owns which files.
 
 `docs/ASSIGNMENT-DRAFT.md` stays uncommitted at the owner's choice, until counsel has reviewed it.
 
@@ -511,3 +558,5 @@ Fixed:
 | 2026-11-30 | OpenAI Codex | At 14:06, uncommitted changes to four files: transcript refusal and newest-first clipping, cloud refusal of unshared attachments, per-turn sources, two opt-in live verifier tests. Ran the live container tests (all nine languages) and the latency benchmark in its own session; not reproduced. A recorded reply answered its two questions; its turn then stopped on a usage limit. |
 | 2026-11-30 | Claude Code | Reviewed Codex's 14:06 changes (4 reviewers with adversarial verifiers, a probe, a scratch build): the transcript part broke "Answer spoken question" and 1 test, and the removed INFE-1 message failed another. Kept the DATA-6 and DATA-7 fixes, removed the transcript refusal, restored the INFE-1 message, added 6 mocked tests (11 mutations). Committed in `99627c5`. Suite 155 passed, 5 skipped. Not pushed. |
 | 2026-11-30 | Claude Code | DESK-24: closing the studio window or quitting asks first when the session has work. Owner decision confirmed. Three designs and a judge; built in a scratch clone; 27 mocked tests; 29 mutations (28 caught, 1 equivalent); independent review (9 confirmed findings fixed or recorded). Suite 182 passed, 5 skipped. App bundle rebuilt. Committed in `40d85a1` after the owner's OK; not checked on screen. Not pushed. |
+| 2026-12-01 | OpenAI Codex | 23:48–01:11: wrote its own spoken-question sheet, consent cancellation, VERI-3 start, a CI workflow, script changes and a live-run record (live Ollama test, full verifier and inference benchmark passed). Stopped on a usage limit. Uncommitted; kept as `629c605` on a local branch. |
+| 2026-12-01 | Claude Code | Preserved Codex's batch on `codex/unreviewed-2026-12-01`. DESK-R1 step 1: newest-first transcript clipping and prompt redaction fixes, 21 unit tests, three review rounds (12, 16 and 4 confirmed findings), mutation check. Four code commits `ed8cc83`–`2519211`, each built and tested on its own, a test commit `87252b0` after a pre-push fact-check, and documents; pushed to GitHub. |
