@@ -25,7 +25,7 @@ let package = Package(
         .testTarget(name: "NexusVerificationTests", dependencies: ["NexusVerification"]),
         .testTarget(
             name: "NexusDesktopTests",
-            dependencies: ["NexusDesktop", "NexusIntelligence", "NexusStorage", "NexusVerification"]
+            dependencies: ["NexusDesktop", "NexusCapture", "NexusIntelligence", "NexusStorage", "NexusVerification"]
         )
     ]
 )
