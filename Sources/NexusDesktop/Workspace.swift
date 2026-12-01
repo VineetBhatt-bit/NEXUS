@@ -291,17 +291,118 @@ final class Workspace: ObservableObject {
             message = "Confirm that live assistance is authorized."
             return
         }
+        // The review counts as answered only when an answer to it arrives: a request refused or
+        // failed before then leaves it unanswered, and ⌘↩ still answers it.
+        let reviewID = review.id
         submit(Self.spokenPrompt, as: mode, page: .live, image: capture.frozenJPEG,
-               transcript: review.excerpt, spokenQuestion: review.sentQuestion)
+               transcript: review.excerpt, spokenQuestion: review.sentQuestion) { [weak self] _ in
+            guard let self, self.spokenReview?.id == reviewID else {
+                return
+            }
+            self.spokenReview?.markAnswered()
+        }
     }
 
-    func ask(_ prompt: String, as interviewMode: InterviewMode, page origin: Page,
-             image: Data? = nil, transcript: String = "") {
-        submit(prompt, as: interviewMode, page: origin, image: image, transcript: transcript, spokenQuestion: "")
+    /// ⌘↩ answers the spoken-question review instead of the typed question while a review is
+    /// open and not yet answered (the owner's choice, 2026-12-02).
+    var returnAnswersSpokenReview: Bool {
+        guard let review = spokenReview else {
+            return false
+        }
+        return review.answeredAt == nil
+    }
+
+    /// The OCR text a Live request would attach now: the selected region's text, if its switch is on.
+    var attachedScreenText: String {
+        useOCR ? [capture.screenSummary, capture.screenText].joined(separator: "\n") : ""
+    }
+
+    /// Whether a Live request would attach OCR text now. Blank text is never attached (DESK-20).
+    var attachesScreenText: Bool {
+        !attachedScreenText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// How many earlier Live turns a spoken request would carry on its first route: all of the last
+    /// four locally and in Hybrid, only those the cloud may receive in Cloud mode (DATA-7).
+    var spokenEarlierTurnsSent: Int {
+        let turns = answers.turns(for: .live).suffix(RequestBuilder.historyLimit)
+        guard config.mode == .cloud else {
+            return min(turns.count, 4)
+        }
+        return min(turns.filter { $0.isShareable(in: config.cloudContext) }.count, 4)
+    }
+
+    /// What the review card points out before a spoken question goes to the cloud: cloud consent
+    /// that is off, the sharing switches its attachments need (DATA-6), and earlier turns that
+    /// will be left out (DATA-7). A local request has none.
+    var spokenSharingWarnings: [String] {
+        guard config.mode != .local else {
+            return []
+        }
+        let hybrid = config.mode == .hybrid
+        guard config.cloudConsent else {
+            return [hybrid
+                ? "Hybrid inference will not fall back to the cloud: cloud processing is off for this session."
+                : "The cloud will refuse it: cloud processing is off for this session."]
+        }
+        let lead = hybrid ? "If this falls back to the cloud, it" : "The cloud"
+        let context = config.cloudContext
+        var sources: [ContextSource] = [.transcript]
+        if useImage && capture.frozenJPEG != nil {
+            sources.append(.image)
+        }
+        if attachesScreenText {
+            sources.append(.screen)
+        }
+        if useProfile && !saved.sessionProfile.isEmpty {
+            sources.append(.resume)
+        }
+        var warnings = sources.filter { !context.contains($0) }.map(Self.needsSwitch(lead))
+        let turns = answers.turns(for: .live).suffix(RequestBuilder.historyLimit)
+        let withheld = turns.filter { !$0.isShareable(in: context) }
+        if let note = Self.withheldTurnsNote(Array(withheld), context: context, hybrid: hybrid) {
+            warnings.append(note)
+        }
+        return warnings
+    }
+
+    /// Why earlier Live turns will be left out of a cloud request, or nil when none are.
+    private static func withheldTurnsNote(_ withheld: [InterviewTurn], context: Set<ContextSource>,
+                                          hybrid: Bool) -> String? {
+        guard !withheld.isEmpty else {
+            return nil
+        }
+        let subject: String
+        let reason: String
+        if !context.contains(.history) {
+            subject = "earlier Live turns are"
+            reason = "\u{201C}Allow earlier turns in cloud requests\u{201D} is off"
+        } else {
+            let needed = withheld.reduce(into: Set<ContextSource>()) { $0.formUnion($1.sources ?? []) }
+            let switches = ContextSource.allCases.filter { needed.contains($0) && !context.contains($0) }.map {
+                "\u{201C}Allow " + $0.sharingLabel + " in cloud requests\u{201D}"
+            }
+            subject = withheld.count == 1 ? "1 earlier Live turn is" : "\(withheld.count) earlier Live turns are"
+            reason = (withheld.count == 1 ? "it needs " : "they need ") + switches.joined(separator: " and ")
+        }
+        let sentence = subject + " left out of cloud requests: " + reason + "."
+        if hybrid {
+            return "If this falls back to the cloud, " + sentence
+        }
+        return sentence.prefix(1).uppercased() + sentence.dropFirst()
+    }
+
+    private static func needsSwitch(_ lead: String) -> (ContextSource) -> String {
+        { source in lead + " needs \u{201C}Allow " + source.sharingLabel + " in cloud requests\u{201D}." }
+    }
+
+    func ask(_ prompt: String, as interviewMode: InterviewMode, page origin: Page, image: Data? = nil) {
+        submit(prompt, as: interviewMode, page: origin, image: image, transcript: "", spokenQuestion: "")
     }
 
     private func submit(_ prompt: String, as interviewMode: InterviewMode, page origin: Page,
-                        image: Data?, transcript: String, spokenQuestion: String) {
+                        image: Data?, transcript: String, spokenQuestion: String,
+                        onAnswer: (@MainActor (String) -> Void)? = nil) {
         guard !answers.busy, !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         if interviewMode == .live && !authorized {
             message = "Confirm that live assistance is authorized."
@@ -310,7 +411,7 @@ final class Workspace: ObservableObject {
         guard let requestOrigin = origin.requestOrigin else { return }
         // The Live page's switches attach context to Live requests only (DESK-6).
         let attachments = LiveAttachments(
-            screen: useOCR ? [capture.screenSummary, capture.screenText].joined(separator: "\n") : "",
+            screen: attachedScreenText,
             image: useImage ? image : nil,
             profile: useProfile ? saved.sessionProfile : "",
             transcript: transcript,
@@ -327,6 +428,8 @@ final class Workspace: ObservableObject {
         )
         if origin == .mock {
             request.onAnswer = mock.reviewRecorder()
+        } else {
+            request.onAnswer = onAnswer
         }
         answers.ask(request)
     }

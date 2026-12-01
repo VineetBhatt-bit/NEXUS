@@ -10,6 +10,8 @@ import NexusIntelligence
 /// transcript, and the exact excerpt after redaction and fitting. Speech that arrives later
 /// is never added; `newerSpeech(in:)` only counts it.
 struct SpokenQuestionReview: Equatable {
+    /// Tells this review apart from a later one, so an answer is credited to the review it was for.
+    let id = UUID()
     /// The frozen lines, oldest first. Lines without text are left out.
     let lines: [TranscriptLine]
     let frozenAt: Date
@@ -18,13 +20,19 @@ struct SpokenQuestionReview: Equatable {
     private(set) var selected: Set<TranscriptLine.ID>
     /// The question the user can edit. It is sent redacted, as `sentQuestion`. It is redacted on
     /// its own, so a mask that depends on the neighbouring line applies to the excerpt only.
-    var question: String
+    var question: String {
+        didSet {
+            answeredAt = nil
+        }
+    }
     /// What will be sent as the transcript: the selected lines that fit, redacted and clipped.
     private(set) var excerpt = ""
     /// Selected lines dropped, oldest first, so the excerpt fits within 8,000 bytes.
     private(set) var leftOutToFit: Set<TranscriptLine.ID> = []
     /// Whether redaction replaced anything in the excerpt.
     private(set) var hasMaskedText = false
+    /// When an answer to exactly this question and excerpt last arrived, or nil. Any edit clears it.
+    private(set) var answeredAt: Date?
 
     /// Nil when no line has text. An unknown `anchor` falls back to the detected one. A repeated
     /// line ID keeps its first line.
@@ -108,6 +116,11 @@ struct SpokenQuestionReview: Equatable {
         refresh()
     }
 
+    /// Records that an answer to the review as it stands arrived, so the card offers to ask again.
+    mutating func markAnswered(at date: Date = Date()) {
+        answeredAt = date
+    }
+
     /// How many lines in `current` hold speech the review does not: new lines, or lines whose
     /// text changed since the freeze. A line that only became final is not newer speech.
     func newerSpeech(in current: [TranscriptLine]) -> Int {
@@ -151,6 +164,7 @@ struct SpokenQuestionReview: Equatable {
             }
             count = low
         }
+        answeredAt = nil
         let keptIDs = Set(others.suffix(count).map(\.id)).union([anchor])
         leftOutToFit = selected.subtracting(keptIDs)
         excerpt = TranscriptExcerpt.prepare(text(keepingNewest: count))

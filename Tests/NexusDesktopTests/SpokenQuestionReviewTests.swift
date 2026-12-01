@@ -36,6 +36,23 @@ final class SpokenQuestionReviewTests: XCTestCase {
         XCTAssertEqual(SpokenQuestionReview(lines: statements)?.anchor, statements[1].id, "Else the newest line")
     }
 
+    func testAnsweringIsRecordedAndAnyEditClearsIt() throws {
+        let lines = [system("We use Postgres."), system("What is a heap?")]
+        var review = try XCTUnwrap(SpokenQuestionReview(lines: lines))
+        XCTAssertNil(review.answeredAt)
+        let when = Date(timeIntervalSince1970: 1_800_000_000)
+        review.markAnswered(at: when)
+        XCTAssertEqual(review.answeredAt, when)
+        review.question = "What is a min-heap?"
+        XCTAssertNil(review.answeredAt, "An edited question has not been answered")
+        review.markAnswered(at: when)
+        review.setSelected(lines[0].id, false)
+        XCTAssertNil(review.answeredAt, "Nor has a changed selection")
+        review.markAnswered(at: when)
+        review.useAsQuestion(lines[0].id)
+        XCTAssertNil(review.answeredAt, "Nor a different question line")
+    }
+
     func testWithoutAQuestionLineTheQuestionIsNeverBlank() throws {
         let review = try XCTUnwrap(SpokenQuestionReview(lines: [microphone("Sure, I can do that.")]))
         XCTAssertEqual(review.question, "Sure, I can do that.")

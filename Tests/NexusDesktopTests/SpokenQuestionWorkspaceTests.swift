@@ -261,6 +261,136 @@ final class SpokenQuestionWorkspaceTests: WorkspaceTestCase {
         XCTAssertEqual(workspace.answers.current.map(\.question), ["What is a heap?"])
     }
 
+    func testAnAnswerMarksTheReviewAndHandsBackTheShortcut() async throws {
+        let engine = FakeEngine()
+        let workspace = authorizedWorkspace(engine: engine)
+        XCTAssertFalse(workspace.returnAnswersSpokenReview, "With no review, ⌘↩ answers the typed question")
+        hear(workspace, "What is a heap?")
+        workspace.reviewSpokenQuestion()
+        XCTAssertNil(try XCTUnwrap(workspace.spokenReview).answeredAt)
+        XCTAssertTrue(workspace.returnAnswersSpokenReview, "An unanswered review takes ⌘↩")
+        workspace.answerSpokenQuestion()
+        await finish(workspace)
+        XCTAssertNotNil(try XCTUnwrap(workspace.spokenReview).answeredAt)
+        XCTAssertFalse(workspace.returnAnswersSpokenReview, "Once answered, ⌘↩ goes back to the typed question")
+        workspace.spokenReview?.question = "What is a min-heap?"
+        XCTAssertTrue(workspace.returnAnswersSpokenReview, "An edited review is unanswered again")
+
+        // A refused or failed request leaves the review unanswered.
+        let failing = FakeEngine()
+        await failing.set(failure: InferenceFailure.cloudDisabled)
+        let refused = authorizedWorkspace(engine: failing)
+        hear(refused, "What is a trie?")
+        refused.reviewSpokenQuestion()
+        refused.answerSpokenQuestion()
+        await finish(refused)
+        XCTAssertNil(try XCTUnwrap(refused.spokenReview).answeredAt)
+        XCTAssertTrue(refused.returnAnswersSpokenReview)
+
+        // An answer that arrives after the review was replaced is not credited to the new one.
+        let held = makeHeldEngine()
+        let replaced = authorizedWorkspace(engine: held)
+        hear(replaced, "What is a graph?")
+        replaced.reviewSpokenQuestion()
+        replaced.answerSpokenQuestion()
+        try await waitUntil { await held.isHolding(0) }
+        hear(replaced, "What is a tree?")
+        replaced.reviewSpokenQuestion()
+        await held.release(0)
+        await finish(replaced)
+        XCTAssertNil(try XCTUnwrap(replaced.spokenReview).answeredAt, "The new review was never answered")
+    }
+
+    func testSharingWarningsNameEveryMissingSwitch() async throws {
+        let workspace = authorizedWorkspace()
+        hear(workspace, "What is a heap?")
+        workspace.reviewSpokenQuestion()
+        XCTAssertEqual(workspace.spokenSharingWarnings, [], "Local inference needs no sharing")
+
+        var cloud = workspace.config
+        cloud.mode = .cloud
+        cloud.cloudConsent = false
+        workspace.config = cloud
+        XCTAssertEqual(workspace.spokenSharingWarnings,
+                       ["The cloud will refuse it: cloud processing is off for this session."])
+        cloud.mode = .hybrid
+        workspace.config = cloud
+        XCTAssertEqual(workspace.spokenSharingWarnings,
+                       ["Hybrid inference will not fall back to the cloud: cloud processing is off for this session."])
+
+        cloud.mode = .cloud
+        cloud.cloudConsent = true
+        cloud.cloudContext = []
+        workspace.config = cloud
+        let needs = { (label: String) in "The cloud needs \u{201C}Allow " + label + " in cloud requests\u{201D}." }
+        XCTAssertEqual(workspace.spokenSharingWarnings, [needs("reviewed transcript")])
+
+        // Present but switched off, or blank: not attached, so not named.
+        workspace.capture.frozenJPEG = Data([0xff, 0xd8])
+        workspace.saved.sessionProfile = "Profile"
+        workspace.capture.screenText = "  \n "
+        workspace.useOCR = true
+        XCTAssertEqual(workspace.spokenSharingWarnings, [needs("reviewed transcript")])
+
+        workspace.useImage = true
+        workspace.useProfile = true
+        workspace.capture.screenText = "OCR line"
+        XCTAssertEqual(workspace.spokenSharingWarnings, [needs("reviewed transcript"), needs("reviewed image"),
+                                                         needs("attached OCR text"), needs("confirmed profile")])
+
+        cloud.cloudContext = [.transcript, .image, .screen, .resume]
+        cloud.mode = .hybrid
+        workspace.config = cloud
+        XCTAssertEqual(workspace.spokenSharingWarnings, [], "Every attachment is shared")
+        cloud.cloudContext = [.image, .screen, .resume]
+        workspace.config = cloud
+        XCTAssertEqual(workspace.spokenSharingWarnings,
+                       ["If this falls back to the cloud, it needs \u{201C}Allow reviewed transcript in cloud "
+                        + "requests\u{201D}."])
+    }
+
+    func testWarningsAndTheCardNameEarlierTurnsTheCloudLeavesOut() async throws {
+        let workspace = authorizedWorkspace()
+        workspace.saved.sessionProfile = "Profile"
+        workspace.useProfile = false
+        workspace.ask("What is a queue?", as: .technical, page: .live)
+        await finish(workspace)
+        workspace.useProfile = true
+        workspace.ask("What is a stack?", as: .technical, page: .live)
+        await finish(workspace)
+        workspace.useProfile = false
+        XCTAssertEqual(workspace.spokenEarlierTurnsSent, 2, "Locally both earlier turns are sent")
+
+        var cloud = workspace.config
+        cloud.mode = .cloud
+        cloud.cloudConsent = true
+        cloud.cloudContext = [.transcript]
+        workspace.config = cloud
+        XCTAssertEqual(workspace.spokenEarlierTurnsSent, 0)
+        XCTAssertEqual(workspace.spokenSharingWarnings,
+                       ["Earlier Live turns are left out of cloud requests: \u{201C}Allow earlier turns in cloud "
+                        + "requests\u{201D} is off."])
+
+        cloud.cloudContext = [.transcript, .history]
+        workspace.config = cloud
+        XCTAssertEqual(workspace.spokenEarlierTurnsSent, 1, "The turn that used the profile is withheld (DATA-7)")
+        XCTAssertEqual(workspace.spokenSharingWarnings,
+                       ["1 earlier Live turn is left out of cloud requests: it needs \u{201C}Allow confirmed profile "
+                        + "in cloud requests\u{201D}."])
+
+        // A later turn carried the profile turn as history, so it is derived from the profile too.
+        cloud.mode = .local
+        workspace.config = cloud
+        workspace.ask("What is a deque?", as: .technical, page: .live)
+        await finish(workspace)
+        cloud.mode = .cloud
+        workspace.config = cloud
+        XCTAssertEqual(workspace.spokenEarlierTurnsSent, 1, "Only the turn before the profile is sent")
+        XCTAssertEqual(workspace.spokenSharingWarnings,
+                       ["2 earlier Live turns are left out of cloud requests: they need \u{201C}Allow confirmed "
+                        + "profile in cloud requests\u{201D}."])
+    }
+
     func testClosingOrQuittingWithOnlyAReviewAsksFirst() {
         let answers = ExitAnswers(false)
         let workspace = makeWorkspace(confirmExit: answers.ask)

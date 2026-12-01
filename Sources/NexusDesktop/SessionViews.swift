@@ -420,6 +420,10 @@ struct LivePanel: View {
                 }
             }
 
+            if let review = studio.spokenReview {
+                SpokenQuestionCard(capture: capture, review: review)
+            }
+
             Card("Question", glow: NexusTheme.mint) {
                 ViewThatFits(in: .horizontal) {
                     HStack {
@@ -470,10 +474,12 @@ struct LivePanel: View {
                         }
                     }
                     .glassProminentButton()
-                    .keyboardShortcut(.return, modifiers: .command)
+                    // While a spoken question waits for review, ⌘↩ answers it instead (DESK-R1).
+                    .keyboardShortcut(studio.returnAnswersSpokenReview ? nil : .generateShortcut)
                     .disabled(studio.busy || studio.question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
 
-                    Text(studio.config.mode.rawValue + " inference · ⌘↩")
+                    Text(studio.config.mode.rawValue + " inference"
+                         + (studio.returnAnswersSpokenReview ? " · ⌘↩ answers the spoken question" : " · ⌘↩"))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -585,11 +591,12 @@ struct LivePanel: View {
                         Label("Live transcript", systemImage: "text.bubble")
                             .font(.subheadline.weight(.medium))
                         Spacer()
-                        Button("Answer spoken question") {
-                            studio.ask("Answer the interview question in the attached transcript.",
-                                       as: studio.mode, page: .live, transcript: capture.transcript)
+                        // Reviewing sends nothing, so it is allowed while an answer runs (DESK-R1).
+                        Button(studio.spokenReview == nil ? "Review spoken question…" : "Review again…") {
+                            studio.reviewSpokenQuestion()
                         }
-                        .disabled(studio.busy || !studio.authorized)
+                        .disabled(!studio.authorized)
+                        .help("Freeze the transcript for review. Nothing is sent. An open review is replaced.")
                         .font(.caption)
                         .glassSecondaryButton()
                         .controlSize(.small)

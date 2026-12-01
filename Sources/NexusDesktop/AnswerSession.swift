@@ -195,7 +195,8 @@ final class AnswerSession: ObservableObject {
         conversation.removeAll { $0.id == id }
     }
 
-    /// The earlier turns a request from `origin` would carry. For tests.
+    /// The earlier turns of this session from `origin`, before any cloud filtering. The spoken-question
+    /// review card and tests read them.
     func turns(for origin: RequestOrigin) -> [InterviewTurn] {
         conversation.filter { $0.origin == origin }.map(\.turn)
     }

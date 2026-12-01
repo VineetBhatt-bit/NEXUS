@@ -161,7 +161,8 @@ public final class CaptureController: ObservableObject {
     @Published public private(set) var transcript = ""
     /// The utterances behind `transcript`, oldest first, at most 64.
     @Published public private(set) var lines: [TranscriptLine] = []
-    @Published public private(set) var screenText = ""
+    /// OCR text from the selected region. Tests set it through `@testable import`.
+    @Published public internal(set) var screenText = ""
     @Published public private(set) var screenSummary = ""
     /// The still the user froze for review. Tests set it through `@testable import`.
     @Published public internal(set) var frozenJPEG: Data?
