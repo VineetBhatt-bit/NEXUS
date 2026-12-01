@@ -1,0 +1,275 @@
+// Copyright (c) 2026 Vineet Bhatt
+//
+// Spoken-question wiring tests (DESK-R1 step 5). Mocked: a fake answer engine and a temporary
+// vault stand in for Ollama and the real vault, and speech is fed straight to the capture
+// controller, so no microphone, recognizer, model or network is involved.
+import Foundation
+import XCTest
+@testable import NexusCapture
+@testable import NexusDesktop
+import NexusIntelligence
+
+@MainActor
+final class SpokenQuestionWorkspaceTests: WorkspaceTestCase {
+    private func hear(_ workspace: Workspace, _ text: String, from source: String = TranscriptLine.systemAudio) {
+        let update = TranscriptUpdate(segment: UUID(), text: text, language: "en-US", final: true)
+        workspace.capture.receive(update, source: source)
+    }
+
+    private func authorizedWorkspace(engine: any AnswerEngine = FakeEngine()) -> Workspace {
+        let workspace = makeWorkspace(engine: engine)
+        workspace.authorized = true
+        return workspace
+    }
+
+    func testReviewingSendsNothingAndNeedsConsent() async {
+        let engine = FakeEngine()
+        let workspace = makeWorkspace(engine: engine)
+        hear(workspace, "What is a heap?")
+        workspace.reviewSpokenQuestion()
+        XCTAssertNil(workspace.spokenReview, "No review without consent")
+        XCTAssertEqual(workspace.message, "Confirm that live assistance is authorized.")
+
+        workspace.authorized = true
+        workspace.reviewSpokenQuestion()
+        XCTAssertEqual(workspace.spokenReview?.question, "What is a heap?")
+        await finish(workspace)
+        let requests = await engine.requests
+        XCTAssertTrue(requests.isEmpty, "Reviewing sends nothing")
+
+        let silent = authorizedWorkspace()
+        silent.reviewSpokenQuestion()
+        XCTAssertNil(silent.spokenReview)
+        XCTAssertEqual(silent.message, "Nothing has been heard yet.")
+    }
+
+    func testAnsweringSendsExactlyTheReviewedQuestionAndExcerpt() async throws {
+        let engine = FakeEngine()
+        let workspace = authorizedWorkspace(engine: engine)
+        hear(workspace, "We use Postgres.")
+        hear(workspace, "Why is the query slow?")
+        hear(workspace, "I would add an index.", from: TranscriptLine.microphone)
+        workspace.reviewSpokenQuestion()
+        let review = try XCTUnwrap(workspace.spokenReview)
+        workspace.answerSpokenQuestion()
+        await finish(workspace)
+
+        let sent = await engine.requests
+
+        let request = try XCTUnwrap(sent.last)
+        XCTAssertEqual(request.question, Workspace.spokenPrompt, "The app's own text, never speech (INT-3)")
+        XCTAssertEqual(request.spokenQuestion, review.sentQuestion)
+        XCTAssertEqual(request.transcript, review.excerpt)
+        XCTAssertEqual(request.transcript, "System audio: We use Postgres.\nSystem audio: Why is the query slow?",
+                       "The candidate's own microphone line was not ticked, so it is not sent")
+        XCTAssertNotNil(workspace.spokenReview, "The review stays, so it can be sent again")
+    }
+
+    func testSpeechAfterTheFreezeIsNotSent() async throws {
+        let engine = FakeEngine()
+        let workspace = authorizedWorkspace(engine: engine)
+        hear(workspace, "What is a trie?")
+        workspace.reviewSpokenQuestion()
+        hear(workspace, "Also, what is a heap?")
+        XCTAssertEqual(workspace.spokenReview?.newerSpeech(in: workspace.capture.lines), 1)
+        workspace.answerSpokenQuestion()
+        await finish(workspace)
+        let sent = await engine.requests
+        let request = try XCTUnwrap(sent.last)
+        XCTAssertFalse(request.transcript.contains("heap"))
+        XCTAssertEqual(request.spokenQuestion, "What is a trie?")
+    }
+
+    func testTheReviewedImageTravelsWithTheSpokenQuestion() async throws {
+        // DESK-R3: "Answer spoken question" used to drop a frozen image the user had switched on.
+        let engine = FakeEngine()
+        let workspace = authorizedWorkspace(engine: engine)
+        let jpeg = Data([0xff, 0xd8, 0xff, 0xe0])
+        workspace.capture.frozenJPEG = jpeg
+        hear(workspace, "What does this diagram show?")
+        workspace.reviewSpokenQuestion()
+        workspace.useImage = true
+        workspace.answerSpokenQuestion()
+        await finish(workspace)
+        workspace.useImage = false
+        workspace.answerSpokenQuestion()
+        await finish(workspace)
+        let requests = await engine.requests
+        XCTAssertEqual(requests.map(\.image), [jpeg, nil], "Sent when switched on, and only then")
+    }
+
+    func testHistoryKeepsTheReviewedQuestion() async throws {
+        let engine = FakeEngine()
+        let workspace = authorizedWorkspace(engine: engine)
+        let key = "sk-" + "abcdefghijklmnop"
+        hear(workspace, "Explain how " + key + " is rotated?")
+        workspace.reviewSpokenQuestion()
+        workspace.answerSpokenQuestion()
+        await finish(workspace)
+        workspace.ask("Shorter, please.", as: workspace.mode, page: .live)
+        await finish(workspace)
+
+        let asked = "Explain how [redacted] is rotated?"
+        XCTAssertEqual(workspace.answers.current.map(\.question), [asked, "Shorter, please."],
+                       "History keeps the reviewed, redacted question, not the app's request text")
+        let sent = await engine.requests
+        let followUp = try XCTUnwrap(sent.last)
+        XCTAssertEqual(followUp.history.map(\.question), [asked])
+        XCTAssertEqual(followUp.history.map(\.sources), [[.transcript]], "Withheld without transcript sharing")
+    }
+
+    func testConsentOffAndEndDiscardTheReview() {
+        let workspace = authorizedWorkspace()
+        hear(workspace, "What is a heap?")
+        workspace.reviewSpokenQuestion()
+        XCTAssertNotNil(workspace.spokenReview)
+        workspace.authorized = false
+        XCTAssertNil(workspace.spokenReview, "Withdrawing consent discards the review")
+
+        workspace.authorized = true
+        workspace.reviewSpokenQuestion()
+        workspace.end()
+        XCTAssertNil(workspace.spokenReview, "Ending the session discards it")
+
+        workspace.authorized = true
+        hear(workspace, "What is a trie?")
+        workspace.reviewSpokenQuestion()
+        workspace.discardSpokenReview()
+        XCTAssertNil(workspace.spokenReview)
+
+        // end() clears a review even when consent was already off.
+        let unauthorized = makeWorkspace()
+        hear(unauthorized, "What is a heap?")
+        unauthorized.spokenReview = SpokenQuestionReview(lines: unauthorized.capture.lines)
+        unauthorized.end()
+        XCTAssertNil(unauthorized.spokenReview)
+    }
+
+    func testAPendingReviewIsSessionWork() {
+        let workspace = authorizedWorkspace()
+        hear(workspace, "What is a heap?")
+        workspace.reviewSpokenQuestion()
+        workspace.capture.clearTranscript()
+        XCTAssertTrue(workspace.hasSessionWork, "Closing or quitting asks first while a review is open (DESK-24)")
+        workspace.discardSpokenReview()
+        XCTAssertFalse(workspace.hasSessionWork)
+    }
+
+    func testNothingIsSentWithoutConsentOrWhileAnAnswerIsRunning() async throws {
+        let engine = FakeEngine()
+        let workspace = makeWorkspace(engine: engine)
+        hear(workspace, "What is a heap?")
+        workspace.spokenReview = SpokenQuestionReview(lines: workspace.capture.lines)
+        workspace.mode = .technical
+        workspace.answerSpokenQuestion()
+        await finish(workspace)
+        let unauthorized = await engine.requests
+        XCTAssertTrue(unauthorized.isEmpty, "Consent is needed in every interview mode")
+        XCTAssertEqual(workspace.message, "Confirm that live assistance is authorized.")
+
+        workspace.authorized = true
+        workspace.reviewSpokenQuestion()
+        workspace.spokenReview?.question = "   "
+        workspace.answerSpokenQuestion()
+        await finish(workspace)
+        let blank = await engine.requests
+        XCTAssertTrue(blank.isEmpty, "A blank question is not sent")
+
+        let held = makeHeldEngine()
+        let busy = authorizedWorkspace(engine: held)
+        hear(busy, "What is a trie?")
+        busy.reviewSpokenQuestion()
+        busy.ask("A typed question", as: .technical, page: .live)
+        try await waitUntil { await held.isHolding(0) }
+        busy.answerSpokenQuestion()
+        XCTAssertEqual(busy.answers.requests, 1, "A second answer does not start while one is running")
+        await held.release(0)
+        await finish(busy)
+        XCTAssertEqual(busy.answers.current.map(\.question), ["A typed question"])
+        XCTAssertNotNil(busy.spokenReview, "The review is still there to send")
+    }
+
+    func testAnEditedQuestionIsSentAndSavedRedacted() async throws {
+        let engine = FakeEngine()
+        let workspace = authorizedWorkspace(engine: engine)
+        workspace.consentToSave = true
+        hear(workspace, "What is a heep?")
+        workspace.reviewSpokenQuestion()
+        workspace.spokenReview?.question = "What is a heap? I rotate " + "sk-" + "abcdefghijklmnop" + " weekly."
+        workspace.answerSpokenQuestion()
+        await finish(workspace)
+        let asked = "What is a heap? I rotate [redacted] weekly."
+        let sent = await engine.requests
+        XCTAssertEqual(sent.last?.spokenQuestion, asked, "The edit is what is sent, redacted")
+        XCTAssertEqual(workspace.answers.current.last?.question, asked)
+        XCTAssertEqual(workspace.history.map(\.question), [asked], "The vault keeps the redacted question")
+    }
+
+    func testAnExplicitAnchorAndTheInterviewModeAreUsed() async throws {
+        let engine = FakeEngine()
+        let workspace = authorizedWorkspace(engine: engine)
+        hear(workspace, "What is a trie?")
+        hear(workspace, "What is a heap?")
+        let first = try XCTUnwrap(workspace.capture.lines.first?.id)
+        workspace.mode = .systemDesign
+        workspace.reviewSpokenQuestion(anchor: first)
+        XCTAssertEqual(workspace.spokenReview?.question, "What is a trie?")
+        workspace.answerSpokenQuestion()
+        await finish(workspace)
+        let sent = await engine.requests
+        XCTAssertEqual(sent.last?.spokenQuestion, "What is a trie?")
+        XCTAssertEqual(sent.last?.mode, .systemDesign)
+        XCTAssertEqual(workspace.answers.current.last?.mode, InterviewMode.systemDesign.rawValue)
+
+        hear(workspace, "What is a graph?")
+        workspace.reviewSpokenQuestion()
+        XCTAssertEqual(workspace.spokenReview?.question, "What is a graph?", "Reviewing again replaces the review")
+    }
+
+    func testTheProfileSwitchAppliesAndAFollowUpCarriesNoSpeech() async throws {
+        let engine = FakeEngine()
+        let workspace = authorizedWorkspace(engine: engine)
+        workspace.saved.sessionProfile = "PROFILE-MARKER"
+        workspace.useProfile = true
+        hear(workspace, "Tell me about your last project.")
+        workspace.reviewSpokenQuestion()
+        workspace.answerSpokenQuestion()
+        await finish(workspace)
+        workspace.ask("Shorter, please.", as: workspace.mode, page: .live)
+        await finish(workspace)
+        let sent = await engine.requests
+        XCTAssertEqual(sent.first?.resume, "PROFILE-MARKER", "The Live switches apply to a spoken question")
+        XCTAssertEqual(sent.last?.spokenQuestion, "", "A typed follow-up carries no spoken question")
+        XCTAssertEqual(sent.last?.transcript, "", "Nor the excerpt")
+    }
+
+    func testAFailedAnswerCanBeSentAgain() async throws {
+        let engine = FakeEngine()
+        await engine.set(failure: InferenceFailure.invalid("Local inference is unavailable."))
+        let workspace = authorizedWorkspace(engine: engine)
+        hear(workspace, "What is a heap?")
+        workspace.reviewSpokenQuestion()
+        workspace.answerSpokenQuestion()
+        await finish(workspace)
+        XCTAssertNotNil(workspace.spokenReview, "The review survives a failure")
+        XCTAssertTrue(workspace.answers.current.isEmpty)
+        await engine.set(failure: nil)
+        workspace.answerSpokenQuestion()
+        await finish(workspace)
+        let sent = await engine.requests
+        XCTAssertEqual(sent.count, 2)
+        XCTAssertEqual(workspace.answers.current.map(\.question), ["What is a heap?"])
+    }
+
+    func testClosingOrQuittingWithOnlyAReviewAsksFirst() {
+        let answers = ExitAnswers(false)
+        let workspace = makeWorkspace(confirmExit: answers.ask)
+        workspace.authorized = true
+        hear(workspace, "What is a heap?")
+        workspace.reviewSpokenQuestion()
+        workspace.capture.clearTranscript()
+        XCTAssertFalse(workspace.mayEndSession(.quit), "Cancel keeps the review")
+        XCTAssertEqual(answers.asked, [.quit])
+        XCTAssertNotNil(workspace.spokenReview)
+    }
+}

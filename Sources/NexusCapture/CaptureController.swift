@@ -163,7 +163,8 @@ public final class CaptureController: ObservableObject {
     @Published public private(set) var lines: [TranscriptLine] = []
     @Published public private(set) var screenText = ""
     @Published public private(set) var screenSummary = ""
-    @Published public private(set) var frozenJPEG: Data?
+    /// The still the user froze for review. Tests set it through `@testable import`.
+    @Published public internal(set) var frozenJPEG: Data?
     @Published public private(set) var status = "Capture is off."
     @Published public private(set) var isMicrophoneActive = false
     @Published public private(set) var isScreenActive = false

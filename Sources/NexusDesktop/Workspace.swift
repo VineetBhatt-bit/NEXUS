@@ -72,7 +72,16 @@ final class Workspace: ObservableObject {
     }
     @Published var message = ""
     @Published var mode: InterviewMode = .technical
-    @Published var authorized = false
+    @Published var authorized = false {
+        didSet {
+            // Withdrawing consent discards a spoken question waiting for review (DESK-R1).
+            if !authorized {
+                spokenReview = nil
+            }
+        }
+    }
+    /// The spoken question being reviewed before anything is sent (DESK-R1), or nil.
+    @Published var spokenReview: SpokenQuestionReview?
     @Published var useProfile = false
     @Published var useOCR = false
     @Published var useImage = false
@@ -249,8 +258,50 @@ final class Workspace: ObservableObject {
 
     // MARK: Answering
 
+    /// The app's own request for a spoken question. The question itself travels as untrusted
+    /// evidence in its own field, never in the request (INT-3).
+    static let spokenPrompt = "Answer the interview question quoted in spokenQuestion, "
+        + "using transcriptEvidence for context."
+
+    /// Freezes the live transcript's lines for review. Nothing is sent.
+    func reviewSpokenQuestion(anchor: TranscriptLine.ID? = nil) {
+        guard authorized else {
+            message = "Confirm that live assistance is authorized."
+            return
+        }
+        guard let review = SpokenQuestionReview(lines: capture.lines, anchor: anchor) else {
+            message = "Nothing has been heard yet."
+            return
+        }
+        spokenReview = review
+    }
+
+    func discardSpokenReview() {
+        spokenReview = nil
+    }
+
+    /// Sends the reviewed question and excerpt with the Live page's switches, as a typed question
+    /// would go, including the reviewed image (DESK-R3). The review stays, so a refused or failed
+    /// request can be sent again without reviewing again.
+    func answerSpokenQuestion() {
+        guard let review = spokenReview, review.canSend else {
+            return
+        }
+        guard authorized else {
+            message = "Confirm that live assistance is authorized."
+            return
+        }
+        submit(Self.spokenPrompt, as: mode, page: .live, image: capture.frozenJPEG,
+               transcript: review.excerpt, spokenQuestion: review.sentQuestion)
+    }
+
     func ask(_ prompt: String, as interviewMode: InterviewMode, page origin: Page,
              image: Data? = nil, transcript: String = "") {
+        submit(prompt, as: interviewMode, page: origin, image: image, transcript: transcript, spokenQuestion: "")
+    }
+
+    private func submit(_ prompt: String, as interviewMode: InterviewMode, page origin: Page,
+                        image: Data?, transcript: String, spokenQuestion: String) {
         guard !answers.busy, !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         if interviewMode == .live && !authorized {
             message = "Confirm that live assistance is authorized."
@@ -262,7 +313,8 @@ final class Workspace: ObservableObject {
             screen: useOCR ? [capture.screenSummary, capture.screenText].joined(separator: "\n") : "",
             image: useImage ? image : nil,
             profile: useProfile ? saved.sessionProfile : "",
-            transcript: transcript
+            transcript: transcript,
+            spokenQuestion: spokenQuestion
         )
         var request = AnswerRequest(
             prompt: prompt,
@@ -299,7 +351,8 @@ final class Workspace: ObservableObject {
         SessionWork(question: question, answer: answers.answer, answering: answers.busy,
                     turns: answers.current.count, problem: coding.problem, code: coding.draftCode,
                     cases: coding.caseRows, checking: coding.checking, hasReport: coding.report != nil,
-                    reply: mock.reply, reviews: mock.reviews.count, transcript: capture.transcript)
+                    reply: mock.reply, reviews: mock.reviews.count, transcript: capture.transcript,
+                    reviewing: spokenReview != nil)
     }
 
     var hasSessionWork: Bool {
@@ -339,6 +392,7 @@ final class Workspace: ObservableObject {
         speechLocale = .automatic
         includeSystemAudio = false
         captureRegion = .full
+        // Withdrawing consent also discards a spoken question waiting for review (DESK-R1).
         authorized = false
         useOCR = false
         useImage = false

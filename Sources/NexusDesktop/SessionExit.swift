@@ -26,9 +26,11 @@ struct SessionWork {
     var reply = ""
     var reviews = 0
     var transcript = ""
+    /// A spoken question is waiting for review (DESK-R1).
+    var reviewing = false
 
     var exists: Bool {
-        if answering || checking || hasReport || turns > 0 || reviews > 0 {
+        if answering || checking || hasReport || reviewing || turns > 0 || reviews > 0 {
             return true
         }
         let texts = [question, answer, problem, code, reply, transcript]

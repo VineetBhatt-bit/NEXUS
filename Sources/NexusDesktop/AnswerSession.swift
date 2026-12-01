@@ -123,7 +123,11 @@ final class AnswerSession: ObservableObject {
         guard serial == run else { return }
 
         let elapsed = (ProcessInfo.processInfo.systemUptime - start) * 1000
-        let entry = SessionEntry(mode: input.mode.rawValue, question: input.prompt, answer: answer, model: route,
+        // A spoken answer is recorded under the question the user reviewed (already redacted),
+        // not the app's own request text (DESK-R1).
+        let spoken = request.spokenQuestion.trimmingCharacters(in: .whitespacesAndNewlines)
+        let asked = spoken.isEmpty ? input.prompt : spoken
+        let entry = SessionEntry(mode: input.mode.rawValue, question: asked, answer: answer, model: route,
                                  firstTokenMS: timing.first, elapsedMS: elapsed)
         current.append(entry)
         if current.count > 100 {
@@ -131,7 +135,7 @@ final class AnswerSession: ObservableObject {
         }
         // The turn records what it was derived from, so a cloud request without those
         // sharing permissions leaves it out (DATA-7).
-        let turn = InterviewTurn(question: input.prompt, answer: answer, sources: request.derivedSources)
+        let turn = InterviewTurn(question: asked, answer: answer, sources: request.derivedSources)
         conversation.append(ConversationTurn(id: entry.id, origin: input.origin, turn: turn))
         if conversation.count > 100 {
             conversation.removeFirst()
