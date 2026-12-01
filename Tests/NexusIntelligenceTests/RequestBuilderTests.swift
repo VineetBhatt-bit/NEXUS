@@ -53,6 +53,15 @@ final class RequestBuilderTests: XCTestCase {
         XCTAssertTrue(payload.contains("PROFILE-MARKER"))
     }
 
+    func testSpokenQuestionTravelsOnlyWithLiveRequests() {
+        let spoken = LiveAttachments(transcript: "System audio: What is a heap?", spokenQuestion: "What is a heap?")
+        XCTAssertEqual(build(.live, live: spoken).spokenQuestion, "What is a heap?")
+        for origin in RequestOrigin.allCases.filter({ $0 != .live }) {
+            XCTAssertEqual(build(origin, live: spoken).spokenQuestion, "", "\(origin) carried a spoken question")
+            XCTAssertEqual(build(origin, live: spoken).transcript, "", "\(origin) carried the transcript")
+        }
+    }
+
     func testLiveRequestWithoutAttachmentsCarriesNone() {
         let request = build(.live, live: LiveAttachments())
         XCTAssertEqual(request.screen, "")

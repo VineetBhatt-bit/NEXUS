@@ -133,6 +133,39 @@ final class CloudSharingTests: XCTestCase {
         }
     }
 
+    func testPlainCloudRefusesAnUnsharedSpokenQuestion() async throws {
+        let spoken = InterviewRequest(question: "Answer the spoken question.", spokenQuestion: "What is a heap?")
+        let withoutTranscript = configuration(.cloud, sharing: Set(ContextSource.allCases).subtracting([.transcript]))
+        do {
+            try await engine().answer(spoken, configuration: withoutTranscript) { _ in }
+            XCTFail("A spoken question reached the cloud without transcript sharing")
+        } catch InferenceFailure.invalid(let message) {
+            let expected = "Cloud inference needs permission to send the reviewed transcript. " + Self.advice
+            XCTAssertEqual(message, expected)
+        }
+        XCTAssertEqual(cloudRequests, 0)
+        let answer = Tokens()
+        try await engine().answer(spoken, configuration: configuration(.cloud, sharing: [.transcript])) {
+            await answer.record($0)
+        }
+        let text = await answer.text
+        XCTAssertEqual(text, "Cloud answer.")
+    }
+
+    func testHybridFallbackRefusesAnUnsharedSpokenQuestion() async {
+        let spoken = InterviewRequest(question: "Answer the spoken question.", spokenQuestion: "What is a heap?")
+        let withoutTranscript = configuration(.hybrid, sharing: Set(ContextSource.allCases).subtracting([.transcript]))
+        do {
+            try await engine(ollamaReachable: false).answer(spoken, configuration: withoutTranscript) { _ in }
+            XCTFail("A spoken question reached the cloud on the fallback without transcript sharing")
+        } catch InferenceFailure.invalid(let message) {
+            XCTAssertTrue(message.contains("reviewed transcript"), message)
+        } catch {
+            XCTFail("Expected a sharing refusal, got \(error)")
+        }
+        XCTAssertEqual(cloudRequests, 0)
+    }
+
     func testTheRefusalNamesEveryMissingSwitch() async {
         let request = InterviewRequest(question: "Use both.", resume: "Profile facts", screen: "Problem statement")
         do {

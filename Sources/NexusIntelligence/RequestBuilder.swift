@@ -10,18 +10,22 @@ public enum RequestOrigin: String, Sendable, CaseIterable {
 }
 
 /// Context the user attached with the Live page's controls: OCR text from the selected
-/// screen region, a reviewed image, and the confirmed profile.
+/// screen region, a reviewed image, the confirmed profile, transcript speech and the spoken
+/// question the user reviewed.
 public struct LiveAttachments: Sendable, Equatable {
     public var screen: String
     public var image: Data?
     public var profile: String
     public var transcript: String
+    public var spokenQuestion: String
 
-    public init(screen: String = "", image: Data? = nil, profile: String = "", transcript: String = "") {
+    public init(screen: String = "", image: Data? = nil, profile: String = "", transcript: String = "",
+                spokenQuestion: String = "") {
         self.screen = screen
         self.image = image
         self.profile = profile
         self.transcript = transcript
+        self.spokenQuestion = spokenQuestion
     }
 }
 
@@ -77,7 +81,8 @@ public enum RequestBuilder {
             resume: live.profile,
             screen: hasScreenText ? live.screen : "",
             image: live.image,
-            transcript: live.transcript
+            transcript: live.transcript,
+            spokenQuestion: live.spokenQuestion
         )
     }
 }

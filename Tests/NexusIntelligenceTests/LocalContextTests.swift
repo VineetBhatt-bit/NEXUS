@@ -283,6 +283,23 @@ final class LocalContextTests: XCTestCase {
         }
     }
 
+    func testACloudRequestCarriesTheSpokenQuestionInItsOwnField() async throws {
+        var cloud = hybrid()
+        cloud.mode = .cloud
+        cloud.cloudContext = [.transcript]
+        let spoken = InterviewRequest(question: "Answer the spoken question.", spokenQuestion: "What is a heap?")
+        let driver = engine(chat: .init(status: 200, type: "application/x-ndjson", body: Self.localStream))
+        try await driver.answer(spoken, configuration: cloud) { _ in }
+        let sent = ScriptedProtocol.requests.filter { $0.host != "127.0.0.1" }
+        XCTAssertEqual(sent.count, 1)
+        let body = try XCTUnwrap(JSONSerialization.jsonObject(with: try XCTUnwrap(sent.first).body) as? [String: Any])
+        let messages = try XCTUnwrap(body["messages"] as? [[String: Any]])
+        let user = try XCTUnwrap(messages.last?["content"] as? String)
+        let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(user.utf8)) as? [String: Any])
+        XCTAssertEqual(payload["question"] as? String, "Answer the spoken question.")
+        XCTAssertEqual(payload["spokenQuestion"] as? String, "What is a heap?")
+    }
+
     func testWarmUpUsesTheSameWindowAsLaterRequests() async throws {
         let driver = engine(chat: .init(status: 200, type: "application/x-ndjson", body: Self.localStream))
         try await driver.warmUp(model: "local:4b")
