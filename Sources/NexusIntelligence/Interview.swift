@@ -352,8 +352,9 @@ enum Prompt {
     // IDs are one match. Bearer crosses one line break only into a token of 20 or more
     // characters, so a wrapped header is masked and the next transcript line's speaker label is
     // not; a value after a blank line, or a shorter wrapped one, is no longer masked.
-    // A keyword's value may be on a later line ("password:\n  hunter22"), unless that line starts
-    // with a transcript speaker label: the label is not a value, and masking it would leave the
+    // A keyword's value may be on a later line ("password:\n  hunter22"), unless the first text
+    // after the line break, past any spaces or blank lines, is a transcript speaker label exactly
+    // as `TranscriptLine` renders it: the label is not a value, and masking it would leave the
     // real value visible and merge two speakers' lines.
     // An email address starts where a run of address characters starts or where the previous
     // match ended: the matches are the same as a plain leftmost search, and a long run with no
