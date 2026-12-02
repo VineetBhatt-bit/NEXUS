@@ -291,15 +291,18 @@ final class Workspace: ObservableObject {
             message = "Confirm that live assistance is authorized."
             return
         }
-        // The review counts as answered only when an answer to it arrives: a request refused or
-        // failed before then leaves it unanswered, and ⌘↩ still answers it.
+        // The review counts as answered only when an answer to what was sent arrives: a request
+        // refused or failed before then, or an edit made while the answer ran, leaves it
+        // unanswered, and ⌘↩ still answers it.
         let reviewID = review.id
+        let sentQuestion = review.sentQuestion
+        let excerpt = review.excerpt
         submit(Self.spokenPrompt, as: mode, page: .live, image: capture.frozenJPEG,
-               transcript: review.excerpt, spokenQuestion: review.sentQuestion) { [weak self] _ in
+               transcript: excerpt, spokenQuestion: sentQuestion) { [weak self] _ in
             guard let self, self.spokenReview?.id == reviewID else {
                 return
             }
-            self.spokenReview?.markAnswered()
+            self.spokenReview?.markAnswered(sentQuestion: sentQuestion, excerpt: excerpt)
         }
     }
 

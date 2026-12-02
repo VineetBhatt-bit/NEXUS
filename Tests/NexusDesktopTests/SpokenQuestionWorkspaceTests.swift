@@ -301,6 +301,39 @@ final class SpokenQuestionWorkspaceTests: WorkspaceTestCase {
         XCTAssertNil(try XCTUnwrap(replaced.spokenReview).answeredAt, "The new review was never answered")
     }
 
+    func testAnEditWhileTheAnswerRunsLeavesTheReviewUnanswered() async throws {
+        // Each case edits the review while the answer to what was sent is held, then lets it finish.
+        let edits: [(String, (Workspace, [TranscriptLine.ID]) -> Void)] = [
+            ("no edit (control)", { _, _ in }),
+            ("corrected question", { workspace, _ in workspace.spokenReview?.question = "What is a heap?" }),
+            ("unticked line", { workspace, ids in workspace.spokenReview?.setSelected(ids[0], false) }),
+            ("other question line", { workspace, ids in workspace.spokenReview?.useAsQuestion(ids[0]) }),
+        ]
+        for (name, edit) in edits {
+            let held = makeHeldEngine()
+            let workspace = authorizedWorkspace(engine: held)
+            hear(workspace, "Our client is Acme Bank.")
+            hear(workspace, "What is a heep?")
+            workspace.reviewSpokenQuestion()
+            let ids = try XCTUnwrap(workspace.spokenReview).lines.map(\.id)
+            workspace.answerSpokenQuestion()
+            try await waitUntil { await held.isHolding(0) }
+            edit(workspace, ids)
+            await held.release(0)
+            await finish(workspace)
+
+            let review = try XCTUnwrap(workspace.spokenReview, name)
+            XCTAssertEqual(workspace.answers.current.map(\.question), ["What is a heep?"], name)
+            if name.hasPrefix("no edit") {
+                XCTAssertNotNil(review.answeredAt, name)
+                XCTAssertFalse(workspace.returnAnswersSpokenReview, name)
+            } else {
+                XCTAssertNil(review.answeredAt, name + ": what the card shows was never sent")
+                XCTAssertTrue(workspace.returnAnswersSpokenReview, name + ": ⌘↩ still answers the review")
+            }
+        }
+    }
+
     func testSharingWarningsNameEveryMissingSwitch() async throws {
         let workspace = authorizedWorkspace()
         hear(workspace, "What is a heap?")

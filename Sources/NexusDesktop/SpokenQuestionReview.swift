@@ -116,8 +116,13 @@ struct SpokenQuestionReview: Equatable {
         refresh()
     }
 
-    /// Records that an answer to the review as it stands arrived, so the card offers to ask again.
-    mutating func markAnswered(at date: Date = Date()) {
+    /// Records that an answer arrived to a request that sent `sentQuestion` and `excerpt`, so the
+    /// card offers to ask again. It counts only when the review still holds exactly that question
+    /// and excerpt: an edit made while the answer ran leaves the review unanswered.
+    mutating func markAnswered(sentQuestion: String, excerpt: String, at date: Date = Date()) {
+        guard sentQuestion == self.sentQuestion, excerpt == self.excerpt else {
+            return
+        }
         answeredAt = date
     }
 

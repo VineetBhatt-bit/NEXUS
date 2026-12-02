@@ -41,16 +41,40 @@ final class SpokenQuestionReviewTests: XCTestCase {
         var review = try XCTUnwrap(SpokenQuestionReview(lines: lines))
         XCTAssertNil(review.answeredAt)
         let when = Date(timeIntervalSince1970: 1_800_000_000)
-        review.markAnswered(at: when)
+        func answer(_ review: inout SpokenQuestionReview) {
+            review.markAnswered(sentQuestion: review.sentQuestion, excerpt: review.excerpt, at: when)
+        }
+        answer(&review)
         XCTAssertEqual(review.answeredAt, when)
         review.question = "What is a min-heap?"
         XCTAssertNil(review.answeredAt, "An edited question has not been answered")
-        review.markAnswered(at: when)
+        answer(&review)
         review.setSelected(lines[0].id, false)
         XCTAssertNil(review.answeredAt, "Nor has a changed selection")
-        review.markAnswered(at: when)
+        answer(&review)
         review.useAsQuestion(lines[0].id)
         XCTAssertNil(review.answeredAt, "Nor a different question line")
+    }
+
+    func testAnAnswerToWhatWasSentBeforeAnEditDoesNotCount() throws {
+        let lines = [system("Our client is Acme Bank."), system("What is a heep?")]
+        var review = try XCTUnwrap(SpokenQuestionReview(lines: lines))
+        let sentQuestion = review.sentQuestion
+        let excerpt = review.excerpt
+        let when = Date(timeIntervalSince1970: 1_800_000_000)
+
+        review.question = "What is a heap?"
+        review.markAnswered(sentQuestion: sentQuestion, excerpt: excerpt, at: when)
+        XCTAssertNil(review.answeredAt, "The corrected question was never sent")
+
+        review.question = "What is a heep?"
+        review.setSelected(lines[0].id, false)
+        review.markAnswered(sentQuestion: sentQuestion, excerpt: excerpt, at: when)
+        XCTAssertNil(review.answeredAt, "The unticked line was sent, so the shorter excerpt was not")
+
+        review.setSelected(lines[0].id, true)
+        review.markAnswered(sentQuestion: sentQuestion, excerpt: excerpt, at: when)
+        XCTAssertEqual(review.answeredAt, when, "Edited back to exactly what was sent, it was answered")
     }
 
     func testWithoutAQuestionLineTheQuestionIsNeverBlank() throws {
