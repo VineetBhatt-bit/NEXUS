@@ -66,6 +66,8 @@ final class StudioRenderTests: WorkspaceTestCase {
         cloud.cloudContext = []
         studio.config = cloud
         studio.page = .live
+        // The narrowest window the studio allows, so the review is drawn as cramped as it gets.
+        window.setContentSize(NSSize(width: 740, height: 790))
         try await Task.sleep(nanoseconds: 350_000_000)
         window.displayIfNeeded()
         view.layoutSubtreeIfNeeded()
@@ -77,10 +79,14 @@ final class StudioRenderTests: WorkspaceTestCase {
             try png.write(to: destination.appendingPathComponent("live-review.png"), options: .atomic)
         }
 
-        // The card on its own at the studio's narrowest width, so the whole card is in the picture.
+        XCTAssertEqual(view.bounds.width, 740, "Control: the Live page was drawn at the narrowest window")
+
+        // The card on its own, so all of it is in the picture, at the width it gets in the narrowest
+        // window: 740 points, less the sidebar's ideal 212 and the page's 26-point padding each side.
+        let narrowestCardWidth: CGFloat = 740 - 212 - 2 * 26
         let card = NSHostingView(rootView: SpokenQuestionCard(capture: studio.capture, review: review)
             .environmentObject(studio)
-            .frame(width: 740)
+            .frame(width: narrowestCardWidth)
             .padding(20))
         let size = card.fittingSize
         XCTAssertGreaterThan(size.height, 400, "The card is missing or empty")
