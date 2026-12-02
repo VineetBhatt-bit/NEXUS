@@ -8,8 +8,9 @@ version="$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/C
 archs="$(lipo -archs "$app/Contents/MacOS/NexusDesktop")"
 variant=development
 if [[ -n "${NEXUS_DEVELOPER_ID:-}" ]]; then
-    codesign --force --timestamp --options runtime --entitlements packaging/entitlements.plist --sign "$NEXUS_DEVELOPER_ID" "$app"
-    variant=developer-id
+    codesign --force --timestamp --options runtime --entitlements packaging/entitlements.plist \
+        --sign "$NEXUS_DEVELOPER_ID" "$app"
+    variant=signed-unnotarized
 fi
 codesign --verify --strict "$app"
 stage="$(mktemp -d "${TMPDIR:-/tmp}/nexus-dmg.XXXXXX")"
@@ -18,18 +19,33 @@ mkdir "$stage/volume"
 /usr/bin/ditto "$app" "$stage/volume/NEXUS AI.app"
 ln -s /Applications "$stage/volume/Applications"
 cp docs/INSTALLATION.md "$stage/volume/Installation.txt"
-file="NEXUS-AI-$version-${archs// /-}-$variant.dmg"
-hdiutil create -quiet -format UDZO -fs HFS+ -volname 'NEXUS AI' -srcfolder "$stage/volume" "$stage/$file"
-if [[ "$variant" == developer-id ]]; then
-    codesign --timestamp --sign "$NEXUS_DEVELOPER_ID" "$stage/$file"
+cp LICENSE "$stage/volume/LICENSE"
+cp "$app/Contents/Resources/SOURCE.txt" "$stage/volume/SOURCE.txt"
+image="$stage/installer.dmg"
+hdiutil create -quiet -format UDZO -fs HFS+ -volname 'NEXUS AI' -srcfolder "$stage/volume" "$image"
+if [[ "$variant" == signed-unnotarized ]]; then
+    codesign --timestamp --sign "$NEXUS_DEVELOPER_ID" "$image"
     if [[ -n "${NEXUS_NOTARY_PROFILE:-}" ]]; then
-        xcrun notarytool submit "$stage/$file" --keychain-profile "$NEXUS_NOTARY_PROFILE" --wait
-        xcrun stapler staple "$stage/$file"
-        xcrun stapler validate "$stage/$file"
-        spctl --assess --type open --context context:primary-signature "$stage/$file"
+        # Keep notarytool's output, with its submission id, when it fails or is not accepted.
+        if ! xcrun notarytool submit "$image" --keychain-profile "$NEXUS_NOTARY_PROFILE" \
+            --wait --output-format json > "$stage/notary.json"; then
+            cat "$stage/notary.json" >&2
+            exit 1
+        fi
+        notary_status="$(plutil -extract status raw "$stage/notary.json")"
+        if [[ "$notary_status" != Accepted ]]; then
+            echo "Notarization returned $notary_status:" >&2
+            cat "$stage/notary.json" >&2
+            exit 1
+        fi
+        xcrun stapler staple "$image"
+        xcrun stapler validate "$image"
+        spctl --assess --type open --context context:primary-signature "$image"
+        variant=notarized
     fi
 fi
-hdiutil verify -quiet "$stage/$file"
-mv "$stage/$file" "dist/$file"
+hdiutil verify -quiet "$image"
+file="NEXUS-AI-$version-${archs// /-}-$variant.dmg"
+mv "$image" "dist/$file"
 (cd dist && shasum -a 256 "$file" > "$file.sha256")
 echo "Built dist/$file"
