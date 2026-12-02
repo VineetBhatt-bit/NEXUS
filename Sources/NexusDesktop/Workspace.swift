@@ -325,14 +325,18 @@ final class Workspace: ObservableObject {
         !attachedScreenText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
+    /// The most earlier turns `Prompt.build` sends: the newest four it may share.
+    private static let promptTurnLimit = 4
+
     /// How many earlier Live turns a spoken request would carry on its first route: all of the last
-    /// four locally and in Hybrid, only those the cloud may receive in Cloud mode (DATA-7).
+    /// four locally and in Hybrid, only those the cloud may receive in Cloud mode (DATA-7). A small
+    /// local window can send fewer.
     var spokenEarlierTurnsSent: Int {
         let turns = answers.turns(for: .live).suffix(RequestBuilder.historyLimit)
         guard config.mode == .cloud else {
-            return min(turns.count, 4)
+            return min(turns.count, Self.promptTurnLimit)
         }
-        return min(turns.filter { $0.isShareable(in: config.cloudContext) }.count, 4)
+        return min(turns.filter { $0.isShareable(in: config.cloudContext) }.count, Self.promptTurnLimit)
     }
 
     /// What the review card points out before a spoken question goes to the cloud: cloud consent
@@ -361,7 +365,8 @@ final class Workspace: ObservableObject {
             sources.append(.resume)
         }
         var warnings = sources.filter { !context.contains($0) }.map(Self.needsSwitch(lead))
-        let turns = answers.turns(for: .live).suffix(RequestBuilder.historyLimit)
+        // Only the newest four can be sent, so only they can be left out because of a switch.
+        let turns = answers.turns(for: .live).suffix(Self.promptTurnLimit)
         let withheld = turns.filter { !$0.isShareable(in: context) }
         if let note = Self.withheldTurnsNote(Array(withheld), context: context, hybrid: hybrid) {
             warnings.append(note)

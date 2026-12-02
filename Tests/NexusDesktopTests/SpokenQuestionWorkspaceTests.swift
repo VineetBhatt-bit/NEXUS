@@ -424,6 +424,32 @@ final class SpokenQuestionWorkspaceTests: WorkspaceTestCase {
                         + "profile in cloud requests\u{201D}."])
     }
 
+    func testTheWithheldTurnWarningCountsOnlyTurnsTheEngineCouldSend() async throws {
+        // Six turns all carry the profile (the first used it; the rest were derived from it). The
+        // engine sends at most the newest four, so sharing the profile would restore four, not six.
+        let workspace = authorizedWorkspace()
+        workspace.saved.sessionProfile = "Profile"
+        for index in 1...6 {
+            workspace.useProfile = index == 1
+            workspace.ask("Question \(index)?", as: .technical, page: .live)
+            await finish(workspace)
+        }
+        XCTAssertEqual(workspace.answers.turns(for: .live).count, 6, "Control: six earlier turns")
+        var cloud = workspace.config
+        cloud.mode = .cloud
+        cloud.cloudConsent = true
+        cloud.cloudContext = [.transcript, .history]
+        workspace.config = cloud
+        XCTAssertEqual(workspace.spokenEarlierTurnsSent, 0)
+        XCTAssertEqual(workspace.spokenSharingWarnings,
+                       ["4 earlier Live turns are left out of cloud requests: they need \u{201C}Allow confirmed "
+                        + "profile in cloud requests\u{201D}."])
+        cloud.cloudContext = [.transcript, .history, .resume]
+        workspace.config = cloud
+        XCTAssertEqual(workspace.spokenEarlierTurnsSent, 4, "With the profile shared, the newest four go")
+        XCTAssertEqual(workspace.spokenSharingWarnings, [], "And no turn the engine could send is left out")
+    }
+
     func testClosingOrQuittingWithOnlyAReviewAsksFirst() {
         let answers = ExitAnswers(false)
         let workspace = makeWorkspace(confirmExit: answers.ask)
