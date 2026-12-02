@@ -103,6 +103,41 @@ final class PromptRedactionTests: XCTestCase {
         XCTAssertEqual(Prompt.redact(prose), "[redacted] expire hourly")
     }
 
+    func testAKeywordAtTheEndOfATranscriptLineLeavesTheNextSpeakerLabel() {
+        // The label is not a value: masking it would leave the value visible and merge two lines.
+        let kept = [
+            "System audio: type the sec" + "ret:\nMicrophone: okay",
+            "System audio: set the api_" + "key=\nSystem audio: what is it set to",
+            "Microphone: the pass" + "word:\r\nSystem audio: go on",
+            "System audio: the access_" + "token:\n\nMicrophone: hold on",
+            "System audio: the pass" + "word:  \n  Microphone: indented",
+        ]
+        for text in kept {
+            XCTAssertEqual(Prompt.redact(text), text, text.debugDescription)
+        }
+        // A Bearer scheme at the line end does not take the label either.
+        XCTAssertEqual(Prompt.redact("System audio: sec" + "ret: Bear" + "er\nMicrophone: okay"),
+                       "System audio: [redacted]\nMicrophone: okay")
+    }
+
+    func testAKeywordValueOnTheNextLineIsStillMasked() {
+        // Profile, OCR and typed text: a value on a later line without a speaker label is a value.
+        let inputs: [(String, String)] = [
+            ("pass" + "word:\n  hunter22", "[redacted]"),
+            ("sec" + "ret=\n\"abc123\"", "[redacted]\""),
+            ("api_" + "key:\r\n\n  k3y-v4lue rest", "[redacted] rest"),
+            ("pass" + "word:\nSystem: admin", "[redacted] admin"),
+            ("pass" + "word: hunter22", "[redacted]"),
+            // Only a label exactly as a transcript line renders it is left: case and space count.
+            ("access-" + "token=\nMicrophone:hunter22", "[redacted]"),
+            ("pass" + "word:\nmicrophone: hunter22", "[redacted] hunter22"),
+            ("sec" + "ret:\nSYSTEM AUDIO: hunter22", "[redacted] AUDIO: hunter22"),
+        ]
+        for (text, masked) in inputs {
+            XCTAssertEqual(Prompt.redact(text), masked, text.debugDescription)
+        }
+    }
+
     func testAWrappedBearerValueIsMaskedOnlyWhenItIsLong() {
         // Pinned trade-off: Bearer crosses one line break only into a token of 20 or more
         // characters, so a speaker label on the next transcript line is never swallowed.

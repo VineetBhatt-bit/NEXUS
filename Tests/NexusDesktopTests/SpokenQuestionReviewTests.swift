@@ -96,6 +96,15 @@ final class SpokenQuestionReviewTests: XCTestCase {
         XCTAssertEqual(review.excerpt, "System audio: We keep customer records in Postgres.")
     }
 
+    func testThePromptKnowsTheTranscriptSpeakerLabels() {
+        // Prompt.redact leaves a transcript line's speaker label alone after a keyword. It lists the
+        // labels itself, because NexusIntelligence does not import NexusCapture.
+        XCTAssertEqual(Set(Prompt.speakerLabels), [TranscriptLine.microphone, TranscriptLine.systemAudio])
+        let rendered = [line(TranscriptLine.systemAudio, "Type the sec" + "ret:").rendered,
+                        line(TranscriptLine.microphone, "okay").rendered].joined(separator: "\n")
+        XCTAssertEqual(Prompt.redact(rendered), rendered, "A rendered label is never taken as a value")
+    }
+
     func testWithoutAQuestionLineTheQuestionIsNeverBlank() throws {
         let review = try XCTUnwrap(SpokenQuestionReview(lines: [microphone("Sure, I can do that.")]))
         XCTAssertEqual(review.question, "Sure, I can do that.")

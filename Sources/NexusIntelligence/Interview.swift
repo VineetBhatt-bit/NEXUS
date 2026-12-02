@@ -352,17 +352,30 @@ enum Prompt {
     // IDs are one match. Bearer crosses one line break only into a token of 20 or more
     // characters, so a wrapped header is masked and the next transcript line's speaker label is
     // not; a value after a blank line, or a shorter wrapped one, is no longer masked.
+    // A keyword's value may be on a later line ("password:\n  hunter22"), unless that line starts
+    // with a transcript speaker label: the label is not a value, and masking it would leave the
+    // real value visible and merge two speakers' lines.
     // An email address starts where a run of address characters starts or where the previous
     // match ended: the matches are the same as a plain leftmost search, and a long run with no
     // "@" is scanned once.
     private static let redactions: [NSRegularExpression] = [
         #"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)"#,
-        #"(?i)(?<![a-z0-9_])(?:password|passwd|api[_-]?key|secret|access[_-]?token)\s*[:=]\s*["']?"#
+        #"(?i)(?<![a-z0-9_])(?:password|passwd|api[_-]?key|secret|access[_-]?token)\s*[:=]"#
+            + #"(?:\h*|\h*\R\s*(?!"# + speakerLabel + #"))["']?"#
             + #"(?:bearer(?:\h+|\h*\R\h*(?=[a-z0-9_.~+/-]{20})))?[^\s,"';}]+"#,
         #"(?i)(?<![a-z0-9_])(?:sk-[a-z0-9_-]{10,}|gh[pousr]_[a-z0-9_]{15,}|github_pat_[a-z0-9_]{15,}"#
             + #"|(?:AKIA[A-Z0-9]{16})+|Bearer(?:\h+|\h*\R\h*(?=[a-z0-9_.~+/-]{20}))[a-z0-9_.~+/-]+=*)"#,
         #"(?:\G|(?<![A-Za-z0-9._%+-]))[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"#
     ].map { try! NSRegularExpression(pattern: $0) }
+
+    /// The sources a transcript line starts with ("Microphone: …"). They match `TranscriptLine`'s
+    /// sources in NexusCapture, which this module does not import; a desktop test checks that.
+    static let speakerLabels = ["Microphone", "System audio"]
+
+    /// A speaker label at the start of a transcript line, as a pattern: exactly as `TranscriptLine`
+    /// renders it, case and the space after the colon included, so "Microphone:hunter22" is a value.
+    private static let speakerLabel = "(?-i:(?:"
+        + speakerLabels.map { NSRegularExpression.escapedPattern(for: $0) }.joined(separator: "|") + "): )"
 
     /// Replaces every match until none is left. One pass is not enough: a match that ends just
     /// before the next token hides the boundary that token needs. Each pass that changes the text
