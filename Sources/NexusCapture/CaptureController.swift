@@ -451,10 +451,24 @@ public final class CaptureController: ObservableObject {
         transcript = ""; detectedLanguage = ""; questionCount = 0
     }
 
+    /// Marks `source`'s lines still being transcribed as final, publishing once. A stopped source
+    /// gets no more recognizer updates, so their text is the last partial result for good.
+    private func finishLines(from source: String) {
+        guard lines.contains(where: { $0.source == source && !$0.isFinal }) else {
+            return
+        }
+        var updated = lines
+        for index in updated.indices where updated[index].source == source && !updated[index].isFinal {
+            updated[index].isFinal = true
+        }
+        lines = updated
+    }
+
     public func stopMicrophone() {
         micID = nil
         microphone?.stop(); microphone = nil
         micSpeech?.stop(); micSpeech = nil
+        finishLines(from: TranscriptLine.microphone)
         isMicrophoneActive = false
         levels.removeValue(forKey: TranscriptLine.microphone)
         audioLevel = levels.values.max() ?? 0
@@ -471,6 +485,7 @@ public final class CaptureController: ObservableObject {
         stream = nil; channel = nil
         if let old { Task { try? await old.stopCapture() } }
         screenSpeech?.stop(); screenSpeech = nil
+        finishLines(from: TranscriptLine.systemAudio)
         isScreenActive = false; isSystemAudioActive = false
         levels.removeValue(forKey: TranscriptLine.systemAudio)
         audioLevel = levels.values.max() ?? 0

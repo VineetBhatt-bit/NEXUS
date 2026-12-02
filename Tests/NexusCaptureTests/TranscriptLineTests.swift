@@ -28,6 +28,27 @@ final class TranscriptLineTests: XCTestCase {
         XCTAssertEqual(capture.questionCount, 1)
     }
 
+    func testStoppingASourceFinishesItsLinesStillBeingTranscribed() {
+        // A stopped recognizer sends no more updates, so a cut-off line must not stay "still being
+        // transcribed" for good. Only the stopped source's lines are finished.
+        let capture = CaptureController()
+        let mine = UUID()
+        let theirs = UUID()
+        capture.receive(update(mine, "I would shard by", final: false), source: microphone)
+        capture.receive(update(theirs, "How would you shard this", final: false), source: system)
+        capture.stopScreen()
+        XCTAssertEqual(capture.lines.map(\.isFinal), [false, true])
+        XCTAssertEqual(capture.lines.map(\.text), ["I would shard by", "How would you shard this"])
+        capture.stopMicrophone()
+        XCTAssertEqual(capture.lines.map(\.isFinal), [true, true])
+        capture.receive(update(theirs, "How would you shard this table?", final: true), source: system)
+        XCTAssertEqual(capture.lines.last?.text, "How would you shard this", "A finished line stays as it was")
+        capture.clearTranscript()
+        let next = UUID()
+        capture.receive(update(next, "Next question", final: false), source: system)
+        XCTAssertEqual(capture.lines.map(\.id), [next], "Clearing after a stop leaves nothing to ignore")
+    }
+
     func testLinesKeepTheNewest64AndClearingEmptiesThem() {
         let capture = CaptureController()
         let ids = (0..<70).map { _ in UUID() }
