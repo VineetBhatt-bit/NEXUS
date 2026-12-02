@@ -3,11 +3,29 @@ import Foundation
 import XCTest
 @testable import NexusVerification
 
+/// A runtime double: fixed host-share result and case results, nothing launched (mocked).
 private actor StubRuntime: VerificationRuntime {
     let results: [CLIResult]
+    let share: HostMountInventory.Check
+    nonisolated let requiresNoHostShares: Bool
     var payloads: [Data] = []
-    init(_ results: [CLIResult]) { self.results = results }
-    func selectImage(for language: CodingLanguage) -> String { "fixture" }
+    var imageRequests = 0
+
+    init(_ results: [CLIResult], share: HostMountInventory.Check.Outcome = .noneShared, dedicated: Bool = true) {
+        self.results = results
+        self.share = HostMountInventory.Check(outcome: share, text: "Fixture VM host shares: \(share).")
+        requiresNoHostShares = dedicated
+    }
+
+    func hostShareCheck() -> HostMountInventory.Check {
+        share
+    }
+
+    func selectImage(for language: CodingLanguage) -> String {
+        imageRequests += 1
+        return "fixture"
+    }
+
     func runCase(image: String, payload: Data) -> CLIResult {
         defer { payloads.append(payload) }
         return results[payloads.count]
@@ -17,6 +35,59 @@ private actor StubRuntime: VerificationRuntime {
 final class VerificationTests: XCTestCase {
     let verifier = CodeVerifier()
     let sample = VerificationCase(input: "3 4", expectedOutput: "7")
+    func testDaemonSelectionRequiresConsentForTheSpecificFallback() {
+        let home = "/Users/fixture"
+        let nexus = home + "/.colima/nexus/docker.sock"
+        let desktop = home + "/.docker/run/docker.sock"
+        let other = home + "/.colima/default/docker.sock"
+        func select(_ allowed: String?, _ available: Set<String>) -> String? {
+            DockerRuntime.chooseSocket(home: home, allowedFallbackSocket: allowed, exists: available.contains)
+        }
+        XCTAssertNil(select(nil, [desktop, other, "/var/run/docker.sock"]))
+        XCTAssertEqual(select(desktop, [desktop, other]), desktop)
+        XCTAssertNil(select(other, [desktop]))
+        XCTAssertNil(select("1", [desktop, "1"]))
+        XCTAssertNil(select("tcp://localhost:2375", ["tcp://localhost:2375"]))
+        XCTAssertEqual(select(desktop, [desktop, nexus]), nexus)
+        XCTAssertEqual(select(nil, [nexus]), nexus)
+    }
+
+    func testTheHostShareReportIsKeptWithPassingAndFailingCases() async {
+        for stdout in ["7", "wrong"] {
+            let runtime = StubRuntime([.init(status: 0, stdout: Data(stdout.utf8), stderr: Data())])
+            let result = await verifier.verify(language: .python, source: "fixture", cases: [sample], runtime: runtime)
+            XCTAssertEqual(result.status, stdout == "7" ? .tested : .wrongAnswer)
+            XCTAssertTrue(result.details.contains("Fixture VM host shares: noneShared."))
+        }
+    }
+
+    func testTheDedicatedVMRunsNothingUnlessItSharesNoHostFolder() async {
+        let summaries: [(HostMountInventory.Check.Outcome, String)] = [
+            (.shared, "Verification stopped: the nexus VM shares host folders with this Mac."),
+            (.unknown, "Verification stopped: the nexus VM's host shares could not be checked."),
+        ]
+        for (outcome, summary) in summaries {
+            let runtime = StubRuntime([.init(status: 0, stdout: Data("7".utf8), stderr: Data())], share: outcome)
+            let result = await verifier.verify(language: .python, source: "fixture", cases: [sample], runtime: runtime)
+            XCTAssertEqual(result.status, .unavailable)
+            XCTAssertEqual(result.summary, summary)
+            XCTAssertTrue(result.details.hasPrefix("Nothing was run."))
+            XCTAssertTrue(result.details.contains("Fixture VM host shares: \(outcome)."))
+            let images = await runtime.imageRequests
+            let payloads = await runtime.payloads
+            XCTAssertEqual(images, 0, "No image is chosen")
+            XCTAssertEqual(payloads, [], "No case is run")
+        }
+    }
+
+    func testAFallbackDaemonIsReportedButNotGated() async {
+        // The developer authorized it with its risk, so its unknown shares are shown, not refused.
+        let runtime = StubRuntime([.init(status: 0, stdout: Data("7".utf8), stderr: Data())], share: .unknown,
+                                  dedicated: false)
+        let result = await verifier.verify(language: .python, source: "fixture", cases: [sample], runtime: runtime)
+        XCTAssertEqual(result.status, .tested)
+        XCTAssertTrue(result.details.contains("Fixture VM host shares: unknown."))
+    }
     func testInputValidationAndMissingRuntime() async {
         let invalid = await verifier.verify(language: .python, source: "", cases: [sample], runtime: nil)
         XCTAssertEqual(invalid.status, .invalidInput)

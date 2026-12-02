@@ -2,7 +2,7 @@
 import Darwin
 import Foundation
 
-/// Manages the trusted Docker CLI only. Submitted data is delivered through stdin.
+/// Runs trusted local runtime tools with a caller-selected, minimal environment.
 enum BoundedProcess {
     private final class CancellationFlag: @unchecked Sendable {
         private let lock = NSLock()
@@ -11,13 +11,19 @@ enum BoundedProcess {
         var isCancelled: Bool { lock.withLock { cancelled } }
     }
 
-    static func run(executable: URL, arguments: [String], input: Data, timeout: TimeInterval) async throws -> CLIResult {
+    /// The environment the Docker CLI runs with: no user configuration, credentials or plugins.
+    static let dockerEnvironment = ["PATH": "/usr/bin:/bin", "HOME": "/var/empty",
+                                    "DOCKER_CONFIG": "/var/empty/.nexus-docker"]
+
+    static func run(executable: URL, arguments: [String], input: Data, timeout: TimeInterval,
+                    environment: [String: String] = dockerEnvironment) async throws -> CLIResult {
         let flag = CancellationFlag()
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 DispatchQueue.global(qos: .utility).async {
                     do {
-                        continuation.resume(returning: try execute(executable, arguments, input, timeout, flag))
+                        let result = try execute(executable, arguments, input, timeout, environment, flag)
+                        continuation.resume(returning: result)
                     } catch {
                         continuation.resume(throwing: error)
                     }
@@ -27,12 +33,12 @@ enum BoundedProcess {
     }
 
     private static func execute(_ executable: URL, _ arguments: [String], _ input: Data, _ timeout: TimeInterval,
-                                _ flag: CancellationFlag) throws -> CLIResult {
+                                _ environment: [String: String], _ flag: CancellationFlag) throws -> CLIResult {
         if flag.isCancelled { throw CancellationError() }
         let child = Process()
         child.executableURL = executable
         child.arguments = arguments
-        child.environment = ["PATH": "/usr/bin:/bin", "HOME": "/var/empty", "DOCKER_CONFIG": "/var/empty/.nexus-docker"]
+        child.environment = environment
         child.currentDirectoryURL = URL(fileURLWithPath: "/")
         let stdoutPipe = Pipe()
         let stderrPipe = Pipe()

@@ -49,21 +49,41 @@ private struct CasePayload: Encodable {
 }
 
 public struct CodeVerifier: Sendable {
-    public init() {}
+    private let allowedFallbackSocket: String?
 
-    public func verify(language: CodingLanguage, source: String, cases: [VerificationCase]) async -> VerificationReport {
-        await verify(language: language, source: source, cases: cases, runtime: DockerRuntime.locate())
+    /// Uses the dedicated Colima `nexus` VM. A developer may allow one other supported Docker socket,
+    /// used only when that VM is absent, by starting the app with NEXUS_VERIFY_FALLBACK_SOCKET set to
+    /// its exact path (VERI-3). An app opened from the Finder does not see that variable.
+    public init() {
+        allowedFallbackSocket = ProcessInfo.processInfo.environment["NEXUS_VERIFY_FALLBACK_SOCKET"]
     }
 
-    func verify(language: CodingLanguage, source: String, cases: [VerificationCase], runtime: (any VerificationRuntime)?) async -> VerificationReport {
+    public init(allowedFallbackSocket: String) {
+        self.allowedFallbackSocket = allowedFallbackSocket
+    }
+
+    public func verify(language: CodingLanguage, source: String,
+                       cases: [VerificationCase]) async -> VerificationReport {
+        await verify(language: language, source: source, cases: cases,
+                     runtime: DockerRuntime.locate(allowedFallbackSocket: allowedFallbackSocket))
+    }
+
+    func verify(language: CodingLanguage, source: String, cases: [VerificationCase],
+                runtime: (any VerificationRuntime)?) async -> VerificationReport {
         var passed = 0
+        // The host-share check's result is kept with every result after it, so the user sees which
+        // daemon ran the code and what it shares.
+        var shareReport = ""
         func report(_ status: VerificationStatus, _ summary: String, _ details: String = "") -> VerificationReport {
-            .init(status: status, summary: summary, details: details, passedCases: passed, totalCases: cases.count)
+            let evidence = [details, shareReport].filter { !$0.isEmpty }.joined(separator: "\n\n")
+            return .init(status: status, summary: summary, details: evidence, passedCases: passed,
+                         totalCases: cases.count)
         }
         guard !source.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, source.utf8.count <= 65_536 else {
             return report(.invalidInput, "Enter a program of up to 64 KiB.")
         }
-        guard (1...8).contains(cases.count), cases.allSatisfy({ $0.input.utf8.count <= 16_384 && $0.expectedOutput.utf8.count <= 16_384 }) else {
+        let casesFit = cases.allSatisfy { $0.input.utf8.count <= 16_384 && $0.expectedOutput.utf8.count <= 16_384 }
+        guard (1...8).contains(cases.count), casesFit else {
             return report(.invalidInput, "Provide 1–8 test cases, with up to 16 KiB per input or expected output.")
         }
         guard cases.allSatisfy({ $0.expectsEmptyOutput || !Self.normalize($0.expectedOutput).isEmpty }) else {
@@ -71,13 +91,29 @@ public struct CodeVerifier: Sendable {
         }
         guard !Task.isCancelled else { return report(.cancelled, "Verification cancelled.") }
         guard let runtime else {
-            return report(.unavailable, "The local verification runtime is unavailable.", "Start a local Docker VM and build the runner image described in docs/VERIFICATION.md.")
+            return report(.unavailable, "Verification needs the Docker CLI and the dedicated Colima nexus VM.",
+                          "Start the nexus profile as docs/VERIFICATION.md describes. A developer can allow one other "
+                          + "Docker socket (default Colima, Docker Desktop, OrbStack or the system socket) by starting "
+                          + "the app from a terminal with NEXUS_VERIFY_FALLBACK_SOCKET set to its exact path.")
         }
         do {
+            let shares = try await runtime.hostShareCheck()
+            shareReport = shares.text
+            try Task.checkCancellation()
+            // Untrusted code runs in the dedicated VM only once it is known to share no host folder.
+            if runtime.requiresNoHostShares && shares.outcome != .noneShared {
+                let summary = shares.outcome == .shared
+                    ? "Verification stopped: the nexus VM shares host folders with this Mac."
+                    : "Verification stopped: the nexus VM's host shares could not be checked."
+                return report(.unavailable, summary, "Nothing was run. The verifier runs code only in a VM that shares "
+                              + "no host folder; docs/VERIFICATION.md shows how to start the nexus profile without "
+                              + "mounts.")
+            }
             let image = try await runtime.selectImage(for: language)
             for (index, test) in cases.enumerated() {
                 try Task.checkCancellation()
-                let payload = try JSONEncoder().encode(CasePayload(language: language.rawValue, source: source, input: test.input))
+                let payload = try JSONEncoder().encode(CasePayload(language: language.rawValue, source: source,
+                                                                   input: test.input))
                 let result = try await runtime.runCase(image: image, payload: payload)
                 let label = "Case \(index + 1) of \(cases.count)"
                 let diagnostic = String(decoding: result.stderr.prefix(4096), as: UTF8.self)
@@ -98,7 +134,8 @@ public struct CodeVerifier: Sendable {
                 passed += 1
             }
             return report(.tested, "Passed \(passed) of \(cases.count) supplied test cases.",
-                          "Compared standard output in a fresh isolated container per case. General correctness and complexity remain unverified.")
+                          "Compared standard output in a fresh isolated container per case. General correctness "
+                          + "and complexity remain unverified.")
         } catch is CancellationError {
             return report(.cancelled, "Verification cancelled.")
         } catch RunnerError.resourceLimit {
@@ -117,6 +154,9 @@ public struct CodeVerifier: Sendable {
 }
 
 protocol VerificationRuntime: Sendable {
+    /// Whether this daemon must share no host folder before code runs (the dedicated VM).
+    var requiresNoHostShares: Bool { get }
+    func hostShareCheck() async throws -> HostMountInventory.Check
     func selectImage(for language: CodingLanguage) async throws -> String
     func runCase(image: String, payload: Data) async throws -> CLIResult
 }

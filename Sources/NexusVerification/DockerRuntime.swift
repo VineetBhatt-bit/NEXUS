@@ -5,23 +5,53 @@ struct DockerRuntime: VerificationRuntime {
     let executable: URL
     let socket: String
 
-    static func locate() -> DockerRuntime? {
+    /// Uses the dedicated Colima `nexus` VM, or, only when it is absent, the one other supported
+    /// socket the developer named in `allowedFallbackSocket` (VERI-3). Nothing else is tried.
+    static func locate(allowedFallbackSocket: String?) -> DockerRuntime? {
         let fileManager = FileManager.default
         let home = fileManager.homeDirectoryForCurrentUser.path
-        let binaries = ["/opt/homebrew/bin/docker", "/usr/local/bin/docker", "/Applications/Docker.app/Contents/Resources/bin/docker"]
-        let sockets = ["/.colima/nexus/docker.sock", "/.docker/run/docker.sock", "/.colima/default/docker.sock", "/.orbstack/run/docker.sock"].map { home + $0 } + ["/var/run/docker.sock"]
+        let binaries = ["/opt/homebrew/bin/docker", "/usr/local/bin/docker",
+                        "/Applications/Docker.app/Contents/Resources/bin/docker"]
         guard let binary = binaries.first(where: fileManager.isExecutableFile(atPath:)),
-              let socket = sockets.first(where: fileManager.fileExists(atPath:)) else { return nil }
+              let socket = chooseSocket(home: home, allowedFallbackSocket: allowedFallbackSocket,
+                                        exists: fileManager.fileExists(atPath:)) else { return nil }
         return DockerRuntime(executable: URL(fileURLWithPath: binary), socket: socket)
     }
 
+    /// A stale or unresponsive preferred daemon is reported by its own probe.
+    /// Only its absence permits considering the single explicitly authorized socket.
+    static func chooseSocket(home: String, allowedFallbackSocket: String?, exists: (String) -> Bool) -> String? {
+        let preferred = home + "/.colima/nexus/docker.sock"
+        if exists(preferred) { return preferred }
+        let supported = [home + "/.docker/run/docker.sock", home + "/.colima/default/docker.sock",
+                         home + "/.orbstack/run/docker.sock", "/var/run/docker.sock"]
+        guard let alternative = allowedFallbackSocket, supported.contains(alternative), exists(alternative) else {
+            return nil
+        }
+        return alternative
+    }
+
+    /// The dedicated VM must share no host folder before untrusted code runs in it. A fallback
+    /// daemon was authorized by the developer with its risk, so it is reported, not gated.
+    var requiresNoHostShares: Bool {
+        socket == FileManager.default.homeDirectoryForCurrentUser.path + "/.colima/nexus/docker.sock"
+    }
+
+    func hostShareCheck() async throws -> HostMountInventory.Check {
+        try await HostMountInventory.check(socket: socket)
+    }
+
     func selectImage(for language: CodingLanguage) async throws -> String {
-        let probe = try await probeDaemon(["info", "--format", "{{.OSType}}|{{.MemoryLimit}}|{{.SwapLimit}}|{{.PidsLimit}}|{{.CPUCfsQuota}}|{{json .SecurityOptions}}"], seconds: 7)
+        let format = "{{.OSType}}|{{.MemoryLimit}}|{{.SwapLimit}}|{{.PidsLimit}}|{{.CPUCfsQuota}}|"
+            + "{{json .SecurityOptions}}"
+        let probe = try await probeDaemon(["info", "--format", format], seconds: 7)
         guard probe.status == 0 else {
-            throw RunnerError.unavailable("The local Docker daemon is unavailable. " + String(decoding: probe.stderr.prefix(512), as: UTF8.self))
+            throw RunnerError.unavailable("The local Docker daemon is unavailable. "
+                                          + String(decoding: probe.stderr.prefix(512), as: UTF8.self))
         }
         guard Self.supportsLimits(String(decoding: probe.stdout, as: UTF8.self)) else {
-            throw RunnerError.unavailable("The local Docker daemon must enforce Linux memory, swap, process, CPU and seccomp controls.")
+            throw RunnerError.unavailable("The local Docker daemon must enforce Linux memory, swap, process, CPU "
+                                          + "and seccomp controls.")
         }
         let tiers = language == .python || language == .sql ? ["core", "full"] : ["full"]
         let pinDirectory = FileManager.default.homeDirectoryForCurrentUser
@@ -29,13 +59,15 @@ struct DockerRuntime: VerificationRuntime {
         for tier in tiers {
             try Task.checkCancellation()
             let pinURL = pinDirectory.appendingPathComponent(tier + ".id")
-            guard let pin = try? String(contentsOf: pinURL, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines),
+            guard let pin = try? String(contentsOf: pinURL, encoding: .utf8)
+                    .trimmingCharacters(in: .whitespacesAndNewlines),
                   pin.utf8.count == 71,
                   pin.range(of: #"^sha256:[0-9a-f]{64}$"#, options: .regularExpression) != nil else { continue }
             let result = try await probeDaemon(["image", "inspect", "--format", "{{json .}}", pin], seconds: 5)
             if result.status == 0, Self.matchesImage(result.stdout, pin: pin) { return pin }
         }
-        throw RunnerError.unavailable("Build the local verifier with scripts/verification-build.sh \(tiers[0]) to register its image digest.")
+        throw RunnerError.unavailable("Build the local verifier with scripts/verification-build.sh \(tiers[0]) "
+                                      + "to register its image digest.")
     }
 
     static func matchesImage(_ data: Data, pin: String) -> Bool {
@@ -82,7 +114,8 @@ struct DockerRuntime: VerificationRuntime {
     private func probeDaemon(_ arguments: [String], seconds: TimeInterval) async throws -> CLIResult {
         do { return try await invoke(arguments, seconds: seconds) }
         catch RunnerError.resourceLimit {
-            throw RunnerError.unavailable("The local Docker daemon exceeded its response limit while checking the runtime.")
+            throw RunnerError.unavailable("The local Docker daemon exceeded its response limit while checking "
+                                          + "the runtime.")
         }
     }
 
