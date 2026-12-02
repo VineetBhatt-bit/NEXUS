@@ -66,6 +66,8 @@ struct SpokenQuestionCard: View {
             Text("Tick the lines to send as the transcript")
                 .font(.subheadline.weight(.medium))
                 .foregroundStyle(.secondary)
+            note("The question line is always sent as transcribed; editing the question does not change it. "
+                 + "To leave it out, use another line as the question and untick it, or discard the review.")
             ScrollView {
                 VStack(alignment: .leading, spacing: 4) {
                     ForEach(review.lines) { line in
@@ -147,11 +149,13 @@ struct SpokenQuestionCard: View {
             if !review.leftOutToFit.isEmpty {
                 note("Older ticked lines were left out to fit.")
             }
-            note("The filter hides keys, tokens, password-style values and email addresses, and the word after "
-                 + "\u{201C}Bearer\u{201D}. It does not hide names or spoken numbers: untick lines you do not want "
-                 + "to send.")
-            note("If the local window is too small, the oldest lines are dropped first, and the answer's label "
-                 + "says \u{201C}transcript shortened\u{201D}.")
+            note("The filter hides sk- keys, GitHub tokens and AWS key IDs, values written after "
+                 + "\u{201C}password:\u{201D}, \u{201C}secret=\u{201D} or \u{201C}api_key:\u{201D}, email "
+                 + "addresses, and the word after \u{201C}Bearer\u{201D}. It does not hide secrets said aloud, "
+                 + "names or spoken numbers: untick lines you do not want to send.")
+            note("If the local window is too small, earlier turns, OCR text and the profile are shortened "
+                 + "first, then the oldest lines are dropped, and the answer's label says "
+                 + "\u{201C}transcript shortened\u{201D}.")
         }
     }
 
@@ -247,8 +251,11 @@ struct SpokenQuestionCard: View {
         }
         let earlier = studio.spokenEarlierTurnsSent
         if earlier > 0 {
-            notes.append(earlier == 1 ? "1 earlier Live question and answer." : "\(earlier) earlier Live questions "
-                         + "and answers.")
+            let turns = earlier == 1
+                ? "1 earlier Live question and answer"
+                : "\(earlier) earlier Live questions and answers"
+            // A cloud request has no window to fit; a local one may send fewer, shortened.
+            notes.append(studio.config.mode == .cloud ? turns + "." : "Up to " + turns + ".")
         }
         return notes
     }

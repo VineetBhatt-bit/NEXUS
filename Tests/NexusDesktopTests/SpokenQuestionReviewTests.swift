@@ -77,6 +77,25 @@ final class SpokenQuestionReviewTests: XCTestCase {
         XCTAssertEqual(review.answeredAt, when, "Edited back to exactly what was sent, it was answered")
     }
 
+    func testTheQuestionLineIsSentAsTranscribedUnlessAnotherLineTakesItsPlace() throws {
+        // What the card tells the user: editing the question does not change the question line, which
+        // cannot be unticked; making another line the question lets the user untick it.
+        let lines = [system("We keep customer records in Postgres."),
+                     system("What is the account number for Priya, four five seven two?")]
+        var review = try XCTUnwrap(SpokenQuestionReview(lines: lines))
+        let excerpt = review.excerpt
+        review.question = "What is the account number?"
+        XCTAssertEqual(review.excerpt, excerpt, "Editing the question leaves the excerpt as it was")
+        XCTAssertTrue(review.excerpt.contains("Priya"))
+        review.setSelected(lines[1].id, false)
+        XCTAssertTrue(review.excerpt.contains("Priya"), "The question line cannot be unticked")
+
+        review.useAsQuestion(lines[0].id)
+        review.setSelected(lines[1].id, false)
+        XCTAssertFalse(review.excerpt.contains("Priya"), "Once another line is the question, it can be")
+        XCTAssertEqual(review.excerpt, "System audio: We keep customer records in Postgres.")
+    }
+
     func testWithoutAQuestionLineTheQuestionIsNeverBlank() throws {
         let review = try XCTUnwrap(SpokenQuestionReview(lines: [microphone("Sure, I can do that.")]))
         XCTAssertEqual(review.question, "Sure, I can do that.")
