@@ -315,9 +315,11 @@ struct ModelRecord: Decodable {
 enum Difficulty {
     case quick, deep, coding
     static func classify(_ request: InterviewRequest) -> Difficulty {
-        // A spoken request's question field is the app's own text, so the reviewed spoken
-        // question decides too. It only picks a local model; it never becomes an instruction.
-        let input = (request.question + " " + request.spokenQuestion).lowercased()
+        // A spoken request's question field is the app's own text, so the reviewed spoken question
+        // is classified instead. It only picks a local model; it never becomes an instruction. A
+        // typed request is classified exactly as before.
+        let spoken = request.spokenQuestion.trimmingCharacters(in: .whitespacesAndNewlines)
+        let input = (spoken.isEmpty ? request.question : spoken).lowercased()
         if request.mode == .algorithms || ["write code", "implement ", "algorithm", "debug ", "time complexity", "sql query", "dynamic programming"].contains(where: input.contains) { return .coding }
         if [.research, .systemDesign, .machineLearning, .mlops].contains(request.mode)
             || input.count > 400 || ["prove ", "derive ", "tradeoff", "architecture", "design a"].contains(where: input.contains) { return .deep }

@@ -45,6 +45,27 @@ final class SpokenQuestionPromptTests: XCTestCase {
         XCTAssertEqual(json["programmingLanguage"] as? String, "Swift")
     }
 
+    func testModelChoiceClassifiesTheTypedOrTheSpokenQuestionAlone() {
+        // A typed question is classified as before DESK-R1: no trailing space is added, so a
+        // question that ends in "debug" is not a coding question, and 400 characters is not deep.
+        let behavioural = "Tell me about a production issue you had to debug"
+        XCTAssertEqual(Difficulty.classify(InterviewRequest(question: behavioural)), .quick)
+        XCTAssertEqual(Difficulty.classify(InterviewRequest(question: String(repeating: "a", count: 400))), .quick)
+        XCTAssertEqual(Difficulty.classify(InterviewRequest(question: String(repeating: "a", count: 401))), .deep,
+                       "Control: the length rule still applies")
+        XCTAssertEqual(Difficulty.classify(InterviewRequest(question: "Write code", spokenQuestion: "  \n")),
+                       .coding, "A blank spoken question leaves the typed one to decide")
+
+        // A spoken question is measured on its own, not with the app's request text.
+        let spoken = String(repeating: "why ", count: 77) + "is that?"
+        XCTAssertEqual(spoken.count, 316)
+        XCTAssertEqual(Difficulty.classify(InterviewRequest(question: appText, spokenQuestion: spoken)), .quick)
+        XCTAssertEqual(Difficulty.classify(InterviewRequest(question: spoken)), .quick, "As if it were typed")
+        XCTAssertEqual(Difficulty.classify(InterviewRequest(question: appText, spokenQuestion: behavioural)), .quick)
+        let design = InterviewRequest(question: appText, spokenQuestion: "Design a URL shortener.")
+        XCTAssertEqual(Difficulty.classify(design), .deep, "The spoken question picks the deep route too")
+    }
+
     func testTheSpokenQuestionIsRedactedAndNeverClipped() throws {
         let key = "sk-" + "abcdefghijklmnop"
         let spoken = String(repeating: "Explain how a B-tree splits a full node. ", count: 100) + "The key was " + key
