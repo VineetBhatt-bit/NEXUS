@@ -96,6 +96,28 @@ final class SpokenQuestionReviewTests: XCTestCase {
         XCTAssertEqual(review.excerpt, "System audio: We keep customer records in Postgres.")
     }
 
+    func testASelectionOfExactlyTheLimitIsSentWhole() throws {
+        // The filler and the question render to exactly 8,000 bytes once joined: nothing is left out.
+        let question = system("What is a heap?")
+        let room = TranscriptExcerpt.byteLimit - question.rendered.utf8.count - 1 - "System audio: ".utf8.count
+        let filler = { (count: Int) in self.system(String(repeating: "x", count: count)) }
+        let exact = try XCTUnwrap(SpokenQuestionReview(lines: [filler(room), question]))
+        XCTAssertEqual(exact.excerpt.utf8.count, TranscriptExcerpt.byteLimit)
+        XCTAssertEqual(exact.leftOutToFit, [])
+        let over = try XCTUnwrap(SpokenQuestionReview(lines: [filler(room + 1), question]))
+        XCTAssertEqual(over.excerpt, question.rendered, "Control: one byte more and the filler is left out")
+        XCTAssertEqual(over.leftOutToFit.count, 1)
+    }
+
+    func testAnExplicitAnchorOnABlankLineFallsBackToTheDetectedQuestion() throws {
+        let heap = system("What is a heap?")
+        let blank = system("   ")
+        let review = try XCTUnwrap(SpokenQuestionReview(lines: [heap, blank], anchor: blank.id))
+        XCTAssertEqual(review.anchor, heap.id)
+        XCTAssertEqual(review.question, "What is a heap?")
+        XCTAssertEqual(review.lines.map(\.id), [heap.id], "A line without text is not part of the review")
+    }
+
     func testThePromptKnowsTheTranscriptSpeakerLabels() {
         // Prompt.redact leaves a transcript line's speaker label alone after a keyword. It lists the
         // labels itself, because NexusIntelligence does not import NexusCapture.

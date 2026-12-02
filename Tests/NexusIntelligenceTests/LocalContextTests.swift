@@ -14,6 +14,8 @@ private final class ScriptedProtocol: URLProtocol {
         let status: Int
         let type: String
         let body: String
+        /// When set, the request fails with this error instead of answering.
+        var failure: URLError.Code? = nil
     }
 
     private static let lock = NSLock()
@@ -52,6 +54,10 @@ private final class ScriptedProtocol: URLProtocol {
         Self.log.append((host: request.url?.host ?? "", path: request.url?.path ?? "", body: body))
         let reply = Self.script(request)
         Self.lock.unlock()
+        if let failure = reply.failure {
+            client?.urlProtocol(self, didFailWithError: URLError(failure))
+            return
+        }
         let response = HTTPURLResponse(url: request.url!, statusCode: reply.status, httpVersion: "HTTP/1.1",
                                        headerFields: ["Content-Type": reply.type])!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
@@ -130,12 +136,19 @@ final class LocalContextTests: XCTestCase {
 
     /// Ollama on loopback answers `chat` for `/api/chat`; the cloud provider answers normally.
     private func engine(chat: ScriptedProtocol.Reply) -> InferenceEngine {
+        engine(chats: [chat])
+    }
+
+    /// The nth chat request gets the nth reply, and later ones the last.
+    private func engine(chats: [ScriptedProtocol.Reply]) -> InferenceEngine {
+        var chatCount = 0
         ScriptedProtocol.run { request in
             switch (request.url?.host, request.url?.path) {
             case ("127.0.0.1", "/api/tags"):
                 return .init(status: 200, type: "application/json", body: Self.inventory)
             case ("127.0.0.1", "/api/chat"):
-                return chat
+                chatCount += 1
+                return chats[min(chatCount, chats.count) - 1]
             case ("127.0.0.1", "/api/generate"):
                 return .init(status: 200, type: "application/json", body: #"{"done":true,"done_reason":"load"}"#)
             default:
@@ -281,6 +294,27 @@ final class LocalContextTests: XCTestCase {
             let route = await answer.route
             XCTAssertEqual(route, expected)
         }
+    }
+
+    func testARetriedLocalRequestKeepsTheShortenedTranscriptLabel() async throws {
+        var small = defaults
+        small.localContextTokens = 4_096
+        small.localOutputTokens = 2_048
+        let lines = (0..<120).map { "System audio: line \($0) talks about queues, stacks and hash maps." }
+        let request = InterviewRequest(question: "Answer the spoken question.",
+                                       transcript: lines.joined(separator: "\n"))
+        let lost = ScriptedProtocol.Reply(status: 200, type: "text/plain", body: "", failure: .networkConnectionLost)
+        let answered = ScriptedProtocol.Reply(status: 200, type: "application/x-ndjson", body: Self.localStream)
+        let driver = engine(chats: [lost, answered])
+        let answer = Answer()
+        try await driver.answer(request, configuration: small) {
+            await answer.record($0)
+        }
+        XCTAssertEqual(ScriptedProtocol.requests.filter { $0.path == "/api/chat" }.count, 2, "Control: one retry")
+        let text = await answer.text
+        XCTAssertEqual(text, "Local answer.")
+        let route = await answer.route
+        XCTAssertEqual(route, "Ollama · local:4b · transcript shortened")
     }
 
     func testACloudRequestCarriesTheSpokenQuestionInItsOwnField() async throws {

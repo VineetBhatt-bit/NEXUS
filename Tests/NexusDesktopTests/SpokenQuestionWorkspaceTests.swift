@@ -424,6 +424,73 @@ final class SpokenQuestionWorkspaceTests: WorkspaceTestCase {
                         + "profile in cloud requests\u{201D}."])
     }
 
+    func testTheEarlierTurnCountFollowsTheRouteAndTheEngineWindows() async throws {
+        // Three plain turns, one with the profile, then five derived from it: nine in all.
+        let workspace = authorizedWorkspace()
+        workspace.saved.sessionProfile = "Profile"
+        for index in 1...9 {
+            workspace.useProfile = index == 4
+            workspace.ask("Question \(index)?", as: .technical, page: .live)
+            await finish(workspace)
+        }
+        workspace.useProfile = false
+        XCTAssertEqual(workspace.spokenEarlierTurnsSent, 4, "Locally the prompt sends at most four")
+
+        var config = workspace.config
+        config.mode = .hybrid
+        config.cloudConsent = true
+        config.cloudContext = [.transcript]
+        workspace.config = config
+        XCTAssertEqual(workspace.spokenEarlierTurnsSent, 4, "Hybrid starts locally, so the same four")
+
+        config.mode = .cloud
+        config.cloudContext = [.transcript, .history]
+        workspace.config = config
+        XCTAssertEqual(workspace.spokenEarlierTurnsSent, 0,
+                       "The request carries the newest six, all derived from the profile; the plain three are older")
+    }
+
+    func testWarningsNameOnlyWhatIsAttachedAndEverySwitchAnEarlierTurnNeeds() async throws {
+        // An earlier spoken answer that carried OCR text and the profile.
+        let workspace = authorizedWorkspace()
+        workspace.saved.sessionProfile = "Profile"
+        workspace.useProfile = true
+        workspace.useOCR = true
+        workspace.capture.screenText = "OCR line"
+        hear(workspace, "What is a heap?")
+        workspace.reviewSpokenQuestion()
+        workspace.answerSpokenQuestion()
+        await finish(workspace)
+        XCTAssertEqual(workspace.answers.turns(for: .live).last?.sources, [.transcript, .screen, .resume])
+        // Now nothing that needs a switch is attached: OCR is off, the profile is empty though
+        // "Use profile" is on, and "Attach reviewed image" is on with no frozen image.
+        workspace.useOCR = false
+        workspace.saved.sessionProfile = ""
+        workspace.useImage = true
+        XCTAssertNil(workspace.capture.frozenJPEG)
+
+        var config = workspace.config
+        config.mode = .cloud
+        config.cloudConsent = true
+        config.cloudContext = [.transcript, .history]
+        workspace.config = config
+        let needs = "it needs \u{201C}Allow confirmed profile in cloud requests\u{201D} and \u{201C}Allow attached "
+            + "OCR text in cloud requests\u{201D}."
+        XCTAssertEqual(workspace.spokenSharingWarnings,
+                       ["1 earlier Live turn is left out of cloud requests: " + needs],
+                       "Both switches the turn needs, and not the transcript switch, which is on")
+
+        config.mode = .hybrid
+        workspace.config = config
+        XCTAssertEqual(workspace.spokenSharingWarnings,
+                       ["If this falls back to the cloud, 1 earlier Live turn is left out of cloud requests: " + needs])
+        config.cloudContext = [.transcript]
+        workspace.config = config
+        XCTAssertEqual(workspace.spokenSharingWarnings,
+                       ["If this falls back to the cloud, earlier Live turns are left out of cloud requests: "
+                        + "\u{201C}Allow earlier turns in cloud requests\u{201D} is off."])
+    }
+
     func testTheWithheldTurnWarningCountsOnlyTurnsTheEngineCouldSend() async throws {
         // Six turns all carry the profile (the first used it; the rest were derived from it). The
         // engine sends at most the newest four, so sharing the profile would restore four, not six.
