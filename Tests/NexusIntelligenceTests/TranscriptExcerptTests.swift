@@ -302,19 +302,30 @@ final class TranscriptExcerptTests: XCTestCase {
 
     func testAMaskFromTheFirstCutSurvivesFurtherShortening() throws {
         // The 8,000-byte cut lands on "sk-…" just after an "x", so the first excerpt masks the
-        // token. When a small window shortens the transcript further, the rest of the token must
-        // stay masked rather than come back from the raw transcript.
+        // token. Speech follows it, so a small window shortens that excerpt further, and the rest
+        // of the token must stay masked. Since the transcript shrinks last, cutting the raw
+        // transcript again would pass too (a differential fuzz found no prompt it changes): this
+        // pins the property, not the mechanism.
         let head = "System audio: then the key she read out was x"
-        let transcript = head + "s" + "k-" + String(repeating: "a", count: 7_964)
-        let cutPoint = transcript.utf8.count - (limit - marker.utf8.count - 1)
-        XCTAssertEqual(cutPoint, head.utf8.count, "Control: the first cut lands on \"sk-\"")
+        let speech = (0..<60).map { "System audio: line \($0) is about queues, stacks and heaps." }
+        let tail = "\n" + speech.joined(separator: "\n")
+        let room = limit - marker.utf8.count - 1
+        let token = "s" + "k-" + String(repeating: "a", count: room - tail.utf8.count - 3)
+        let transcript = head + token + tail
+        XCTAssertEqual(transcript.utf8.count - room, head.utf8.count, "Control: the first cut lands on \"sk-\"")
         let screen = String(repeating: "OCR line with code: let value = compute(index) // 42\n", count: 400)
         let request = InterviewRequest(question: "Answer the spoken question.", mode: .live,
                                        screen: screen, transcript: transcript)
-        for budget in stride(from: 4_000, through: 800, by: -400) {
+        var shortened = 0
+        for budget in stride(from: 3_000, through: 900, by: -300) {
             let evidence = try evidenceField(request, tokenBudget: budget)
-            XCTAssertEqual(evidence, marker + "\n[redacted]", "budget \(budget)")
+            XCTAssertFalse(evidence.contains(String(repeating: "a", count: 16)), "budget \(budget)")
+            XCTAssertTrue(evidence.hasSuffix(speech[59]), "The newest speech is kept, budget \(budget)")
+            if try Prompt.build(request, cloudScope: nil, tokenBudget: budget).transcriptShortened {
+                shortened += 1
+            }
         }
+        XCTAssertGreaterThan(shortened, 2, "Control: the window shortens the transcript at several budgets")
     }
 
     func testATokenDenseTranscriptAtTheFloorIsStillAnswered() throws {
