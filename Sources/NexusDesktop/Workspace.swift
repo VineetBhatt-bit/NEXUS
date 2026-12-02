@@ -74,9 +74,11 @@ final class Workspace: ObservableObject {
     @Published var mode: InterviewMode = .technical
     @Published var authorized = false {
         didSet {
-            // Withdrawing consent discards a spoken question waiting for review (DESK-R1).
+            // Withdrawing consent discards a spoken question waiting for review (DESK-R1), and
+            // stops a Live answer that could still reach the cloud (CRIT-1).
             if !authorized {
                 spokenReview = nil
+                answers.stopLiveAnswerBoundForTheCloud()
             }
         }
     }
@@ -111,7 +113,9 @@ final class Workspace: ObservableObject {
         let relay = MessageRelay()
         let saved = SavedData(service: vaultService, defaults: defaults, report: { relay.send($0) })
         self.saved = saved
-        self.answers = AnswerSession(engine: engine, saved: saved, report: { relay.send($0) })
+        // The key is read through the injected store, so tests never reach the Keychain.
+        self.answers = AnswerSession(engine: engine, saved: saved, apiKey: { try keyStore.apiKey(endpoint: $0) },
+                                     report: { relay.send($0) })
         self.coding = CodingSession(runner: codeRunner)
         self.provider = ProviderSettings(engine: engine, keys: keyStore, defaults: defaults, report: { relay.send($0) })
         self.engine = engine
@@ -195,7 +199,11 @@ final class Workspace: ObservableObject {
     var mockQuestion: String { mock.question }
     var config: InferenceConfiguration {
         get { provider.config }
-        set { provider.config = newValue }
+        set {
+            provider.config = newValue
+            // Narrowing what may be sent stops an answer that could still reach the cloud (CRIT-1).
+            answers.stopIfCloudNoLongerAllowed(by: newValue)
+        }
     }
     var models: [LocalModel] { provider.models }
     var modelStatus: String { provider.modelStatus }

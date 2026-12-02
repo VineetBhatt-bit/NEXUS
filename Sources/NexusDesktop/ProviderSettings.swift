@@ -7,11 +7,17 @@ import NexusStorage
 protocol APIKeyStore: Sendable {
     /// Save `key` for `endpoint`, or remove the stored key when `key` is empty.
     func saveAPIKey(_ key: String, endpoint: String) throws
+    /// The key stored for `endpoint`, or empty when there is none.
+    func apiKey(endpoint: String) throws -> String
 }
 
 struct KeychainAPIKeyStore: APIKeyStore {
     func saveAPIKey(_ key: String, endpoint: String) throws {
         try Credentials.saveAPIKey(key, endpoint: endpoint)
+    }
+
+    func apiKey(endpoint: String) throws -> String {
+        try Credentials.apiKey(endpoint: endpoint)
     }
 }
 

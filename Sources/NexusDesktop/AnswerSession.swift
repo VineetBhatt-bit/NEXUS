@@ -49,6 +49,10 @@ final class AnswerSession: ObservableObject {
     private var conversation: [ConversationTurn] = []
     private var generation: Task<Void, Never>?
     private var serial = UUID()
+    /// The settings the running answer started with, while it can still reach a cloud provider
+    /// (CRIT-1): a Cloud answer until it completes, and a Hybrid one until it completes or starts
+    /// streaming from the local model, after which it cannot fall back. Nil otherwise.
+    private var cloudBound: InferenceConfiguration?
 
     init(
         engine: AnswerEngine,
@@ -82,6 +86,8 @@ final class AnswerSession: ObservableObject {
         serial = run
         busy = true
         runKind = input.page
+        let settings = input.configuration
+        cloudBound = settings.mode != .local && settings.cloudConsent ? settings : nil
         answer = ""
         route = "Selecting model"
         report("")
@@ -93,6 +99,7 @@ final class AnswerSession: ObservableObject {
             if serial == run {
                 busy = false
                 generation = nil
+                cloudBound = nil
             }
         }
     }
@@ -113,6 +120,10 @@ final class AnswerSession: ObservableObject {
                 await self?.receive(event, run: run, timing: timing, start: start)
             }
             try Task.checkCancellation()
+            // The answer is complete: withdrawing permission no longer stops it, even while it is saved.
+            if serial == run {
+                cloudBound = nil
+            }
         } catch {
             if serial == run && !Task.isCancelled {
                 report(error.localizedDescription)
@@ -166,6 +177,10 @@ final class AnswerSession: ObservableObject {
             if timing.first == nil && !text.isEmpty {
                 timing.first = (ProcessInfo.processInfo.systemUptime - start) * 1000
             }
+            // Once the local model streams, a Hybrid answer can no longer fall back to the cloud.
+            if !text.isEmpty && route.hasPrefix(InferenceEngine.localRoutePrefix) {
+                cloudBound = nil
+            }
             answer += text
         }
     }
@@ -174,10 +189,49 @@ final class AnswerSession: ObservableObject {
         serial = UUID()
         generation?.cancel()
         generation = nil
+        cloudBound = nil
         if busy {
             report("Cancelled. Displayed text may be partial.")
         }
         busy = false
+    }
+
+    /// Stops the running answer when it could still reach a cloud provider and `settings` no longer
+    /// allow what it started with: Local inference, cloud consent off, another endpoint, or a
+    /// context source no longer shared (CRIT-1). A changed model does not stop it, and a
+    /// completed answer is never stopped.
+    func stopIfCloudNoLongerAllowed(by settings: InferenceConfiguration) {
+        guard busy, let started = cloudBound else {
+            return
+        }
+        if settings.mode == .local {
+            stop(because: "inference was switched to Local")
+        } else if !settings.cloudConsent {
+            stop(because: "cloud processing was turned off")
+        } else if settings.cloudEndpoint != started.cloudEndpoint {
+            stop(because: "the cloud endpoint changed")
+        } else if !started.cloudContext.isSubset(of: settings.cloudContext) {
+            stop(because: "a cloud sharing switch was turned off")
+        }
+    }
+
+    /// Stops a running Live-page answer that could still reach a cloud provider, because live
+    /// assistance is no longer authorized (CRIT-1).
+    func stopLiveAnswerBoundForTheCloud() {
+        guard busy, runKind == .live, cloudBound != nil else {
+            return
+        }
+        stop(because: "live assistance is no longer authorized")
+    }
+
+    private func stop(because reason: String) {
+        serial = UUID()
+        generation?.cancel()
+        generation = nil
+        cloudBound = nil
+        busy = false
+        report("Stopped the answer because " + reason + ". Anything already sent to the cloud provider cannot "
+               + "be recalled. The text shown may be partial.")
     }
 
     /// End the session: cancel any run and forget this session's answers and turns.

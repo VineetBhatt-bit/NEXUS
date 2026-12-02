@@ -4,6 +4,9 @@ import Foundation
 
 public actor InferenceEngine {
     public typealias EventHandler = @Sendable (InferenceEvent) async -> Void
+    /// How every local route label starts ("Ollama · <model>"). A cloud route label starts
+    /// with the endpoint's host instead.
+    public static let localRoutePrefix = "Ollama · "
     private let network: URLSession
     private let localNetwork: URLSession
     private let localBase = URL(string: "http://127.0.0.1:11434")!
@@ -168,7 +171,7 @@ public actor InferenceEngine {
                                budget: budget)
         let url = localBase.appending(path: "api/chat")
         // The label says when the window forced the transcript below the excerpt the user could review.
-        let label = "Ollama · \(model.name)" + (built.transcriptShortened ? " · transcript shortened" : "")
+        let label = Self.localRoutePrefix + model.name + (built.transcriptShortened ? " · transcript shortened" : "")
         do {
             try await exchange(url: url, body: body, modelLabel: label, format: .ollama,
                                key: "", cacheEnabled: configuration.cacheEnabled, onEvent: onEvent)

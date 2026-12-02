@@ -289,19 +289,22 @@ actor FakeEngine: AnswerEngine {
     }
 }
 
-/// An API key store that records what it is asked to save. Nothing reaches the Keychain.
+/// An API key store that records what it is asked to save and read. Nothing reaches the Keychain.
 final class FakeKeyStore: APIKeyStore, @unchecked Sendable {
     struct Saved: Equatable {
         let key: String
         let endpoint: String
     }
 
-    // `lock` guards `_saved` and `_failure`.
+    // `lock` guards `_saved`, `_reads` and `_failure`.
     private let lock = NSLock()
     private var _saved: [Saved] = []
+    private var _reads: [String] = []
     private var _failure: Error?
 
     var saved: [Saved] { lock.withLock { _saved } }
+    /// The endpoints whose key was read, in order.
+    var reads: [String] { lock.withLock { _reads } }
     var failure: Error? {
         get { lock.withLock { _failure } }
         set { lock.withLock { _failure = newValue } }
@@ -313,16 +316,31 @@ final class FakeKeyStore: APIKeyStore, @unchecked Sendable {
         }
         lock.withLock { _saved.append(Saved(key: key, endpoint: endpoint)) }
     }
+
+    func apiKey(endpoint: String) throws -> String {
+        lock.withLock {
+            _reads.append(endpoint)
+            return _saved.last { $0.endpoint == endpoint }?.key ?? ""
+        }
+    }
 }
 
 /// An engine that streams "partial", then holds the rest of each answer until the test
 /// releases that call. Calls are numbered from 0 in the order they arrive.
 actor HeldEngine: AnswerEngine {
+    /// The route each answer reports, and whether "partial" streams before the hold.
+    private let route: String
+    private let streamsBeforeHold: Bool
     private var calls = 0
     private var released: Set<Int> = []
     private var waiting: [Int: CheckedContinuation<Void, Never>] = [:]
     /// A call was let go by the deadline, not by the test.
     private(set) var timedOut = false
+
+    init(route: String = "Held · model", streamsBeforeHold: Bool = true) {
+        self.route = route
+        self.streamsBeforeHold = streamsBeforeHold
+    }
 
     func isHolding(_ call: Int = 0) -> Bool {
         waiting[call] != nil
@@ -343,8 +361,10 @@ actor HeldEngine: AnswerEngine {
                 onEvent: @escaping InferenceEngine.EventHandler) async throws {
         let call = calls
         calls += 1
-        await onEvent(.route("Held · model"))
-        await onEvent(.token("partial"))
+        await onEvent(.route(route))
+        if streamsBeforeHold {
+            await onEvent(.token("partial"))
+        }
         if !released.contains(call) {
             Task { [weak self] in
                 try? await Task.sleep(nanoseconds: gateDeadline)
@@ -508,8 +528,8 @@ class WorkspaceTestCase: XCTestCase {
                   confirmExit: confirmExit)
     }
 
-    func makeHeldEngine() -> HeldEngine {
-        let engine = HeldEngine()
+    func makeHeldEngine(route: String = "Held · model", streamsBeforeHold: Bool = true) -> HeldEngine {
+        let engine = HeldEngine(route: route, streamsBeforeHold: streamsBeforeHold)
         heldEngines.append(engine)
         return engine
     }
