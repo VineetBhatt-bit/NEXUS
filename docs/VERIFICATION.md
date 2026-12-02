@@ -4,7 +4,7 @@ The Coding workspace compares the standard output of a submitted program against
 
 ## Set up a runner
 
-Use a local Docker VM with the default Linux seccomp profile, CPU quotas, memory and swap accounting, and process limits enabled. The client requires the daemon to report its built-in seccomp profile. It rejects custom or unconfined profiles. NEXUS recognizes Docker Desktop and Colima, including a dedicated Colima profile named `nexus`. The app checks local Unix sockets and pins each job to its selected local image ID. If the runtime, image or limits are unavailable, verification returns an actionable status.
+Use the dedicated Colima VM named `nexus`, with the default Linux seccomp profile, CPU quotas, memory and swap accounting, and process limits enabled. The client requires the daemon to report its built-in seccomp profile. It rejects custom or unconfined profiles. The app pins each job to its selected local image ID. If the runtime, image or limits are unavailable, verification returns an actionable status.
 
 For a new dedicated Colima VM on Apple Silicon, start it with host file sharing disabled:
 
@@ -12,7 +12,9 @@ For a new dedicated Colima VM on Apple Silicon, start it with host file sharing 
 colima start --profile nexus --runtime docker --vm-type vz --mount none --activate=false
 ```
 
-The isolated verifier sends files through stdin and needs no shared folder. Colima's default profile may share the user's home directory with the VM. For an existing profile, inspect its actual mounts with `colima ssh --profile nexus -- findmnt -rn -t virtiofs,9p,fuse.sshfs -o TARGET`. An empty result (exit 1) indicates no mounts of those types.
+The isolated verifier sends files through stdin and needs no shared folder. Colima's default profile shares the user's home directory with the VM.
+
+Before each check, the app reads the `nexus` guest's mount table (`colima ssh --profile nexus -- cat /proc/self/mountinfo`) and the VM's configured mounts (`limactl list --format '{{json .Config.Mounts}}' colima-nexus`). It runs nothing unless both show no virtiofs, 9p or SSHFS share, and it shows the result, with the home folder as `~`, beside every result. A profile created with mounts must be deleted and created again with `--mount none`.
 
 From the checkout, build the image for the languages you need. Building uses Debian's repositories and downloads the toolchains. Running cases uses an existing image with network access disabled.
 
@@ -22,7 +24,17 @@ scripts/verification-build.sh full  # All nine languages
 NEXUS_VERIFY_LIVE=full swift test --filter VerificationTests.testLiveContainerCases
 ```
 
-The build script saves each image's immutable ID in `~/Library/Application Support/NEXUS AI Verifier/` after a successful build. Runtime lookup accepts the recorded digest and rejects images that declare persistent volumes. The corresponding local tags are `nexus-verifier:core-1` and `nexus-verifier:1`. For core-only installations, set `NEXUS_VERIFY_LIVE=core`. The dedicated Colima socket takes priority when it exists. The app also recognizes the default Colima, Docker Desktop, OrbStack and system Docker sockets.
+The build script saves each image's immutable ID in `~/Library/Application Support/NEXUS AI Verifier/` after a successful build. Runtime lookup accepts the recorded digest and rejects images that declare persistent volumes. The corresponding local tags are `nexus-verifier:core-1` and `nexus-verifier:1`. For core-only installations, set `NEXUS_VERIFY_LIVE=core`.
+
+Without the `nexus` socket, neither the app nor the build script uses another daemon unless a developer allows it (VERI-3). Set `NEXUS_VERIFY_FALLBACK_SOCKET` to the exact path of one of `~/.colima/default/docker.sock`, `~/.docker/run/docker.sock`, `~/.orbstack/run/docker.sock` or `/var/run/docker.sock`. An app opened from the Finder does not see shell variables, so start it from a terminal:
+
+```sh
+NEXUS_VERIFY_FALLBACK_SOCKET="$HOME/.docker/run/docker.sock" "/Applications/NEXUS AI.app/Contents/MacOS/NexusDesktop"
+```
+
+A fallback daemon is not checked for shares before running; its shares are reported as unknown.
+
+The verifier runner's own unit tests need no Docker: `bash scripts/test-runner.sh`.
 
 ## Programming conventions
 

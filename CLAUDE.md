@@ -81,5 +81,5 @@ Library modules must stay free of UI code.
 ## Environment notes
 
 - **Development Mac:** Apple M4 Pro, 24 GB. Ollama runs on `127.0.0.1:11434` with `qwen3-coder:30b` (18 GB). Memory is tight when the Colima VM also runs.
-- **Colima:** the profile `nexus` (socket `~/.colima/nexus/docker.sock`) is the dedicated verifier VM. It mounts `$HOME` by default (VER-2).
+- **Colima:** the profile `nexus` (socket `~/.colima/nexus/docker.sock`) is the dedicated verifier VM. Since OpenAI Codex restarted it with `--mount none` on 2026-12-02 it shares no host folder (a live check on 2026-12-03 confirmed none). The verifier refuses to run if it does (VERI-3). Another daemon is used only when named in `NEXUS_VERIFY_FALLBACK_SOCKET`.
 - **Signing:** there is no Developer ID, so only unsigned or ad-hoc local builds are possible.
