@@ -8,6 +8,10 @@ DerivedData/
 *.xcuserstate
 xcuserdata/
 
+# Python bytecode (the runner tests)
+__pycache__/
+*.pyc
+
 # Release artifacts (built locally or in CI, never committed)
 dist/
 *.app/
