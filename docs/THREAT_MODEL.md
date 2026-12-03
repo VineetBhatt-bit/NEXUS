@@ -95,7 +95,7 @@ Risks: host access, resource exhaustion, or data leakage.
   - Only the dedicated Colima `nexus` VM is used. Another daemon (Docker Desktop, the default Colima VM, OrbStack or `/var/run/docker.sock`) is used only when the `nexus` socket is absent and a developer named that exact socket in `NEXUS_VERIFY_FALLBACK_SOCKET` when starting the app. The image build script follows the same rule.
   - Before any case runs in the `nexus` VM, the app reads the running guest's mount table and the VM's configured mounts. It refuses to run unless both are known to hold no virtiofs, 9p or SSHFS share.
 - **Gaps:**
-  - A fallback daemon is not checked before running: the developer accepted its risk by naming it. Its shares are reported as unknown (the default Colima VM shares the home folder unless started with `--mount none`).
+  - A fallback daemon's shares are reported with the result but do not stop a run: the developer accepted its risk by naming it. The default Colima VM's shares are inspected and listed when the check can complete (it shares the home folder unless started with `--mount none`), and reported as unknown when it cannot, for example without the `colima` and `limactl` tools. For Docker Desktop, OrbStack and the system socket they are always reported as unknown.
   - The share check trusts the guest's own mount table. A VM already compromised could misreport it.
   - Only the image's Debian base is pinned by digest. Its compilers and runtimes are installed unpinned at build time, so a rebuild can differ.
 

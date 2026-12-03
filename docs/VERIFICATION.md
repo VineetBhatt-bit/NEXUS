@@ -32,7 +32,7 @@ Without the `nexus` socket, neither the app nor the build script uses another da
 NEXUS_VERIFY_FALLBACK_SOCKET="$HOME/.docker/run/docker.sock" "/Applications/NEXUS AI.app/Contents/MacOS/NexusDesktop"
 ```
 
-A fallback daemon is not checked for shares before running; its shares are reported as unknown.
+A fallback daemon's host shares are reported with the result but do not stop a run. The default Colima VM's shares are inspected and listed when the check can complete, and reported as unknown when it cannot (for example without `colima` and `limactl`). For Docker Desktop, OrbStack and the system socket they are always reported as unknown.
 
 The verifier runner's own unit tests need no Docker: `bash scripts/test-runner.sh`.
 
