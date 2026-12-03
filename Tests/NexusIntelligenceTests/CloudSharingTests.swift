@@ -1,6 +1,6 @@
 // Copyright (c) 2026 Vineet Bhatt
 //
-// Cloud sharing tests (DATA-6, DATA-7, DATA-9). Mocked: a scripted URLProtocol stands in for Ollama
+// Cloud sharing tests (DATA-6 to DATA-9). Mocked: a scripted URLProtocol stands in for Ollama
 // and the cloud provider, and nothing is sent anywhere.
 import Foundation
 import XCTest
@@ -355,5 +355,46 @@ final class CloudSharingTests: XCTestCase {
         }
         let fallbackRoutes = await fallback.routes
         XCTAssertEqual(fallbackRoutes.map(\.sources), [[]])
+    }
+
+    // MARK: DATA-8
+
+    func testTheCloudRouteLabelCountsTheEarlierTurnsItLeftOut() async throws {
+        let request = InterviewRequest(question: "Shorter, please.", history: Self.fiveTurns)
+        let base = "fixture.invalid · fixture"
+        let cases: [(mode: InferenceMode, sharing: Set<ContextSource>, label: String)] = [
+            // The screen-derived turn is older than the four a prompt carries, so it is not counted.
+            (.cloud, [.history, .transcript], base),
+            (.cloud, [.history], base + " · 1 earlier turn withheld"),
+            (.cloud, [.transcript], base + " · 4 earlier turns withheld"),
+            // Ollama is unreachable, so Hybrid falls back with the same label.
+            (.hybrid, [.history], base + " · 1 earlier turn withheld"),
+            (.hybrid, [], base + " · 4 earlier turns withheld"),
+        ]
+        for (mode, sharing, label) in cases {
+            let answer = Tokens()
+            try await engine().answer(request, configuration: configuration(mode, sharing: sharing)) {
+                await answer.record($0)
+            }
+            let routes = await answer.routes
+            XCTAssertEqual(routes.map(\.label), [label], "\(mode) sharing \(sharing.map(\.rawValue).sorted())")
+        }
+
+        // Three earlier turns, and earlier turns are not shared at all.
+        let threeTurns = InterviewRequest(question: "Shorter, please.", history: Array(Self.fiveTurns.prefix(3)))
+        let three = Tokens()
+        try await engine().answer(threeTurns, configuration: configuration(.cloud, sharing: [.screen])) {
+            await three.record($0)
+        }
+        let threeRoutes = await three.routes
+        XCTAssertEqual(threeRoutes.map(\.label), [base + " · 3 earlier turns withheld"])
+
+        let noHistory = Tokens()
+        try await engine().answer(InterviewRequest(question: "What is a heap?"),
+                                  configuration: configuration(.cloud, sharing: [])) {
+            await noHistory.record($0)
+        }
+        let noHistoryRoutes = await noHistory.routes
+        XCTAssertEqual(noHistoryRoutes.map(\.label), [base], "Nothing to withhold")
     }
 }

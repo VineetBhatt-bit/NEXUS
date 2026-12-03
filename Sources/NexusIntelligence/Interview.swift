@@ -365,6 +365,9 @@ enum Difficulty {
 }
 
 enum Prompt {
+    /// The most earlier turns a prompt carries: the newest it may send.
+    static let turnLimit = 4
+
     // Keywords run before tokens, so "Bearer password=…" masks the value, and a keyword's value
     // may start with a Bearer scheme, so "secret: Bearer …" masks the token. A token or keyword
     // must not follow an ASCII letter, digit or underscore scalar; `\b` would also reject one that
@@ -469,6 +472,9 @@ enum Prompt {
         /// The sources of what the messages and the image carry: the attachments sent, and the
         /// sources of the earlier turns sent (DATA-9).
         let sources: Set<ContextSource>
+        /// How many of the newest `turnLimit` earlier turns a cloud prompt left out because they may
+        /// not be shared (DATA-8). Always 0 locally.
+        let withheldTurns: Int
     }
 
     /// The messages of `build`.
@@ -540,7 +546,10 @@ enum Prompt {
         let selectedHistory = request.history.filter { turn in
             guard let cloudScope else { return true }
             return turn.isShareable(in: cloudScope)
-        }.suffix(4)
+        }.suffix(turnLimit)
+        let withheldTurns = cloudScope.map { scope in
+            request.history.suffix(turnLimit).filter { !$0.isShareable(in: scope) }.count
+        } ?? 0
         let selectedProfile = (cloudScope?.contains(.resume) ?? true) ? request.resume : ""
         let raw = [carriesSpeech ? request.transcript : "", carriesScreen ? request.screen : "", selectedProfile]
         guard raw.allSatisfy({ $0.utf8.count <= 1_000_000 }),
@@ -572,7 +581,7 @@ enum Prompt {
         var divisor = 1
         var speechDivisor = 1
         while true {
-            let turnsSent = history.isEmpty ? 0 : max(1, 4 / divisor)
+            let turnsSent = history.isEmpty ? 0 : max(1, turnLimit / divisor)
             if carriesSpeech {
                 // Shortening goes through prepare, so a cut that starts a token is redacted too.
                 let room = TranscriptExcerpt.byteLimit / speechDivisor
@@ -595,7 +604,8 @@ enum Prompt {
                 let user = Message(role: "user", content: body)
                 // Only the turns sent pass on their sources, each already including what it came from.
                 let sources = selectedHistory.suffix(turnsSent).reduce(carried) { $0.union($1.sources ?? []) }
-                return Built(messages: [system, user], transcriptShortened: speechDivisor > 1, sources: sources)
+                return Built(messages: [system, user], transcriptShortened: speechDivisor > 1, sources: sources,
+                             withheldTurns: withheldTurns)
             }
             // The transcript shrinks last: the other references reach their floor first, so the
             // excerpt the user could review is sent whole whenever that is enough. Then the

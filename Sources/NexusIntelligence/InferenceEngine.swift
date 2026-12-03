@@ -121,12 +121,23 @@ public actor InferenceEngine {
         let built = try Prompt.build(request, cloudScope: configuration.cloudContext)
         let image = configuration.cloudContext.contains(.image) ? request.image : nil
         let body = try payload(model: configuration.cloudModel, messages: built.messages, image: image, format: .cloud)
-        let historyOmitted = configuration.mode == .hybrid && !request.history.isEmpty && !configuration.cloudContext.contains(.history)
-        let label = "\(host) · \(configuration.cloudModel)" + (historyOmitted ? " · history withheld" : "")
+        let label = "\(host) · \(configuration.cloudModel)" + Self.withheldNote(built.withheldTurns)
         do {
             try await exchange(url: url, body: body, modelLabel: label, sources: built.sources, format: .cloud,
                                key: key, cacheEnabled: configuration.cacheEnabled, onEvent: onEvent)
         } catch let error as Partial { throw error.cause }
+    }
+
+    /// The route label's note on earlier turns a cloud request left out, plain or fallback (DATA-8).
+    static func withheldNote(_ count: Int) -> String {
+        switch count {
+        case 0:
+            return ""
+        case 1:
+            return " · 1 earlier turn withheld"
+        default:
+            return " · \(count) earlier turns withheld"
+        }
     }
 
     /// Why a hybrid request left the Mac, for messages about the cloud fallback (INFE-1).
