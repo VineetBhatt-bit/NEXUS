@@ -161,7 +161,7 @@ These are not made by a coding agent. Each phase that depends on one says so.
   - report P50, P95 and P99 where at least 20 samples exist
   - targets: time to first token, partial transcription latency, OCR latency per frame size, idle CPU use
   - measured numbers only
-  - `testLiveLatencyBenchmark` (`99627c5`, opt-in with `NEXUS_VERIFY_BENCHMARK=1`) times 25 one-case Python verifications. Codex's session reports one run (p50 500 ms, p95 518 ms, p99 531 ms), not reproduced. At n=25 its p99 is the slowest sample.
+  - `testLiveLatencyBenchmark` (`99627c5`, opt-in with `NEXUS_VERIFY_BENCHMARK=1`) times 25 one-case Python verifications. One run on 2026-12-03, each verification including the VERI-3 share check: p50 1016 ms, p95 1079 ms, p99 1105 ms ([record](benchmarks/results/2026-12-03-live-runs.md)). Codex's session on 2026-11-30 reported p50 500 ms, p95 518 ms and p99 531 ms, before the share check existed; that run was not reproduced and is not comparable. At n=25 the p99 is the slowest sample.
 
 ## Phase 11 — Documentation and packaging
 
