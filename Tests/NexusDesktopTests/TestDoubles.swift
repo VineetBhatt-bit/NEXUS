@@ -242,6 +242,7 @@ actor FakeEngine: AnswerEngine {
     private(set) var cacheClears = 0
     private(set) var inventoryCalls = 0
     private var reply = "fake answer"
+    private var routeLabel = "Fake · model"
     /// The sources the route reports. Nil reports everything the request holds.
     private var routeSources: Set<ContextSource>?
     private var reportsRoute = true
@@ -273,6 +274,10 @@ actor FakeEngine: AnswerEngine {
         self.reportsRoute = reportsRoute
     }
 
+    func set(routeLabel: String) {
+        self.routeLabel = routeLabel
+    }
+
     func set(failure: Error?) {
         self.failure = failure
     }
@@ -284,7 +289,7 @@ actor FakeEngine: AnswerEngine {
             throw failure
         }
         if reportsRoute {
-            await onEvent(.route(InferenceRoute(label: "Fake · model", isLocal: false,
+            await onEvent(.route(InferenceRoute(label: routeLabel, isLocal: false,
                                                 sources: routeSources ?? request.derivedSources)))
         }
         await onEvent(.token(reply))

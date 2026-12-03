@@ -291,4 +291,68 @@ final class InferenceTests: XCTestCase {
         let values = await result.values()
         XCTAssertEqual(values, ["fixture.invalid · fixture", "Cloud answer."])
     }
+
+    // MARK: The answer cache (TEST-1). Mocked: the fixture protocol stands in for Ollama and the cloud.
+
+    private func cloud(key: String) -> InferenceConfiguration {
+        var configuration = InferenceConfiguration()
+        configuration.mode = .cloud
+        configuration.cloudConsent = true
+        configuration.cloudEndpoint = "https://fixture.invalid/v1/chat/completions"
+        configuration.cloudModel = "fixture"
+        configuration.cloudAPIKey = key
+        return configuration
+    }
+
+    /// The route label one answer reports.
+    private func route(_ driver: InferenceEngine, _ request: InterviewRequest,
+                       _ configuration: InferenceConfiguration = .init()) async throws -> String {
+        let transcript = Transcript()
+        try await driver.answer(request, configuration: configuration) { await transcript.append($0) }
+        return await transcript.route
+    }
+
+    func testAnAnswerFinishedAfterTheCacheWasClearedIsNotKept() async throws {
+        let driver = engine()
+        let request = InterviewRequest(question: "What is FIFO?")
+        // The engine awaits each token callback, so the cache is cleared while the request is in flight.
+        try await driver.answer(request, configuration: .init()) { event in
+            if case .token = event {
+                await driver.clearCache()
+            }
+        }
+        let next = try await route(driver, request)
+        XCTAssertEqual(next, "Ollama · local:4b", "The answer finished after clearing was not reused")
+        let again = try await route(driver, request)
+        XCTAssertEqual(again, "Ollama · local:4b · cached")
+    }
+
+    func testTheCacheKeepsAnswersForDifferentCredentialsApart() async throws {
+        let driver = engine()
+        let request = InterviewRequest(question: "What is FIFO?")
+        let label = "fixture.invalid · fixture"
+        let first = try await route(driver, request, cloud(key: "first-key"))
+        XCTAssertEqual(first, label)
+        let otherKey = try await route(driver, request, cloud(key: "second-key"))
+        XCTAssertEqual(otherKey, label, "Another credential does not reuse the answer")
+        let sameKey = try await route(driver, request, cloud(key: "first-key"))
+        XCTAssertEqual(sameKey, label + " · cached")
+    }
+
+    func testTheCacheKeepsTheEightNewestAnswers() async throws {
+        let driver = engine()
+        let requests = (1...9).map { InterviewRequest(question: "Explain case \($0).") }
+        for request in requests {
+            let fresh = try await route(driver, request)
+            XCTAssertEqual(fresh, "Ollama · local:4b", request.question)
+        }
+        // A hit leaves the cache as it is, so the kept answers are checked before the dropped one
+        // is stored again.
+        for request in requests.dropFirst() {
+            let kept = try await route(driver, request)
+            XCTAssertEqual(kept, "Ollama · local:4b · cached", request.question)
+        }
+        let dropped = try await route(driver, requests[0])
+        XCTAssertEqual(dropped, "Ollama · local:4b", "The oldest of nine answers was dropped")
+    }
 }
