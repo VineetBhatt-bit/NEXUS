@@ -73,7 +73,7 @@ final class InferenceTests: XCTestCase {
         let local = Transcript()
         try await engine().answer(question, configuration: .init()) { await local.append($0) }
         let localRoutes = await local.routes
-        XCTAssertEqual(localRoutes, [InferenceRoute(label: "Ollama · local:4b", isLocal: true)])
+        XCTAssertEqual(localRoutes, [InferenceRoute(label: "Ollama · local:4b", isLocal: true, sources: [])])
 
         // A cloud endpoint whose host is "Ollama" gets a label that reads like the local model's.
         // It is still a cloud route (CRIT-2).
@@ -85,9 +85,22 @@ final class InferenceTests: XCTestCase {
         let lookalike = Transcript()
         try await engine().answer(question, configuration: cloud) { await lookalike.append($0) }
         let cloudRoutes = await lookalike.routes
-        XCTAssertEqual(cloudRoutes, [InferenceRoute(label: "Ollama · local:4b", isLocal: false)])
+        XCTAssertEqual(cloudRoutes, [InferenceRoute(label: "Ollama · local:4b", isLocal: false, sources: [])])
         let answer = await lookalike.answer
         XCTAssertEqual(answer, "Cloud answer.")
+    }
+
+    func testALocalRouteAndItsCachedReplayReportTheSourcesSent() async throws {
+        // Mocked: the fixture protocol stands in for Ollama (DATA-9).
+        let spoken = InterviewTurn(question: "Answer the spoken question.", answer: "A heap.", sources: [.transcript])
+        let request = InterviewRequest(question: "Shorter, please.", history: [spoken], screen: "Problem statement")
+        let driver = engine()
+        for label in ["Ollama · local:4b", "Ollama · local:4b · cached"] {
+            let transcript = Transcript()
+            try await driver.answer(request, configuration: .init()) { await transcript.append($0) }
+            let routes = await transcript.routes
+            XCTAssertEqual(routes, [InferenceRoute(label: label, isLocal: true, sources: [.transcript, .screen])])
+        }
     }
 
     func testLocalInventoryStreamingAndCacheLifecycle() async throws {

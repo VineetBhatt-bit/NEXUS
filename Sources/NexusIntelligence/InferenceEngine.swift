@@ -118,14 +118,14 @@ public actor InferenceEngine {
               url.query == nil, url.fragment == nil, !url.path.isEmpty, url.path != "/",
               !configuration.cloudModel.trimmingCharacters(in: .whitespaces).isEmpty,
               configuration.cloudModel.utf8.count <= 256 else { throw InferenceFailure.invalidEndpoint }
-        let messages = try Prompt.messages(request, cloudScope: configuration.cloudContext)
+        let built = try Prompt.build(request, cloudScope: configuration.cloudContext)
         let image = configuration.cloudContext.contains(.image) ? request.image : nil
-        let body = try payload(model: configuration.cloudModel, messages: messages, image: image, format: .cloud)
+        let body = try payload(model: configuration.cloudModel, messages: built.messages, image: image, format: .cloud)
         let historyOmitted = configuration.mode == .hybrid && !request.history.isEmpty && !configuration.cloudContext.contains(.history)
         let label = "\(host) · \(configuration.cloudModel)" + (historyOmitted ? " · history withheld" : "")
         do {
-            try await exchange(url: url, body: body, modelLabel: label, format: .cloud, key: key,
-                               cacheEnabled: configuration.cacheEnabled, onEvent: onEvent)
+            try await exchange(url: url, body: body, modelLabel: label, sources: built.sources, format: .cloud,
+                               key: key, cacheEnabled: configuration.cacheEnabled, onEvent: onEvent)
         } catch let error as Partial { throw error.cause }
     }
 
@@ -174,12 +174,12 @@ public actor InferenceEngine {
         // The label says when the window forced the transcript below the excerpt the user could review.
         let label = Self.localRoutePrefix + model.name + (built.transcriptShortened ? " · transcript shortened" : "")
         do {
-            try await exchange(url: url, body: body, modelLabel: label, format: .ollama,
+            try await exchange(url: url, body: body, modelLabel: label, sources: built.sources, format: .ollama,
                                key: "", cacheEnabled: configuration.cacheEnabled, onEvent: onEvent)
         } catch let error as URLError where [.networkConnectionLost, .timedOut].contains(error.code) {
             // Retry a local transient failure only before the first answer token.
             try await Task.sleep(nanoseconds: 200_000_000)
-            try await exchange(url: url, body: body, modelLabel: label, format: .ollama,
+            try await exchange(url: url, body: body, modelLabel: label, sources: built.sources, format: .ollama,
                                key: "", cacheEnabled: configuration.cacheEnabled, onEvent: onEvent)
         }
     }
@@ -232,8 +232,9 @@ public actor InferenceEngine {
 
     private struct Partial: Error { let cause: Error }
 
-    private func exchange(url: URL, body: Data, modelLabel: String, format: WireProtocol, key: String,
-                          cacheEnabled: Bool, onEvent: @escaping EventHandler) async throws {
+    private func exchange(url: URL, body: Data, modelLabel: String, sources: Set<ContextSource>,
+                          format: WireProtocol, key: String, cacheEnabled: Bool,
+                          onEvent: @escaping EventHandler) async throws {
         try Task.checkCancellation()
         let generation = cacheGeneration
         var digest = SHA256()
@@ -244,12 +245,13 @@ public actor InferenceEngine {
         // Only the Ollama protocol goes to the local service, through the loopback-only session.
         let isLocal = format == .ollama
         if cacheEnabled, let hit = cache.first(where: { $0.key == cacheKey }) {
-            await onEvent(.route(InferenceRoute(label: modelLabel + " · cached", isLocal: isLocal)))
+            // The same body carried the same attachments and earlier turns.
+            await onEvent(.route(InferenceRoute(label: modelLabel + " · cached", isLocal: isLocal, sources: sources)))
             try Task.checkCancellation()
             await onEvent(.token(hit.answer))
             return
         }
-        await onEvent(.route(InferenceRoute(label: modelLabel, isLocal: isLocal)))
+        await onEvent(.route(InferenceRoute(label: modelLabel, isLocal: isLocal, sources: sources)))
         try Task.checkCancellation()
         var http = URLRequest(url: url)
         http.httpMethod = "POST"

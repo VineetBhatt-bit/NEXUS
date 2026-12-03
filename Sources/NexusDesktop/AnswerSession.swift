@@ -108,7 +108,7 @@ final class AnswerSession: ObservableObject {
     /// which case `busy` belongs to whoever replaced it.
     private func perform(_ request: InterviewRequest, input: AnswerRequest, run: UUID, keepRecord: Bool) async {
         let start = ProcessInfo.processInfo.systemUptime
-        let progress = RunProgress()
+        let progress = RunProgress(sources: request.derivedSources)
         do {
             var settings = input.configuration
             if settings.mode != .local && settings.cloudConsent {
@@ -145,8 +145,9 @@ final class AnswerSession: ObservableObject {
             current.removeFirst()
         }
         // The turn records what it was derived from, so a cloud request without those
-        // sharing permissions leaves it out (DATA-7).
-        let turn = InterviewTurn(question: asked, answer: answer, sources: request.derivedSources)
+        // sharing permissions leaves it out (DATA-7): what its route sent, not every earlier
+        // turn on the page (DATA-9).
+        let turn = InterviewTurn(question: asked, answer: answer, sources: progress.sources)
         conversation.append(ConversationTurn(id: entry.id, origin: input.origin, turn: turn))
         if conversation.count > 100 {
             conversation.removeFirst()
@@ -174,6 +175,7 @@ final class AnswerSession: ObservableObject {
         case .route(let chosen):
             route = chosen.label
             progress.local = chosen.isLocal
+            progress.sources = chosen.sources
         case .token(let text):
             if progress.first == nil && !text.isEmpty {
                 progress.first = (ProcessInfo.processInfo.systemUptime - start) * 1000
@@ -264,4 +266,11 @@ final class AnswerSession: ObservableObject {
     var first: Double?
     /// Whether the latest route is the local model.
     var local = false
+    /// The sources of what the latest route sent. Until a route reports them, everything the
+    /// request held, which is never less.
+    var sources: Set<ContextSource>
+
+    init(sources: Set<ContextSource>) {
+        self.sources = sources
+    }
 }

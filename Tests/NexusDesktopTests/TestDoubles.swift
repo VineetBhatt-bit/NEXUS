@@ -242,6 +242,9 @@ actor FakeEngine: AnswerEngine {
     private(set) var cacheClears = 0
     private(set) var inventoryCalls = 0
     private var reply = "fake answer"
+    /// The sources the route reports. Nil reports everything the request holds.
+    private var routeSources: Set<ContextSource>?
+    private var reportsRoute = true
     private var failure: Error?
     private var models: [LocalModel] = []
     private var inventoryFailure: Error?
@@ -262,6 +265,14 @@ actor FakeEngine: AnswerEngine {
         self.reply = reply
     }
 
+    func set(routeSources: Set<ContextSource>?) {
+        self.routeSources = routeSources
+    }
+
+    func set(reportsRoute: Bool) {
+        self.reportsRoute = reportsRoute
+    }
+
     func set(failure: Error?) {
         self.failure = failure
     }
@@ -272,7 +283,10 @@ actor FakeEngine: AnswerEngine {
         if let failure {
             throw failure
         }
-        await onEvent(.route(InferenceRoute(label: "Fake · model", isLocal: false)))
+        if reportsRoute {
+            await onEvent(.route(InferenceRoute(label: "Fake · model", isLocal: false,
+                                                sources: routeSources ?? request.derivedSources)))
+        }
         await onEvent(.token(reply))
     }
 
@@ -329,7 +343,8 @@ final class FakeKeyStore: APIKeyStore, @unchecked Sendable {
 /// releases that call. Calls are numbered from 0 in the order they arrive.
 actor HeldEngine: AnswerEngine {
     /// The route each answer reports, and whether "partial" streams before the hold.
-    private let route: InferenceRoute
+    private let route: String
+    private let local: Bool
     private let streamsBeforeHold: Bool
     private var calls = 0
     private var released: Set<Int> = []
@@ -338,7 +353,8 @@ actor HeldEngine: AnswerEngine {
     private(set) var timedOut = false
 
     init(route: String = "Held · model", local: Bool = false, streamsBeforeHold: Bool = true) {
-        self.route = InferenceRoute(label: route, isLocal: local)
+        self.route = route
+        self.local = local
         self.streamsBeforeHold = streamsBeforeHold
     }
 
@@ -361,7 +377,7 @@ actor HeldEngine: AnswerEngine {
                 onEvent: @escaping InferenceEngine.EventHandler) async throws {
         let call = calls
         calls += 1
-        await onEvent(.route(route))
+        await onEvent(.route(InferenceRoute(label: route, isLocal: local, sources: request.derivedSources)))
         if streamsBeforeHold {
             await onEvent(.token("partial"))
         }

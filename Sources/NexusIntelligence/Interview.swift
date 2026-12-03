@@ -255,10 +255,14 @@ public struct InferenceRoute: Sendable, Equatable {
     /// sends the request. It is never read from the label, because a cloud endpoint's host can
     /// also read "Ollama" (CRIT-2).
     public var isLocal: Bool
+    /// The sources of what this route sends: its attachments, and the sources of the earlier turns
+    /// it carries. An answer on this route is derived from these and no others (DATA-9).
+    public var sources: Set<ContextSource>
 
-    public init(label: String, isLocal: Bool) {
+    public init(label: String, isLocal: Bool, sources: Set<ContextSource>) {
         self.label = label
         self.isLocal = isLocal
+        self.sources = sources
     }
 }
 
@@ -462,6 +466,9 @@ enum Prompt {
     struct Built {
         let messages: [Message]
         let transcriptShortened: Bool
+        /// The sources of what the messages and the image carry: the attachments sent, and the
+        /// sources of the earlier turns sent (DATA-9).
+        let sources: Set<ContextSource>
     }
 
     /// The messages of `build`.
@@ -548,9 +555,24 @@ enum Prompt {
         let screen = carriesScreen ? redact(request.screen) : ""
         let profile = redact(selectedProfile)
         let history = selectedHistory.map { InterviewTurn(question: redact($0.question), answer: redact($0.answer)) }
+        // The attachments this prompt carries. The image travels beside the messages.
+        var carried: Set<ContextSource> = []
+        if carriesSpeech || carriesSpokenQuestion {
+            carried.insert(.transcript)
+        }
+        if carriesScreen {
+            carried.insert(.screen)
+        }
+        if carriesImage {
+            carried.insert(.image)
+        }
+        if !profile.isEmpty {
+            carried.insert(.resume)
+        }
         var divisor = 1
         var speechDivisor = 1
         while true {
+            let turnsSent = history.isEmpty ? 0 : max(1, 4 / divisor)
             if carriesSpeech {
                 // Shortening goes through prepare, so a cut that starts a token is redacted too.
                 let room = TranscriptExcerpt.byteLimit / speechDivisor
@@ -561,7 +583,7 @@ enum Prompt {
                 payload["candidateFacts"] = clipped(profile, limit: 8000 / divisor)
             }
             if !history.isEmpty {
-                payload["priorTurns"] = history.suffix(max(1, 4 / divisor)).map {
+                payload["priorTurns"] = history.suffix(turnsSent).map {
                     ["question": clipped($0.question, limit: 900 / divisor),
                      "answer": clipped($0.answer, limit: 1500 / divisor)]
                 }
@@ -571,7 +593,9 @@ enum Prompt {
             if bodyTokens <= maximum {
                 let system = Message(role: "system", content: instruction)
                 let user = Message(role: "user", content: body)
-                return Built(messages: [system, user], transcriptShortened: speechDivisor > 1)
+                // Only the turns sent pass on their sources, each already including what it came from.
+                let sources = selectedHistory.suffix(turnsSent).reduce(carried) { $0.union($1.sources ?? []) }
+                return Built(messages: [system, user], transcriptShortened: speechDivisor > 1, sources: sources)
             }
             // The transcript shrinks last: the other references reach their floor first, so the
             // excerpt the user could review is sent whole whenever that is enough. Then the
