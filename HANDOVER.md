@@ -6,27 +6,56 @@ This is the agent-independent continuity file. Any coding agent (Claude Code, Co
 
 | | |
 |---|---|
-| Last updated | 2026-12-02 |
-| Current phase | Phase 2 in progress: `Workspace` split complete, End-session confirmation, Liquid Glass UI, DESK-23 (window close ends the session), INFE-1 (local context window), DESK-24 (close and quit ask first, `40d85a1`, not checked on screen) and DESK-R1 steps 1–7 (`ed8cc83`–`af9e8ff`; the review card is not checked on screen), all on GitHub. Codex's unreviewed work of 2026-11-30 and 2026-12-01 is kept on the local branch `codex/unreviewed-2026-12-01`. Next: the owner's on-screen check of the review card, then the review of Codex's branch |
-| Overall completion | ≈ 37 % (see [PROJECT_STATUS.md](PROJECT_STATUS.md)) |
+| Last updated | 2026-12-03 |
+| Current phase | Phase 2 in progress: `Workspace` split complete, End-session confirmation, Liquid Glass UI, DESK-23 (window close ends the session), INFE-1 (local context window), DESK-24 (close and quit ask first, `40d85a1`, not checked on screen) DESK-R1 steps 1–7 (`ed8cc83`–`af9e8ff`; the review card is not checked on screen), and from OpenAI Codex's reviewed work VERI-1, the packaging fixes, CRIT-1 and VERI-3 (`c5c582e`–`bd23483`), all on GitHub. Codex's two unreviewed batches are kept, reviewed, on the local branches `codex/unreviewed-2026-12-01` and `codex/unreviewed-2026-12-03`. Next: the owner's on-screen checks (DESK-R1, DESK-24, DESK-23, INFE-1) and the NOTICE wording |
+| Overall completion | ≈ 39 % (see [PROJECT_STATUS.md](PROJECT_STATUS.md)) |
 
 ## Current project status
 
 - **All targets compile.**
 - **`scripts/build-app.sh` builds an ad-hoc-signed `dist/NEXUS AI.app`.** It launches and shows its main window.
-- **Real local inference works through the engine.** An opt-in integration test streams an answer from `qwen3-coder:30b` via `InferenceEngine` (Phase 1.3). It has not been re-run since INFE-1 (`325aefa`) changed every local request.
+- **Real local inference works through the engine.** The opt-in integration test streams an answer from `qwen3-coder:30b` via `InferenceEngine`. It passed again on committed code on 2026-12-03, with a 20-trial benchmark ([record](benchmarks/results/2026-12-03-live-runs.md)).
 - **The storage and answering flows are unit-tested** through injected fakes (Phase 2). These tests are mocked, not end-to-end.
 - **Not yet exercised in the running app:** individual pages, and the permission-gated features (microphone, speech, screen).
-- **Isolated code execution** has run end to end only in Codex's own session, not yet reproduced.
-  - Codex built both runner images on 2026-11-30 (`nexus-verifier:core-1` and `nexus-verifier:1`). Both are still on the `nexus` VM, and their IDs match the pins the build script recorded.
-  - Codex's session log shows `NEXUS_VERIFY_LIVE=full` runs at 14:05 and 14:06. The second passed all 11 verification tests, with all nine languages "tested".
-  - The project has no other record of these runs, and Claude Code has not reproduced them.
+- **Isolated code execution works end to end.** On 2026-12-03 the live verifier passed all nine languages and the generated edge cases on the VERI-3 code (run just before it was committed, unchanged, as `4900336`), in the dedicated `nexus` VM after the VERI-3 share check found no host folder shared ([record](benchmarks/results/2026-12-03-live-runs.md)). The runner images were built by Codex on 2026-11-30 and have not been rebuilt.
 - **Cloud providers** have never been called; the cloud path is mock-tested only.
 - **Licence:** AGPL-3.0-only, adopted by the owner on 2026-11-30. **Repository:** public, https://github.com/VineetBhatt-bit/NEXUS (remote `origin`).
 
 Full findings: [PROJECT_AUDIT.md](PROJECT_AUDIT.md). That file is a snapshot of the Codex baseline and is not updated.
 
 ## Last completed task
+
+Review of OpenAI Codex's unreviewed work, and the parts taken (2026-12-03). Commits `c5c582e`–`bd23483` and the documents, pushed to GitHub.
+
+**What was reviewed:**
+- `codex/unreviewed-2026-12-01` (`629c605`): 22 files Codex wrote on 2026-11-30 and 2026-12-01.
+- Codex's newest batch. It worked in the folder again from 18:25 on 2026-12-02 to 01:13 on 2026-12-03, earlier than its log's limit date, and left the work uncommitted. It is preserved unchanged as `9abbb8f` on the local branch `codex/unreviewed-2026-12-03`, made in a clone so the folder was untouched. Neither branch is pushed.
+- Two read-only multi-agent reviews (162 agents with adversarial verifiers, completeness critics and builders; the first was resumed from its cache after the session ended). The builders reproduced the earlier count at `629c605` (195 tests: 190 passed, 5 skipped, Claude Code's own count from 2026-12-01) and Codex's 273 passed with 6 skipped on the newest batch.
+
+**Owner decisions (2026-12-03):** leave the CI workflow out for now; reproduce the live runs on the current code instead of committing Codex's record; VERI-3 checks host shares before running; CRIT-1 cancels only what could still reach the cloud.
+
+**Taken, with fixes, each built and tested on its own in a clone and pushed:**
+- `c5c582e` VERI-1: Codex's seven runner tests, plus a literal command table, entry-point tests that cannot write or launch, the write-failure exit and `scripts/test-runner.sh`. 10 of 10 mutants caught.
+- `f73bda0` Packaging: `build-app.sh` replaces the app only when the new one is signed; the app carries LICENSE, COPYRIGHT, NOTICE, THIRD_PARTY_LICENSES.md, PRIVACY.md and a new SOURCE.txt (repository and commit); DMGs are named by what was done, and a failed notarisation keeps notarytool's output. A development DMG was built, mounted and verified in a clean clone; the notarisation path is untested (no Developer ID).
+- `e63193b` CRIT-1, by the owner's rule: an answer that could still reach the cloud stops when consent, the endpoint, the route or sharing narrows, judged against what it started with; a completed answer is never stopped; the status line says why. The API key is now read through the injected key store, so tests never reach the Keychain. 6 mocked tests, 10 of 10 mutants.
+- `4900336`, `4bb8a5e` VERI-3: only the `nexus` VM, or one socket a developer names in `NEXUS_VERIFY_FALLBACK_SOCKET`; the build script follows the same rule. Before any case runs in the VM, its live mount table and configured mounts must both show no host share. The report shows the home folder as `~`. Codex's parser fixed (Docker nsfs rows, one-pass escapes, JSON null). 15 new tests, one of them the opt-in live check (the commit message's "11" undercounts); 14 of 14 mutants; the live check found no share.
+- `bd23483` The live runs: the verifier on the VERI-3 code just before its commit, the local inference runs on `4bb8a5e` ([record](benchmarks/results/2026-12-03-live-runs.md)).
+
+**Not taken:**
+- Codex's spoken-question sheet: superseded by DESK-R1. Its answers were saved under a placeholder question, and a failed send lost the user's edits.
+- `CaptureController.acceptsSelection` and the capture acceptance harness: nothing would use the hook until the harness can be built and run from the repository. Kept on the branch as a proposal.
+- The GitHub Actions workflow and `.gitleaksignore`: left out by the owner. As written, the gitleaks step would fail on main until the fake test token in `ed8cc83` is allow-listed, and it installs unpinned scanners.
+- The universal (x86_64) build option, which always failed, and the DMG's SBOM, which listed wrong library versions.
+- Codex's 2026-12-01 live-run record: replaced by the reproduced runs. It stays unchanged on both preserved branches, and untracked in the folder.
+
+**Found on the way:**
+- Codex restarted the `nexus` VM with `--mount none` on 2026-12-02, outside the repository (its 2026-11-29 log also shows a `--mount none` start). The VM now shares nothing, so CLAUDE.md's VER-2 note ("mounts `$HOME`") was corrected.
+- `NOTICE` says "A third-party notices file has not been written yet", but THIRD_PARTY_LICENSES.md exists and now ships beside it. Changing NOTICE needs the owner's approval.
+- Codex's 2026-12-03 handover row overstated its work: VERI-3 was not complete (the build script still fell back silently, the share report did not gate the run, and the documents were unchanged); the record was restored unchanged, with no newer runs; and "zero supported shares" follows its own `--mount none` restart. A review note now follows the row.
+
+**Verification:** on the VERI-3 code (byte-identical to `4900336` and `bd23483`) in a clean clone of `e63193b`, 292 tests, 286 passed, 6 skipped, 0 failed, 0 warnings; plus 9 Python runner tests. Live runs as in the record.
+
+## DESK-R1 step 7: final checks
 
 DESK-R1 step 7 (2026-12-02): final checks of steps 1–6 as a whole, and fixes for what they found. Commits `c39b16e`–`af9e8ff`, pushed to GitHub. **The review card has not been checked on screen**; that is all that is left of DESK-R1.
 
@@ -456,6 +485,8 @@ Codex changed 24 tracked files and added 18 new ones without committing them (02
 
 ## Latest successful build
 
+2026-12-03: `bash scripts/swift.sh build --build-tests` succeeds with 0 warnings on each code commit from `e63193b` to `4900336` in a clean clone; `scripts/package-dmg.sh` built, signed ad hoc and verified the app and a development DMG at `f73bda0`.
+
 2026-12-02: `bash scripts/swift.sh build --build-tests` succeeds with 0 warnings on each of `c39b16e`–`af9e8ff` in a clone. The app bundle was not rebuilt for this step.
 
 2026-12-02: `bash scripts/swift.sh build --build-tests` succeeds with 0 warnings on each of `e0a90e3`, `59f1c03` and `1214911` in a clone. The app bundle was not rebuilt for this step.
@@ -474,6 +505,8 @@ Earlier the same day:
 - **Not verified on screen yet:** visual appearance of the updated Liquid Glass UI in the running app window.
 
 ## Latest verified tests
+
+2026-12-03, `bash scripts/swift.sh test` on the VERI-3 code (byte-identical to `4900336` and `bd23483`), in a clean clone: 292 tests, 286 passed, 6 skipped, 0 failed, 0 warnings. `bash scripts/test-runner.sh`: 9 passed. The opt-in live tests all passed once ([record](benchmarks/results/2026-12-03-live-runs.md)).
 
 2026-12-02, `bash scripts/swift.sh test` on `af9e8ff`: 271 tests, 266 passed, 5 skipped, 0 failed, 0 warnings.
 
@@ -514,10 +547,16 @@ Earlier on 2026-11-30, inside the terminal sandbox (`./scripts/swift.sh test --d
 
 ## Recent commits
 
-Everything on `main` up to the DESK-R1 step 7 documents is on GitHub (`origin/main`).
+Everything on `main` up to the documents of the Codex review (2026-12-03) is on GitHub (`origin/main`).
 
 | Commit | Summary |
 |---|---|
+| `bd23483` | Record live verifier and local inference runs on the current code |
+| `4bb8a5e` | Describe the verifier's socket rule and host-share check in the docs (VERI-3) |
+| `4900336` | Run untrusted code only in a VM known to share no host folder (VERI-3) |
+| `e63193b` | Stop an answer that could still reach the cloud when permission narrows (CRIT-1) |
+| `f73bda0` | Ship the licence and a source pointer with the app, and name DMGs by what was done |
+| `c5c582e` | Test the verification container's runner (VERI-1) |
 | `4d50978` | Describe the step-7 fixes in the threat model and inference notes |
 | `af9e8ff` | Render the review card at the width it gets in the narrowest window |
 | `86f7316` | Make the first-cut mask test shorten the transcript it describes |
@@ -596,6 +635,7 @@ See [DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md). The next items in order:
 
 1. Phase 2, continued: the owner's on-screen check of the DESK-R1 review card.
 2. The owner clicks through every page and triggers the microphone and screen permission prompts once by hand, and the results are recorded.
+3. The owner decides the NOTICE wording (DOC-1).
 
 ## Known bugs (most important)
 
@@ -605,7 +645,7 @@ See [DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md). The next items in order:
 | DESK-R1 | Fixed in code, not checked on screen: the Live page reviews a spoken question in a card before sending it (`59f1c03`), and the one-click path is gone. Step 7's final checks are done (`c39b16e`–`af9e8ff`); only the owner's on-screen checks remain. |
 | TEST-1 | No test covers three parts of the engine's in-memory answer cache (in-flight invalidation, the credential in the cache key, the 8-entry bound; a cache hit and `clearCache()` are tested), whether `AnswerSession` records a cached replay, or the Hybrid " · history withheld" label: 5 mutants survive the suite. Predates DESK-R1. |
 | CAPT-1 | The new speech gate can learn a steady voice as noise with ~100 ms packets (unmeasured on real audio). |
-| CRIT-1 | Withdrawing cloud consent during a slow local attempt does not stop the hybrid fallback (pre-existing). |
+| DOC-1 | `NOTICE` says no third-party notices file exists; THIRD_PARTY_LICENSES.md does, and both ship with the app since `f73bda0`. Changing NOTICE needs the owner's approval. |
 | DESK-22 | Saving a profile replaces an existing unreadable profile without asking. The old row is recoverable only with its old key. |
 | CAP-3 | Non-steady background noise still holds the speech gate open; Codex's gate learns steady noise (see CAPT-1). |
 | DATA-8 | When a cloud request leaves out earlier turns from unshared sources, the route label does not say so. Plain cloud mode never labels withheld history. |
@@ -629,12 +669,13 @@ Fixed:
   - DESK-18: answers render as plain text, so links in model output are not clickable. Not checked on screen.
 - PACK-2 and PACK-3 (false threat-model claims) in `c6ed738`.
 - DATA-6 (the plain cloud route dropped unshared attachments) and DATA-7 (earlier turns repeated unshared content) in `99627c5`, with 6 mocked tests and 11 mutations.
+- From Codex's reviewed work on 2026-12-03: VERI-1 (`c5c582e`), CRIT-1 (`e63193b`, mocked tests) and VERI-3 (`4900336`, verified live).
 - INFE-3 and DATA-1 (clipping could drop the newest question) in `9546b18` and `2519211`. Prompt redaction gaps (run-together tokens, tokens after non-Latin text, Bearer swallowing the next line, quadratic email matching) in `ed8cc83` and `2e998c1`.
 
 ## Outstanding dependencies and blockers
 
 - **Apple Developer ID** (owner, paid). Needed for Developer ID signing and notarisation. Ad-hoc signing works without it.
-- **Verifier runner image.** Built by Codex on 2026-11-30 (`core` at 09:20, `full` at 09:30), and still on the `nexus` VM. Codex's session log shows the live container tests passing with `full` at 14:06; that run has not been reproduced. A rebuild needs network access to Debian mirrors.
+- **Verifier runner image.** Built by Codex on 2026-11-30 (`core` at 09:20, `full` at 09:30), and still on the `nexus` VM. The live tests passed with it on 2026-12-03. A rebuild needs network access to Debian mirrors.
 - **Cloud provider keys** (owner). None configured; only needed for live cloud tests.
 - **GitHub remote.** `origin` is https://github.com/VineetBhatt-bit/NEXUS (public). Push only when the owner asks. Never force-push.
 
@@ -642,20 +683,11 @@ Fixed:
 
 1. **DESK-R1, the rest** (steps 1–7 are done): the owner's seven on-screen checks of the review card (in "Last completed task"). Record the results here, and fix what they find.
 2. **Owner checks on screen:** DESK-24 (the seven checks in "DESK-24: close and quit ask first"), DESK-23 (window close) and INFE-1 (Models pickers).
-3. **Live tests:**
-   - Re-run the live Ollama test, which predates INFE-1: `NEXUS_LIVE_OLLAMA=1 ./scripts/swift.sh test --filter LiveOllamaTests`.
-   - Reproduce Codex's live container run and record it here: `NEXUS_VERIFY_LIVE=full` (see CLAUDE.md). Add `NEXUS_VERIFY_BENCHMARK=1` for the latency benchmark. `testLiveGeneratedEdgeCases` has never run.
+3. **NOTICE (DOC-1):** with the owner's approval, replace its sentence that no third-party notices file exists.
 4. **DATA-8 and DATA-9:** report withheld turns in the route label, and tag answers only with the sources actually sent.
 5. **Push only when the owner asks.** The owner asked on 2026-12-01 for verified commits to be pushed as separate contributions. Never force-push.
 
-**Codex's branch.** Codex wrote 22 files between 23:48 on 2026-11-30 and 01:11 on 2026-12-01, then stopped on a usage limit. The owner reported it as Codex's weekly limit, and Codex's log says to try again on 2026-12-06. They are kept unchanged and unreviewed as `629c605` on the local branch `codex/unreviewed-2026-12-01`, not pushed:
-- its own spoken-question sheet (overlaps DESK-R1; history keeps the placeholder, and it refuses when redaction changes the text)
-- cancelling a running answer when consent or cloud settings narrow (part of CRIT-1)
-- `CaptureController.acceptsSelection` and capture acceptance benchmarks
-- VERI-3 started (`HostMountInventory.swift`), possibly unfinished
-- a GitHub Actions workflow and `.gitleaksignore` (needs an owner decision: the workflow would run on every push to the public repository), and `build-app.sh` and `package-dmg.sh` changes
-- a live-run record (`benchmarks/results/2026-12-01-live-runs.md`): the live Ollama test, the full live verifier and the inference benchmark all passed on 2026-12-01, run by Codex on a tree with its own changes
-Review it as before, then take the good parts in separate commits. Before Codex works again, agree with the owner which agent owns which files.
+**Codex's branches.** Both are reviewed (see "Last completed task"). Still on them, not taken: the spoken-question sheet (superseded), the capture hook and acceptance harness (a proposal until it can be built), the CI workflow (owner: not now), the universal build and SBOM, and the 2026-12-01 record. Keep both branches local. Codex returned before its stated limit date, so before it works again, agree with the owner which agent owns which files.
 
 `docs/ASSIGNMENT-DRAFT.md` stays uncommitted at the owner's choice, until counsel has reviewed it.
 
@@ -684,3 +716,5 @@ Review it as before, then take the good parts in separate commits. Before Codex 
 | 2026-12-02 | Claude Code | DESK-R1 step 5: `Workspace` reviews and sends a spoken question, with the reviewed image and the reviewed question in history. 13 mocked tests, mutation check, independent review (4 confirmed test gaps, fixed). Commit `a8e851d`; pushed to GitHub. |
 | 2026-12-02 | Claude Code | DESK-R1 step 6, with the owner's card choices: the review card on the Live page, the one-click path removed, the Settings and PRIVACY.md disclosure. 3 new mocked tests and 1 unit test, render check at 740 points, 19 of 19 mutants caught, independent review (18 confirmed findings; fixed, except the on-screen checks). Commits `e0a90e3`–`1214911`, each built and tested on its own; pushed to GitHub. Not checked on screen. |
 | 2026-12-02 | Claude Code | DESK-R1 step 7: final mutation check of steps 1–6 (111 mutants, 110 caught; M2 survives, and a 10,800-prompt fuzz found it changes no prompt sent, only the token count in 4 refusals), an independent review (31 agents, resumed once after the usage limit; 12 findings upheld), six fixes and 14 new tests, mutants on the fixed code (33 of 38 caught: 23 from the review, 15 for the fixes; 5 survivors in pre-DESK-R1 cache, history-recording and Hybrid-label code, TEST-1), a redaction probe, a pre-push fact-check. A restart cleared the session's /tmp scratch; work moved to the git-ignored `.claude/worktrees/`. Commits `c39b16e`–`af9e8ff`, each built and tested on its own; pushed to GitHub. |
+| 2026-12-03 | OpenAI Codex | Restored the Dec 1 live-run record (`benchmarks/results/2026-12-01-live-runs.md`, kept on `codex/unreviewed-2026-12-03`) from the preserved branch. Ollama and all nine verifier languages passed, three inference answers matched, and Qwen unloaded. Completed VERI-3 with explicit per-socket fallback consent and live host-share reporting (the nexus VM reported zero supported shares), then reran all nine languages. Added seven passing VERI-1 tests without changing the runner. Default Swift suite on `ef17bef` plus these edits: 273 passed, six skipped, zero failures. Built and mounted the arm64 development DMG, matched its LICENSE byte for byte and verified its SHA-256 and ad-hoc signature. Developer ID signing, notarization and the owner's on-screen DESK-R1 check remain pending. Changes are uncommitted. Review note by Claude Code (2026-12-03): VERI-3 was not complete (the build script still fell back silently, the share report did not gate the run, the documents were unchanged); the record was restored unchanged, with no newer runs; "zero supported shares" follows Codex's own `--mount none` restart of the VM. Preserved as `9abbb8f`; the reviewed parts landed in `c5c582e`–`bd23483`. |
+| 2026-12-03 | Claude Code | Reviewed OpenAI Codex's two unreviewed batches (two read-only multi-agent reviews, 162 agents; builds and suites reproduced) and preserved the newest as `9abbb8f`. With the owner's four decisions, took VERI-1 (`c5c582e`), the packaging fixes (`f73bda0`), CRIT-1 (`e63193b`) and VERI-3 with a share check before running (`4900336`, `4bb8a5e`), VERI-1, CRIT-1 and VERI-3 each mutation-checked (10 of 10, 10 of 10 and 14 of 14 mutants caught), built and tested on its own; the packaging fixes have no tests and were checked by building, mounting and verifying a development DMG in a clean clone; all pushed. Reproduced the live verifier and Ollama runs on the current code (`bd23483`). The `nexus` VM was started for the live runs and stopped afterwards; the model was unloaded. |
