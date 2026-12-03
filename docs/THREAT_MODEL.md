@@ -1,6 +1,6 @@
 # Threat model
 
-This page describes the controls present in the code on 2026-11-30 and their known gaps. Bug IDs refer to HANDOVER.md. Code running as the user, the Mac itself, the Ollama service and the Docker daemon, VM and kernel are trusted.
+This page describes the controls present in the code on 2026-12-03 and their known gaps. Bug IDs refer to HANDOVER.md. Code running as the user, the Mac itself, the Ollama service and the Docker daemon, VM and kernel are trusted.
 
 ## Microphone, system audio and windows
 
@@ -58,8 +58,9 @@ Risks: a key disclosed to a changed destination, excess context, or disclosure t
   - explicit consent for each session
   - a permission for each source
   - filtered request construction
+  - an answer that could still reach the cloud is stopped when cloud consent or a sharing permission is withdrawn, the endpoint changes or inference switches to Local, and a Live answer also when live assistance is no longer authorized (CRIT-1). A completed answer, or a Hybrid answer the local model is already streaming, is not stopped.
 - **Gaps:**
-  - Consent and sharing permissions are read when a request starts. Withdrawing them does not stop a hybrid request that is still waiting on Ollama (CRIT-1).
+  - Consent and sharing permissions are read when a request starts. A later withdrawal stops the answer but cannot recall what was already sent (CRIT-1). The stop is covered by mocked tests only.
   - API keys are in the login keychain, which Time Machine backs up.
   - Erasing saved data leaves the API keys and the provider settings in place.
   - Third-party retention is beyond the app's control.
