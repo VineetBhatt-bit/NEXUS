@@ -63,6 +63,9 @@ final class SavedData: ObservableObject {
     @Published var profile = ""
     /// The profile as last saved or loaded: what Live requests may attach.
     @Published var sessionProfile = ""
+    /// A save stopped because the saved profile cannot be decrypted. The view asks whether to
+    /// replace it, and saves again with `replacingUnreadable` only if the user agrees (DESK-22).
+    @Published var confirmingProfileReplacement = false
     @Published var consentToSave = false {
         didSet { defaults.set(consentToSave, forKey: Keys.saveHistory) }
     }
@@ -206,7 +209,10 @@ final class SavedData: ObservableObject {
         }
     }
 
-    func saveProfile() async {
+    /// Saves the profile in the vault. A saved profile that cannot be decrypted is replaced only
+    /// with `replacingUnreadable`, after the user agreed: replacing it destroys it, and restoring
+    /// its old key would no longer recover it (DESK-22).
+    func saveProfile(replacingUnreadable: Bool = false) async {
         let text = profile
         let store: any SessionStore
         do {
@@ -219,6 +225,17 @@ final class SavedData: ObservableObject {
         // own message stands, so neither a confirmation nor an error is shown.
         let generation = storageGeneration
         do {
+            if !replacingUnreadable {
+                // Read before writing: the profile may never have been loaded on this screen.
+                do {
+                    _ = try await store.profile()
+                } catch StorageError.invalidRecord {
+                    guard unchanged(since: generation) else { return }
+                    confirmingProfileReplacement = true
+                    report("The saved profile could not be decrypted, so it was not replaced.")
+                    return
+                }
+            }
             try await store.saveProfile(text)
         } catch {
             if unchanged(since: generation) {
@@ -319,5 +336,6 @@ final class SavedData: ObservableObject {
         profile = ""
         sessionProfile = ""
         history = []
+        confirmingProfileReplacement = false
     }
 }

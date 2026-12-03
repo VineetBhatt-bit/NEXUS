@@ -147,6 +147,10 @@ final class Workspace: ObservableObject {
         get { saved.profile }
         set { saved.profile = newValue }
     }
+    var confirmingProfileReplacement: Bool {
+        get { saved.confirmingProfileReplacement }
+        set { saved.confirmingProfileReplacement = newValue }
+    }
     var consentToSave: Bool {
         get { saved.consentToSave }
         set { saved.consentToSave = newValue }
@@ -228,8 +232,8 @@ final class Workspace: ObservableObject {
         await saved.reload()
     }
 
-    func saveProfile() async {
-        await saved.saveProfile()
+    func saveProfile(replacingUnreadable: Bool = false) async {
+        await saved.saveProfile(replacingUnreadable: replacingUnreadable)
     }
 
     func deleteEntry(_ entry: SessionEntry) async {

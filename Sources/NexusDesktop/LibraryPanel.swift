@@ -48,6 +48,16 @@ struct LibraryPanel: View {
                     }
                 }
             }
+            .alert("Replace the unreadable profile?", isPresented: $studio.confirmingProfileReplacement) {
+                Button("Replace", role: .destructive) {
+                    Task { await studio.saveProfile(replacingUnreadable: true) }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("The saved profile cannot be decrypted, for example because it was saved under another "
+                     + "vault key. Replacing it deletes it from the vault, so restoring that key later would no "
+                     + "longer recover it.")
+            }
 
         case .history:
             Card("Saved sessions", glow: NexusTheme.cyan) {
