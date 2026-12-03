@@ -103,13 +103,13 @@ These are not made by a coding agent. Each phase that depends on one says so.
 
 - **Verifier image:**
   - build it on the `nexus` Colima VM: done by Codex on 2026-11-30, both stages
-  - run the live verification tests for all nine languages and record the results. Codex's session log shows all nine passing with the full image at 14:06 on 2026-11-30; reproduce and record it. `testLiveGeneratedEdgeCases` (`99627c5`) adds generated cases for two exercises; it has never run.
+  - run the live verification tests for all nine languages and record the results: done on 2026-12-03 on the current code, generated edge cases included (`bd23483`)
   - pin the image by digest and check the seccomp profile (VER-1, VER-10): done in `ed61bf5`
-  - document a VM without the `$HOME` mount, and stop the silent fallback to other Docker daemons (VER-2, VERI-3)
+  - document a VM without the `$HOME` mount, and stop the silent fallback to other Docker daemons (VER-2, VERI-3): done in `4900336`, `4bb8a5e`; the app also refuses to run code in a `nexus` VM that shares a host folder
 - **Verifier fixes:**
   - require non-empty expectations (VER-5): done in `ed61bf5`
   - distinguish infrastructure timeouts and compiler overflow (VER-3, VER-4): overflow done, timeouts partly (`ed61bf5`)
-  - test `runner.py` (VERI-1)
+  - test `runner.py` (VERI-1): done in `c5c582e`
   - compile once and run many cases (VER-8)
   - fix code-fence extraction (VER-12)
 - **Coding workspace features:**
