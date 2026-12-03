@@ -29,7 +29,7 @@ private actor StreamRecorder {
     func record(_ event: InferenceEvent, at time: TimeInterval) {
         switch event {
         case .route(let value):
-            route = value
+            route = value.label
         case .token(let value):
             fragments += 1
             text += value

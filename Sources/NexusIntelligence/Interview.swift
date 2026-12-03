@@ -246,8 +246,24 @@ public struct LocalModel: Sendable, Identifiable, Hashable {
     public var id: String { name }
 }
 
+/// The route an answer takes, as the engine reports it before the answer's text.
+public struct InferenceRoute: Sendable, Equatable {
+    /// What the app shows: "Ollama · <model>" for the local model and "<host> · <model>" for a
+    /// cloud endpoint, with notes such as " · cached".
+    public var label: String
+    /// Whether the local model on this Mac writes the answer. The engine sets it from where it
+    /// sends the request. It is never read from the label, because a cloud endpoint's host can
+    /// also read "Ollama" (CRIT-2).
+    public var isLocal: Bool
+
+    public init(label: String, isLocal: Bool) {
+        self.label = label
+        self.isLocal = isLocal
+    }
+}
+
 public enum InferenceEvent: Sendable {
-    case route(String)
+    case route(InferenceRoute)
     case token(String)
 }
 

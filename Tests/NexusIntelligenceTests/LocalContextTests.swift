@@ -74,7 +74,7 @@ private actor Answer {
     func record(_ event: InferenceEvent) {
         switch event {
         case .token(let value): text += value
-        case .route(let value): route = value
+        case .route(let value): route = value.label
         }
     }
 }

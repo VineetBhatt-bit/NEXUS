@@ -49,10 +49,13 @@ private final class OfflineLocalProtocol: URLProtocol {
 private actor Transcript {
     var answer = ""
     var route = ""
+    var routes: [InferenceRoute] = []
     func append(_ event: InferenceEvent) {
         switch event {
         case .token(let value): answer += value
-        case .route(let value): route = value
+        case .route(let value):
+            route = value.label
+            routes.append(value)
         }
     }
     func values() -> [String] { [route, answer] }
@@ -63,6 +66,28 @@ final class InferenceTests: XCTestCase {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = offline ? [OfflineLocalProtocol.self, FixtureProtocol.self] : [FixtureProtocol.self]
         return InferenceEngine(session: URLSession(configuration: config))
+    }
+
+    func testOnlyTheLocalServiceIsReportedAsLocal() async throws {
+        let question = InterviewRequest(question: "What is FIFO?")
+        let local = Transcript()
+        try await engine().answer(question, configuration: .init()) { await local.append($0) }
+        let localRoutes = await local.routes
+        XCTAssertEqual(localRoutes, [InferenceRoute(label: "Ollama · local:4b", isLocal: true)])
+
+        // A cloud endpoint whose host is "Ollama" gets a label that reads like the local model's.
+        // It is still a cloud route (CRIT-2).
+        var cloud = InferenceConfiguration()
+        cloud.mode = .cloud
+        cloud.cloudConsent = true
+        cloud.cloudEndpoint = "https://Ollama/v1/chat/completions"
+        cloud.cloudModel = "local:4b"
+        let lookalike = Transcript()
+        try await engine().answer(question, configuration: cloud) { await lookalike.append($0) }
+        let cloudRoutes = await lookalike.routes
+        XCTAssertEqual(cloudRoutes, [InferenceRoute(label: "Ollama · local:4b", isLocal: false)])
+        let answer = await lookalike.answer
+        XCTAssertEqual(answer, "Cloud answer.")
     }
 
     func testLocalInventoryStreamingAndCacheLifecycle() async throws {

@@ -272,7 +272,7 @@ actor FakeEngine: AnswerEngine {
         if let failure {
             throw failure
         }
-        await onEvent(.route("Fake · model"))
+        await onEvent(.route(InferenceRoute(label: "Fake · model", isLocal: false)))
         await onEvent(.token(reply))
     }
 
@@ -329,7 +329,7 @@ final class FakeKeyStore: APIKeyStore, @unchecked Sendable {
 /// releases that call. Calls are numbered from 0 in the order they arrive.
 actor HeldEngine: AnswerEngine {
     /// The route each answer reports, and whether "partial" streams before the hold.
-    private let route: String
+    private let route: InferenceRoute
     private let streamsBeforeHold: Bool
     private var calls = 0
     private var released: Set<Int> = []
@@ -337,8 +337,8 @@ actor HeldEngine: AnswerEngine {
     /// A call was let go by the deadline, not by the test.
     private(set) var timedOut = false
 
-    init(route: String = "Held · model", streamsBeforeHold: Bool = true) {
-        self.route = route
+    init(route: String = "Held · model", local: Bool = false, streamsBeforeHold: Bool = true) {
+        self.route = InferenceRoute(label: route, isLocal: local)
         self.streamsBeforeHold = streamsBeforeHold
     }
 
@@ -528,8 +528,9 @@ class WorkspaceTestCase: XCTestCase {
                   confirmExit: confirmExit)
     }
 
-    func makeHeldEngine(route: String = "Held · model", streamsBeforeHold: Bool = true) -> HeldEngine {
-        let engine = HeldEngine(route: route, streamsBeforeHold: streamsBeforeHold)
+    func makeHeldEngine(route: String = "Held · model", local: Bool = false,
+                        streamsBeforeHold: Bool = true) -> HeldEngine {
+        let engine = HeldEngine(route: route, local: local, streamsBeforeHold: streamsBeforeHold)
         heldEngines.append(engine)
         return engine
     }

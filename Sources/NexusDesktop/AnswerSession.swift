@@ -108,7 +108,7 @@ final class AnswerSession: ObservableObject {
     /// which case `busy` belongs to whoever replaced it.
     private func perform(_ request: InterviewRequest, input: AnswerRequest, run: UUID, keepRecord: Bool) async {
         let start = ProcessInfo.processInfo.systemUptime
-        let timing = TokenTiming()
+        let progress = RunProgress()
         do {
             var settings = input.configuration
             if settings.mode != .local && settings.cloudConsent {
@@ -117,7 +117,7 @@ final class AnswerSession: ObservableObject {
                 settings.cloudAPIKey = try await Task.detached { try apiKey(endpoint) }.value
             }
             try await engine.answer(request, configuration: settings) { [weak self] event in
-                await self?.receive(event, run: run, timing: timing, start: start)
+                await self?.receive(event, run: run, progress: progress, start: start)
             }
             try Task.checkCancellation()
             // The answer is complete: withdrawing permission no longer stops it, even while it is saved.
@@ -139,7 +139,7 @@ final class AnswerSession: ObservableObject {
         let spoken = request.spokenQuestion.trimmingCharacters(in: .whitespacesAndNewlines)
         let asked = spoken.isEmpty ? input.prompt : spoken
         let entry = SessionEntry(mode: input.mode.rawValue, question: asked, answer: answer, model: route,
-                                 firstTokenMS: timing.first, elapsedMS: elapsed)
+                                 firstTokenMS: progress.first, elapsedMS: elapsed)
         current.append(entry)
         if current.count > 100 {
             current.removeFirst()
@@ -168,17 +168,19 @@ final class AnswerSession: ObservableObject {
         }
     }
 
-    private func receive(_ event: InferenceEvent, run: UUID, timing: TokenTiming, start: Double) {
+    private func receive(_ event: InferenceEvent, run: UUID, progress: RunProgress, start: Double) {
         guard run == serial else { return }
         switch event {
-        case .route(let name):
-            route = name
+        case .route(let chosen):
+            route = chosen.label
+            progress.local = chosen.isLocal
         case .token(let text):
-            if timing.first == nil && !text.isEmpty {
-                timing.first = (ProcessInfo.processInfo.systemUptime - start) * 1000
+            if progress.first == nil && !text.isEmpty {
+                progress.first = (ProcessInfo.processInfo.systemUptime - start) * 1000
             }
             // Once the local model streams, a Hybrid answer can no longer fall back to the cloud.
-            if !text.isEmpty && route.hasPrefix(InferenceEngine.localRoutePrefix) {
+            // The engine says which route is local; the label is not evidence (CRIT-2).
+            if !text.isEmpty && progress.local {
                 cloudBound = nil
             }
             answer += text
@@ -256,6 +258,10 @@ final class AnswerSession: ObservableObject {
     }
 }
 
-@MainActor private final class TokenTiming {
+/// What one run has reported so far.
+@MainActor private final class RunProgress {
+    /// Milliseconds from asking to the first non-empty token.
     var first: Double?
+    /// Whether the latest route is the local model.
+    var local = false
 }

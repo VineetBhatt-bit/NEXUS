@@ -4,9 +4,10 @@ import Foundation
 
 public actor InferenceEngine {
     public typealias EventHandler = @Sendable (InferenceEvent) async -> Void
-    /// How every local route label starts ("Ollama · <model>"). A cloud route label starts
-    /// with the endpoint's host instead.
-    public static let localRoutePrefix = "Ollama · "
+    /// How every local route label starts ("Ollama · <model>"). A cloud route label starts with
+    /// the endpoint's host, which can be the same word, so whether a route is local is reported
+    /// in `InferenceRoute.isLocal`, not read from the label (CRIT-2).
+    static let localRoutePrefix = "Ollama · "
     private let network: URLSession
     private let localNetwork: URLSession
     private let localBase = URL(string: "http://127.0.0.1:11434")!
@@ -240,13 +241,15 @@ public actor InferenceEngine {
         digest.update(data: Data(SHA256.hash(data: Data(key.utf8))))
         digest.update(data: body)
         let cacheKey = Data(digest.finalize())
+        // Only the Ollama protocol goes to the local service, through the loopback-only session.
+        let isLocal = format == .ollama
         if cacheEnabled, let hit = cache.first(where: { $0.key == cacheKey }) {
-            await onEvent(.route("\(modelLabel) · cached"))
+            await onEvent(.route(InferenceRoute(label: modelLabel + " · cached", isLocal: isLocal)))
             try Task.checkCancellation()
             await onEvent(.token(hit.answer))
             return
         }
-        await onEvent(.route(modelLabel))
+        await onEvent(.route(InferenceRoute(label: modelLabel, isLocal: isLocal)))
         try Task.checkCancellation()
         var http = URLRequest(url: url)
         http.httpMethod = "POST"
@@ -254,7 +257,7 @@ public actor InferenceEngine {
         http.setValue(format == .ollama ? "application/x-ndjson" : "text/event-stream", forHTTPHeaderField: "Accept")
         if !key.isEmpty { http.setValue("Bearer " + key, forHTTPHeaderField: "Authorization") }
         http.httpBody = body
-        let session = format == .ollama ? localNetwork : network
+        let session = isLocal ? localNetwork : network
         let (bytes, response) = try await session.bytes(for: http)
         defer { bytes.task.cancel() }
         if format == .ollama, (response as? HTTPURLResponse)?.statusCode == 400 {

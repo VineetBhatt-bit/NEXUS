@@ -12,7 +12,8 @@ import XCTest
 final class CloudWithdrawalTests: WorkspaceTestCase {
     private let endpoint = "https://api.example.com/v1/chat/completions"
     private let cloudRoute = "api.example.com · model"
-    private let localRoute = InferenceEngine.localRoutePrefix + "model"
+    /// The local model's label. A cloud endpoint whose host is "Ollama" reads the same (CRIT-2).
+    private let localLabel = "Ollama · model"
 
     private func stopped(_ reason: String) -> String {
         "Stopped the answer because " + reason + ". Anything already sent to the cloud provider cannot be recalled. "
@@ -82,7 +83,7 @@ final class CloudWithdrawalTests: WorkspaceTestCase {
 
     func testAHybridAnswerStopsOnlyWhileItCouldStillReachTheCloud() async throws {
         // Still trying the local model: a fallback to the cloud is possible, so it stops.
-        let waiting = makeHeldEngine(route: localRoute, streamsBeforeHold: false)
+        let waiting = makeHeldEngine(route: localLabel, local: true, streamsBeforeHold: false)
         let (first, firstRun) = try await answering(.hybrid, engine: waiting, held: waiting)
         change(first) { $0.cloudConsent = false }
         XCTAssertFalse(first.busy)
@@ -99,7 +100,7 @@ final class CloudWithdrawalTests: WorkspaceTestCase {
         await secondRun?.value
 
         // Streaming from the local model: it can no longer fall back, so it finishes.
-        let streaming = makeHeldEngine(route: localRoute)
+        let streaming = makeHeldEngine(route: localLabel, local: true)
         let (third, thirdRun) = try await answering(.hybrid, engine: streaming, held: streaming)
         change(third) { $0.cloudConsent = false }
         XCTAssertTrue(third.busy, "A local answer that cannot fall back is not stopped")
@@ -108,9 +109,23 @@ final class CloudWithdrawalTests: WorkspaceTestCase {
         XCTAssertEqual(third.answers.current.map(\.answer), ["partial rest"])
     }
 
+    func testACloudRouteLabelledLikeTheLocalModelStillStops() async throws {
+        // A cloud endpoint whose host is "Ollama" gets the local model's label. Its first token must
+        // not mark the answer local, or withdrawing consent would no longer stop it (CRIT-2).
+        let lookalike = makeHeldEngine(route: localLabel, local: false)
+        let (workspace, run) = try await answering(.hybrid, engine: lookalike, held: lookalike)
+        XCTAssertEqual(workspace.answers.answer, "partial", "The first token has arrived")
+        change(workspace) { $0.cloudConsent = false }
+        XCTAssertFalse(workspace.busy, "A cloud answer is stopped whatever its label reads")
+        XCTAssertEqual(workspace.message, stopped("cloud processing was turned off"))
+        await lookalike.release(0)
+        await run?.value
+        XCTAssertTrue(workspace.answers.current.isEmpty)
+    }
+
     func testAnAnswerThatCannotReachTheCloudIsNeverStopped() async throws {
         // A Local answer, held before its first token so nothing else marks it local.
-        let engine = makeHeldEngine(route: localRoute, streamsBeforeHold: false)
+        let engine = makeHeldEngine(route: localLabel, local: true, streamsBeforeHold: false)
         let (workspace, run) = try await answering(.local, engine: engine, held: engine)
         change(workspace) { $0.cloudConsent = false }
         change(workspace) { $0.cloudEndpoint = "https://other.example.com/v1/chat/completions" }
@@ -123,7 +138,7 @@ final class CloudWithdrawalTests: WorkspaceTestCase {
         XCTAssertEqual(keyStore.reads, [], "A local answer reads no key")
 
         // A Hybrid answer started without cloud consent cannot fall back either.
-        let hybrid = makeHeldEngine(route: localRoute, streamsBeforeHold: false)
+        let hybrid = makeHeldEngine(route: localLabel, local: true, streamsBeforeHold: false)
         let other = makeWorkspace(engine: hybrid)
         other.authorized = true
         change(other) {
