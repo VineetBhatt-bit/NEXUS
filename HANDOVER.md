@@ -7,7 +7,7 @@ This is the agent-independent continuity file. Any coding agent (Claude Code, Co
 | | |
 |---|---|
 | Last updated | 2026-12-03 |
-| Current phase | Phase 2 in progress: `Workspace` split complete, End-session confirmation, Liquid Glass UI, DESK-23 (window close ends the session), INFE-1 (local context window), DESK-24 (close and quit ask first, `40d85a1`, not checked on screen) DESK-R1 steps 1–7 (`ed8cc83`–`af9e8ff`; the review card is not checked on screen), and from OpenAI Codex's reviewed work VERI-1, the packaging fixes, CRIT-1 and VERI-3 (`c5c582e`–`bd23483`), all on GitHub. Codex's two unreviewed batches are kept, reviewed, on the local branches `codex/unreviewed-2026-12-01` and `codex/unreviewed-2026-12-03`. Next: the owner's on-screen checks (DESK-R1, DESK-24, DESK-23, INFE-1) |
+| Current phase | Phase 2 in progress: `Workspace` split complete, End-session confirmation, Liquid Glass UI, DESK-23 (window close ends the session), INFE-1 (local context window), DESK-24 (close and quit ask first, `40d85a1`, not checked on screen) DESK-R1 steps 1–7 (`ed8cc83`–`af9e8ff`; the review card is not checked on screen), from OpenAI Codex's reviewed work VERI-1, the packaging fixes, CRIT-1 and VERI-3 (`c5c582e`–`bd23483`), and CRIT-2, DATA-9, DATA-8, TEST-1 and DESK-22 (`76da13b`–`a9521a0`), all on GitHub. Codex's two unreviewed batches are kept, reviewed, on the local branches `codex/unreviewed-2026-12-01` and `codex/unreviewed-2026-12-03`. Next: the owner's on-screen checks (DESK-R1, DESK-24, DESK-23, INFE-1) |
 | Overall completion | ≈ 39 % (see [PROJECT_STATUS.md](PROJECT_STATUS.md)) |
 
 ## Current project status
@@ -24,6 +24,24 @@ This is the agent-independent continuity file. Any coding agent (Claude Code, Co
 Full findings: [PROJECT_AUDIT.md](PROJECT_AUDIT.md). That file is a snapshot of the Codex baseline and is not updated.
 
 ## Last completed task
+
+Five open items closed at the owner's request ("fix everything", 2026-12-03). Commits `76da13b`–`a9521a0` and the documents, pushed to GitHub.
+
+- `76da13b` **CRIT-2** (found in the 2026-12-03 status review): the session took any route whose label started with "Ollama · " for the local model. A cloud endpoint whose host is "Ollama" gets that label (Foundation keeps the host's case), so after its first token, withdrawing cloud consent no longer stopped it. The engine now reports each route as an `InferenceRoute` with its label and `isLocal`, set from the wire protocol (Ollama, over the loopback-only session). `InferenceEngine.localRoutePrefix` is now internal and only builds labels. 2 mocked tests, 4 of 4 mutants; reading the label again fails the new session test.
+- `1163eb6` **DATA-9:** `Prompt.build` reports the sources of what it sends: the attachments it carries and the sources of the earlier turns it keeps, after the cloud filter and the local window. The engine passes them in the route, also on a cached replay, and the session tags the turn with the latest route's sources. Until a route reports them, the turn keeps `derivedSources`, the old, wider tag. 5 mocked tests (one checks 115 local budgets), 8 of 8 mutants.
+- `f7f7d7a` **DATA-8:** `Prompt.build` counts how many of the newest four earlier turns (`Prompt.turnLimit`) a cloud prompt left out, and every cloud route label, plain or fallback, ends with " · 1 earlier turn withheld" or " · N earlier turns withheld". This replaces the Hybrid-only " · history withheld". 1 mocked test, 4 of 4 mutants. The longer label is not checked on screen.
+- `006597a` **TEST-1:** tests only. The five mutants that survived step 7 (r35–r39) and the untested r34 are caught (r34 adapted to the current `markAnswered` line, r38 to the DATA-8 label), as is a cache bound lowered to 7. 5 mocked tests.
+- `a9521a0` **DESK-22:** saving reads the stored profile first. If it cannot be decrypted, nothing is written, the status line says so, and the profile editor asks "Replace the unreadable profile?". Only Replace saves (`replacingUnreadable`); Cancel keeps it. An erase closes a pending question. 4 mocked tests, 5 of 5 mutants. The alert is not checked on screen.
+
+**Design notes:**
+- `InferenceEvent.route` carries an `InferenceRoute` (label, `isLocal`, `sources`) instead of a string. In the tests, `FakeEngine` can report other sources, no route or another label, and `HeldEngine` takes `local:`.
+- A turn's sources stay conservative: each turn sent already carries what it came from, so only turns the route did not send drop out of the tag.
+
+**Not fixed, and why:** STO-2 needs a signed build for the data-protection keychain. CAPT-1 and CAP-3 need measurements on real audio. DESK-R1 needs the owner's on-screen checks.
+
+**Verification:** each code commit was built and tested in the folder, on the tree committed unchanged: 294, 299, 300, 305 and 309 tests, each with 6 skipped and 0 failed. In a clean clone of `54f91fd` (the code of `a9521a0`), `bash scripts/swift.sh build --build-tests` succeeded with 0 warnings, and the full suite ran 309 tests: 303 passed, 6 skipped, 0 failed. Every mutant was run against the tests of its area (the five old TEST-1 survivors against the full suite) and the code restored before committing.
+
+## Review of OpenAI Codex's unreviewed work (2026-12-03)
 
 Review of OpenAI Codex's unreviewed work, and the parts taken (2026-12-03). Commits `c5c582e`–`bd23483` and the documents, pushed to GitHub.
 
@@ -390,7 +408,7 @@ Codex changed 24 tracked files and added 18 new ones without committing them (02
   - Small inaccuracies in the SBOM, NOTICE, PRIVACY and SECURITY files.
 - **Pre-existing, for the record:**
   - CRIT-1: withdrawing consent during a slow local attempt does not stop the hybrid fallback, because the configuration is copied when the request starts.
-  - DATA-6: the plain cloud route silently omitted unshared screen text, images, the profile and history. Since `99627c5` it refuses unshared attachments. Unshared history is still left out without a label (DATA-8).
+  - DATA-6: the plain cloud route silently omitted unshared screen text, images, the profile and history. Since `99627c5` it refuses unshared attachments. Unshared history is still left out without a label (DATA-8, labelled since `f7f7d7a`).
   - VERI-3: silent fallback to other Docker daemons, and the `nexus` VM mounts `$HOME`.
   - INFE-4: the transcript gets only the light prompt redaction.
   - DATA-7: earlier turns shared with the cloud could repeat content from sources that are not shared. Fixed in `99627c5`.
@@ -485,6 +503,8 @@ Codex changed 24 tracked files and added 18 new ones without committing them (02
 
 ## Latest successful build
 
+2026-12-03: `bash scripts/swift.sh build --build-tests` succeeds with 0 warnings in a clean clone of `54f91fd`, whose code is that of `a9521a0`. The app bundle was not rebuilt for these fixes.
+
 2026-12-03: `bash scripts/swift.sh build --build-tests` succeeds with 0 warnings on each code commit from `e63193b` to `4900336` in a clean clone; `scripts/package-dmg.sh` built, signed ad hoc and verified the app and a development DMG at `f73bda0`.
 
 2026-12-02: `bash scripts/swift.sh build --build-tests` succeeds with 0 warnings on each of `c39b16e`–`af9e8ff` in a clone. The app bundle was not rebuilt for this step.
@@ -505,6 +525,8 @@ Earlier the same day:
 - **Not verified on screen yet:** visual appearance of the updated Liquid Glass UI in the running app window.
 
 ## Latest verified tests
+
+2026-12-03, `bash scripts/swift.sh test` in a clean clone of `54f91fd` (the code of `a9521a0`): 309 tests, 303 passed, 6 skipped, 0 failed, 0 warnings. The six skipped are the opt-in live tests. The runner's Python tests were not rerun; the runner did not change.
 
 2026-12-03, `bash scripts/swift.sh test` on the VERI-3 code (byte-identical to `4900336` and `bd23483`), in a clean clone: 292 tests, 286 passed, 6 skipped, 0 failed, 0 warnings. `bash scripts/test-runner.sh`: 9 passed. The opt-in live tests all passed once ([record](benchmarks/results/2026-12-03-live-runs.md)).
 
@@ -547,10 +569,19 @@ Earlier on 2026-11-30, inside the terminal sandbox (`./scripts/swift.sh test --d
 
 ## Recent commits
 
-Everything on `main` up to the document corrections of 2026-12-03 is on GitHub (`origin/main`).
+Everything on `main` up to the fixes of 2026-12-03 and their documents is on GitHub (`origin/main`).
 
 | Commit | Summary |
 |---|---|
+| `54f91fd` | Record CRIT-2, DATA-8, DATA-9, TEST-1 and DESK-22 in the project status |
+| `f3a29b2` | Mark DATA-8, DATA-9, CRIT-2 and DESK-22 done in the roadmap |
+| `be743c2` | Describe the withheld-turn label, answer sources and profile check |
+| `a9521a0` | Ask before saving over an unreadable profile (DESK-22) |
+| `006597a` | Test the answer cache and cached replays (TEST-1) |
+| `f7f7d7a` | Count withheld earlier turns in every cloud route label (DATA-8) |
+| `1163eb6` | Tag each answer only with the sources its route sent (DATA-9) |
+| `76da13b` | Report local routes explicitly instead of reading the label (CRIT-2) |
+| `9dca08d` | Record the document corrections in the handover |
 | `c830115` | Say that a default-Colima fallback's host shares are checked and listed |
 | `cc0b5e6` | Describe the CRIT-1 stop as a control in the threat model |
 | `f7bd676` | Record the measured verifier latency in the roadmap |
@@ -648,12 +679,8 @@ See [DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md). The next items in order:
 |---|---|
 | STO-2 | The vault key is in the file-based login keychain, which Time Machine backs up. Older backups therefore still hold both the database and its key. Needs the data-protection keychain and a signed build. |
 | DESK-R1 | Fixed in code, not checked on screen: the Live page reviews a spoken question in a card before sending it (`59f1c03`), and the one-click path is gone. Step 7's final checks are done (`c39b16e`–`af9e8ff`); only the owner's on-screen checks remain. |
-| TEST-1 | No test covers three parts of the engine's in-memory answer cache (in-flight invalidation, the credential in the cache key, the 8-entry bound; a cache hit and `clearCache()` are tested), whether `AnswerSession` records a cached replay, or the Hybrid " · history withheld" label: 5 mutants survive the suite. Predates DESK-R1. |
 | CAPT-1 | The new speech gate can learn a steady voice as noise with ~100 ms packets (unmeasured on real audio). |
-| DESK-22 | Saving a profile replaces an existing unreadable profile without asking. The old row is recoverable only with its old key. |
 | CAP-3 | Non-steady background noise still holds the speech gate open; Codex's gate learns steady noise (see CAPT-1). |
-| DATA-8 | When a cloud request leaves out earlier turns from unshared sources, the route label does not say so. Plain cloud mode never labels withheld history. |
-| DATA-9 | An answer is tagged with the sources of every earlier turn on its page, including turns that were never sent. After one spoken question, later Live turns may be withheld from the cloud more than necessary. |
 
 Fixed:
 - DESK-1 and DESK-2 (build) in Phase 1.1.
@@ -675,6 +702,7 @@ Fixed:
 - DATA-6 (the plain cloud route dropped unshared attachments) and DATA-7 (earlier turns repeated unshared content) in `99627c5`, with 6 mocked tests and 11 mutations.
 - From Codex's reviewed work on 2026-12-03: VERI-1 (`c5c582e`), CRIT-1 (`e63193b`, mocked tests) and VERI-3 (`4900336`, verified live).
 - DOC-1 (NOTICE said no third-party notices file exists) in `7839e14`, with the owner's approval.
+- On 2026-12-03, with mocked tests: CRIT-2 (a cloud host named "Ollama" was taken for the local model) in `76da13b`, DATA-9 (answers tagged with turns never sent) in `1163eb6`, DATA-8 (withheld turns not labelled) in `f7f7d7a` and DESK-22 (an unreadable profile replaced without asking) in `a9521a0`. TEST-1's untested cache and replay behaviour is covered since `006597a`.
 - INFE-3 and DATA-1 (clipping could drop the newest question) in `9546b18` and `2519211`. Prompt redaction gaps (run-together tokens, tokens after non-Latin text, Bearer swallowing the next line, quadratic email matching) in `ed8cc83` and `2e998c1`.
 
 ## Outstanding dependencies and blockers
@@ -688,7 +716,7 @@ Fixed:
 
 1. **DESK-R1, the rest** (steps 1–7 are done): the owner's seven on-screen checks of the review card (in "Last completed task"). Record the results here, and fix what they find.
 2. **Owner checks on screen:** DESK-24 (the seven checks in "DESK-24: close and quit ask first"), DESK-23 (window close) and INFE-1 (Models pickers).
-3. **DATA-8 and DATA-9:** report withheld turns in the route label, and tag answers only with the sources actually sent.
+3. **Not checked on screen, and needing setup:** the DESK-22 alert (needs a profile saved under another vault key) and the longer cloud route label (needs a cloud endpoint and key).
 4. **Push only when the owner asks.** The owner asked on 2026-12-01 for verified commits to be pushed as separate contributions. Never force-push.
 
 **Codex's branches.** Both are reviewed (see "Last completed task"). Still on them, not taken: the spoken-question sheet (superseded), the capture hook and acceptance harness (a proposal until it can be built), the CI workflow (owner: not now), the universal build and SBOM, and the 2026-12-01 record. Keep both branches local. Codex returned before its stated limit date, so before it works again, agree with the owner which agent owns which files.
@@ -724,3 +752,4 @@ Fixed:
 | 2026-12-03 | Claude Code | Reviewed OpenAI Codex's two unreviewed batches (two read-only multi-agent reviews, 162 agents; builds and suites reproduced) and preserved the newest as `9abbb8f`. With the owner's four decisions, took VERI-1 (`c5c582e`), the packaging fixes (`f73bda0`), CRIT-1 (`e63193b`) and VERI-3 with a share check before running (`4900336`, `4bb8a5e`), VERI-1, CRIT-1 and VERI-3 each mutation-checked (10 of 10, 10 of 10 and 14 of 14 mutants caught), built and tested on its own; the packaging fixes have no tests and were checked by building, mounting and verifying a development DMG in a clean clone; all pushed. Reproduced the live verifier and Ollama runs on the current code (`bd23483`). The `nexus` VM was started for the live runs and stopped afterwards; the model was unloaded. |
 | 2026-12-03 | Claude Code | With the owner's approval, pointed NOTICE to THIRD_PARTY_LICENSES.md (DOC-1, `7839e14`); the licence terms are unchanged. |
 | 2026-12-03 | Claude Code | At the owner's request, corrected document lines that described fixed problems as open or misdescribed the code: the roadmap's NOTICE, packaging and notarisation items (`b7383a2`), CRIT-1 in the threat model (`cc0b5e6`), the fallback share report in the threat model and docs/VERIFICATION.md (`c830115`, wrong since `4bb8a5e`), and the isolated-execution decision in the handover. Also recorded the owner's decision to leave CI out (`b7383a2`), the measured verifier latency (`f7bd676`) and the missing rows of this commit list. Documents only. A fact-check against the code (32 agents) upheld 3 of 14 findings, and a re-check of the fixes narrowed the fallback wording once more; all fixed. |
+| 2026-12-03 | Claude Code | At the owner's request ("fix everything"), closed CRIT-2 (`76da13b`), DATA-9 (`1163eb6`), DATA-8 (`f7f7d7a`), TEST-1 (`006597a`) and DESK-22 (`a9521a0`), each with mocked tests, a mutation check (28 mutants, all caught) and the full suite, then updated the threat model, docs/INFERENCE.md, the roadmap and the project status (`be743c2`, `f3a29b2`, `54f91fd`). All pushed. Not fixed: STO-2, CAPT-1 and CAP-3 (they need a signed build or real audio), and DESK-R1 (the owner's on-screen checks). |
