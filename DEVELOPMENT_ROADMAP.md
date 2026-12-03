@@ -2,7 +2,7 @@
 
 Copyright (c) 2026 Vineet Bhatt.
 
-Last revised: 2026-11-30.
+Last revised: 2026-12-03.
 
 The roadmap follows the owner's phase plan (phases 0–12), adapted to the code that exists. Defect IDs refer to [PROJECT_AUDIT.md](PROJECT_AUDIT.md). Every phase ends with tests passing, [PROJECT_STATUS.md](PROJECT_STATUS.md) and [HANDOVER.md](HANDOVER.md) updated, and a commit.
 
@@ -165,12 +165,15 @@ These are not made by a coding agent. Each phase that depends on one says so.
 
 ## Phase 11 — Documentation and packaging
 
-- **Repository docs:** README (`57abc0d`), CONTRIBUTING, GOVERNANCE, docs/INSTALLATION.md and THIRD_PARTY_LICENSES.md (`c6ed738`) exist. Still to do: ARCHITECTURE, CHANGELOG and DEVELOPMENT. CLAUDE.md still calls the third-party file "not yet created", and NOTICE still says a third-party notices file "has not been written yet". Changing NOTICE needs the owner's approval.
+- **Repository docs:** README (`57abc0d`), CONTRIBUTING, GOVERNANCE, docs/INSTALLATION.md and THIRD_PARTY_LICENSES.md (`c6ed738`) exist. NOTICE and CLAUDE.md point to THIRD_PARTY_LICENSES.md since `7839e14` (DOC-1, with the owner's approval). Still to do: ARCHITECTURE, CHANGELOG and DEVELOPMENT.
 - **Reconcile existing docs:** align `docs/STATUS.md`, `docs/CAPTURE.md`, `docs/INFERENCE.md` and `docs/VERIFICATION.md` with reality (audit section 8), and remove references to files that do not exist.
 - **Packaging:**
-  - release `.app` and `.dmg` scripts with checksums. `scripts/package-dmg.sh` exists (`c6ed738`), but no run of it is recorded. It ships no licence text. With a Developer ID but no notary profile, it names the DMG "developer-id" without notarising it or saying so.
-  - a notarisation workflow that activates only when signing credentials exist
-- **GitHub Actions:** build and test on macOS runners, dependency scanning, and a release workflow that produces unsigned artefacts until signing is available.
+  - release `.app` and `.dmg` scripts with checksums: done (`c6ed738`, fixed in `f73bda0`).
+    - The app carries LICENSE, COPYRIGHT, NOTICE, THIRD_PARTY_LICENSES.md, PRIVACY.md and a SOURCE.txt naming the repository and commit.
+    - The DMG holds the app, LICENSE, SOURCE.txt and the installation notes, with a SHA-256 file beside it. Its name says whether it is a `development`, `signed-unnotarized` or `notarized` build.
+    - A development DMG was built and verified in a clean clone on 2026-12-03. The signed and notarised paths are untested.
+  - a notarisation workflow that activates only when signing credentials exist: `scripts/package-dmg.sh` signs with `NEXUS_DEVELOPER_ID` and also notarises when `NEXUS_NOTARY_PROFILE` is set (`c6ed738`). Since `f73bda0` it names the DMG `notarized` only after Apple accepts it, and stops with notarytool's output when notarisation fails or is rejected. Untested, as there is no Developer ID.
+- **GitHub Actions:** build and test on macOS runners, dependency scanning, and a release workflow that produces unsigned artefacts until signing is available. Left out for now (owner, 2026-12-03).
 
 ## Phase 12 — GitHub release (owner approval required)
 
