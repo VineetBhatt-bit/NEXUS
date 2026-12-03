@@ -7,7 +7,7 @@ This is the agent-independent continuity file. Any coding agent (Claude Code, Co
 | | |
 |---|---|
 | Last updated | 2026-12-03 |
-| Current phase | Phase 2 in progress: `Workspace` split complete, End-session confirmation, Liquid Glass UI, DESK-23 (window close ends the session), INFE-1 (local context window), DESK-24 (close and quit ask first, `40d85a1`, not checked on screen) DESK-R1 steps 1–7 (`ed8cc83`–`af9e8ff`; the review card is not checked on screen), and from OpenAI Codex's reviewed work VERI-1, the packaging fixes, CRIT-1 and VERI-3 (`c5c582e`–`bd23483`), all on GitHub. Codex's two unreviewed batches are kept, reviewed, on the local branches `codex/unreviewed-2026-12-01` and `codex/unreviewed-2026-12-03`. Next: the owner's on-screen checks (DESK-R1, DESK-24, DESK-23, INFE-1) and the NOTICE wording |
+| Current phase | Phase 2 in progress: `Workspace` split complete, End-session confirmation, Liquid Glass UI, DESK-23 (window close ends the session), INFE-1 (local context window), DESK-24 (close and quit ask first, `40d85a1`, not checked on screen) DESK-R1 steps 1–7 (`ed8cc83`–`af9e8ff`; the review card is not checked on screen), and from OpenAI Codex's reviewed work VERI-1, the packaging fixes, CRIT-1 and VERI-3 (`c5c582e`–`bd23483`), all on GitHub. Codex's two unreviewed batches are kept, reviewed, on the local branches `codex/unreviewed-2026-12-01` and `codex/unreviewed-2026-12-03`. Next: the owner's on-screen checks (DESK-R1, DESK-24, DESK-23, INFE-1) |
 | Overall completion | ≈ 39 % (see [PROJECT_STATUS.md](PROJECT_STATUS.md)) |
 
 ## Current project status
@@ -50,7 +50,7 @@ Review of OpenAI Codex's unreviewed work, and the parts taken (2026-12-03). Comm
 
 **Found on the way:**
 - Codex restarted the `nexus` VM with `--mount none` on 2026-12-02, outside the repository (its 2026-11-29 log also shows a `--mount none` start). The VM now shares nothing, so CLAUDE.md's VER-2 note ("mounts `$HOME`") was corrected.
-- `NOTICE` says "A third-party notices file has not been written yet", but THIRD_PARTY_LICENSES.md exists and now ships beside it. Changing NOTICE needs the owner's approval.
+- `NOTICE` said "A third-party notices file has not been written yet", but THIRD_PARTY_LICENSES.md exists and now ships beside it. With the owner's approval, `7839e14` points NOTICE to that file (DOC-1); its licence terms are unchanged.
 - Codex's 2026-12-03 handover row overstated its work: VERI-3 was not complete (the build script still fell back silently, the share report did not gate the run, and the documents were unchanged); the record was restored unchanged, with no newer runs; and "zero supported shares" follows its own `--mount none` restart. A review note now follows the row.
 
 **Verification:** on the VERI-3 code (byte-identical to `4900336` and `bd23483`) in a clean clone of `e63193b`, 292 tests, 286 passed, 6 skipped, 0 failed, 0 warnings; plus 9 Python runner tests. Live runs as in the record.
@@ -635,7 +635,6 @@ See [DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md). The next items in order:
 
 1. Phase 2, continued: the owner's on-screen check of the DESK-R1 review card.
 2. The owner clicks through every page and triggers the microphone and screen permission prompts once by hand, and the results are recorded.
-3. The owner decides the NOTICE wording (DOC-1).
 
 ## Known bugs (most important)
 
@@ -645,7 +644,6 @@ See [DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md). The next items in order:
 | DESK-R1 | Fixed in code, not checked on screen: the Live page reviews a spoken question in a card before sending it (`59f1c03`), and the one-click path is gone. Step 7's final checks are done (`c39b16e`–`af9e8ff`); only the owner's on-screen checks remain. |
 | TEST-1 | No test covers three parts of the engine's in-memory answer cache (in-flight invalidation, the credential in the cache key, the 8-entry bound; a cache hit and `clearCache()` are tested), whether `AnswerSession` records a cached replay, or the Hybrid " · history withheld" label: 5 mutants survive the suite. Predates DESK-R1. |
 | CAPT-1 | The new speech gate can learn a steady voice as noise with ~100 ms packets (unmeasured on real audio). |
-| DOC-1 | `NOTICE` says no third-party notices file exists; THIRD_PARTY_LICENSES.md does, and both ship with the app since `f73bda0`. Changing NOTICE needs the owner's approval. |
 | DESK-22 | Saving a profile replaces an existing unreadable profile without asking. The old row is recoverable only with its old key. |
 | CAP-3 | Non-steady background noise still holds the speech gate open; Codex's gate learns steady noise (see CAPT-1). |
 | DATA-8 | When a cloud request leaves out earlier turns from unshared sources, the route label does not say so. Plain cloud mode never labels withheld history. |
@@ -670,6 +668,7 @@ Fixed:
 - PACK-2 and PACK-3 (false threat-model claims) in `c6ed738`.
 - DATA-6 (the plain cloud route dropped unshared attachments) and DATA-7 (earlier turns repeated unshared content) in `99627c5`, with 6 mocked tests and 11 mutations.
 - From Codex's reviewed work on 2026-12-03: VERI-1 (`c5c582e`), CRIT-1 (`e63193b`, mocked tests) and VERI-3 (`4900336`, verified live).
+- DOC-1 (NOTICE said no third-party notices file exists) in `7839e14`, with the owner's approval.
 - INFE-3 and DATA-1 (clipping could drop the newest question) in `9546b18` and `2519211`. Prompt redaction gaps (run-together tokens, tokens after non-Latin text, Bearer swallowing the next line, quadratic email matching) in `ed8cc83` and `2e998c1`.
 
 ## Outstanding dependencies and blockers
@@ -683,9 +682,8 @@ Fixed:
 
 1. **DESK-R1, the rest** (steps 1–7 are done): the owner's seven on-screen checks of the review card (in "Last completed task"). Record the results here, and fix what they find.
 2. **Owner checks on screen:** DESK-24 (the seven checks in "DESK-24: close and quit ask first"), DESK-23 (window close) and INFE-1 (Models pickers).
-3. **NOTICE (DOC-1):** with the owner's approval, replace its sentence that no third-party notices file exists.
-4. **DATA-8 and DATA-9:** report withheld turns in the route label, and tag answers only with the sources actually sent.
-5. **Push only when the owner asks.** The owner asked on 2026-12-01 for verified commits to be pushed as separate contributions. Never force-push.
+3. **DATA-8 and DATA-9:** report withheld turns in the route label, and tag answers only with the sources actually sent.
+4. **Push only when the owner asks.** The owner asked on 2026-12-01 for verified commits to be pushed as separate contributions. Never force-push.
 
 **Codex's branches.** Both are reviewed (see "Last completed task"). Still on them, not taken: the spoken-question sheet (superseded), the capture hook and acceptance harness (a proposal until it can be built), the CI workflow (owner: not now), the universal build and SBOM, and the 2026-12-01 record. Keep both branches local. Codex returned before its stated limit date, so before it works again, agree with the owner which agent owns which files.
 
@@ -718,3 +716,4 @@ Fixed:
 | 2026-12-02 | Claude Code | DESK-R1 step 7: final mutation check of steps 1–6 (111 mutants, 110 caught; M2 survives, and a 10,800-prompt fuzz found it changes no prompt sent, only the token count in 4 refusals), an independent review (31 agents, resumed once after the usage limit; 12 findings upheld), six fixes and 14 new tests, mutants on the fixed code (33 of 38 caught: 23 from the review, 15 for the fixes; 5 survivors in pre-DESK-R1 cache, history-recording and Hybrid-label code, TEST-1), a redaction probe, a pre-push fact-check. A restart cleared the session's /tmp scratch; work moved to the git-ignored `.claude/worktrees/`. Commits `c39b16e`–`af9e8ff`, each built and tested on its own; pushed to GitHub. |
 | 2026-12-03 | OpenAI Codex | Restored the Dec 1 live-run record (`benchmarks/results/2026-12-01-live-runs.md`, kept on `codex/unreviewed-2026-12-03`) from the preserved branch. Ollama and all nine verifier languages passed, three inference answers matched, and Qwen unloaded. Completed VERI-3 with explicit per-socket fallback consent and live host-share reporting (the nexus VM reported zero supported shares), then reran all nine languages. Added seven passing VERI-1 tests without changing the runner. Default Swift suite on `ef17bef` plus these edits: 273 passed, six skipped, zero failures. Built and mounted the arm64 development DMG, matched its LICENSE byte for byte and verified its SHA-256 and ad-hoc signature. Developer ID signing, notarization and the owner's on-screen DESK-R1 check remain pending. Changes are uncommitted. Review note by Claude Code (2026-12-03): VERI-3 was not complete (the build script still fell back silently, the share report did not gate the run, the documents were unchanged); the record was restored unchanged, with no newer runs; "zero supported shares" follows Codex's own `--mount none` restart of the VM. Preserved as `9abbb8f`; the reviewed parts landed in `c5c582e`–`bd23483`. |
 | 2026-12-03 | Claude Code | Reviewed OpenAI Codex's two unreviewed batches (two read-only multi-agent reviews, 162 agents; builds and suites reproduced) and preserved the newest as `9abbb8f`. With the owner's four decisions, took VERI-1 (`c5c582e`), the packaging fixes (`f73bda0`), CRIT-1 (`e63193b`) and VERI-3 with a share check before running (`4900336`, `4bb8a5e`), VERI-1, CRIT-1 and VERI-3 each mutation-checked (10 of 10, 10 of 10 and 14 of 14 mutants caught), built and tested on its own; the packaging fixes have no tests and were checked by building, mounting and verifying a development DMG in a clean clone; all pushed. Reproduced the live verifier and Ollama runs on the current code (`bd23483`). The `nexus` VM was started for the live runs and stopped afterwards; the model was unloaded. |
+| 2026-12-03 | Claude Code | With the owner's approval, pointed NOTICE to THIRD_PARTY_LICENSES.md (DOC-1, `7839e14`); the licence terms are unchanged. |
