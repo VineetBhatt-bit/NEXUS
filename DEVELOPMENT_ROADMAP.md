@@ -89,7 +89,7 @@ These are not made by a coding agent. Each phase that depends on one says so.
   - add native Anthropic Messages and Google Gemini clients; Groq goes through the OpenAI-compatible client with a preset
 - **Configuration:**
   - several configured providers, each with a Keychain key
-  - an ordered fallback chain, with fallback limited to real availability failures (INT-4). Every cloud request now refuses unshared attachments (`ec4788b` for hybrid, `99627c5` for plain cloud, DATA-6). Earlier turns from unshared sources are left out (DATA-7), but the route label does not say so (DATA-8), and answers are tagged with sources of turns that were never sent (DATA-9). Hybrid no longer falls back when Ollama fails to load a model (INFE-5).
+  - an ordered fallback chain, with fallback limited to real availability failures (INT-4). Every cloud request now refuses unshared attachments (`ec4788b` for hybrid, `99627c5` for plain cloud, DATA-6). Earlier turns from unshared sources are left out (DATA-7). Since `f7f7d7a` every cloud route label counts the ones left out (DATA-8), and since `1163eb6` an answer records only the sources its route sent (DATA-9). Since `76da13b` the engine reports whether a route is local, rather than the label being read for that (CRIT-2). All are covered by mocked tests only. Hybrid no longer falls back when Ollama fails to load a model (INFE-5).
   - configurable Ollama host (INT-14)
 - **Reliability:** retries with exponential backoff and `Retry-After` handling, and surfaced provider error bodies (INT-7, INT-8).
 - **Context management:** done for local requests (INFE-1, `325aefa`). The engine reads `context_length`, sets `num_ctx` and `num_predict` (16,384 and 4,096 by default, both on the Models page), estimates tokens per character class with measured calibration, and sends `truncate: false` and `shift: false` so Ollama refuses instead of truncating.
@@ -148,7 +148,7 @@ These are not made by a coding agent. Each phase that depends on one says so.
 
 - **Keychain:** use the data-protection keychain with key migration (STO-2; needs signing). Silent re-keying (STO-1) was fixed in Phase 1.4.
 - **Erase:** the key is destroyed and the files are deleted, and the vault is excluded from backup (STO-4, done in Phase 1.4). To make older backups unreadable too, move the key to the data-protection keychain (STO-2). Still to do: a full reset including API keys and preferences (STO-8).
-- **Storage hardening:** schema versioning (STO-5), and authenticate the `day` column (STO-6). Ask before saving a profile over an unreadable one (DESK-22).
+- **Storage hardening:** schema versioning (STO-5), and authenticate the `day` column (STO-6). Saving over a profile that cannot be decrypted asks first since `a9521a0` (DESK-22; mocked tests, the alert not checked on screen).
 - **Documents:** SECURITY.md, PRIVACY.md (with the network behaviour) and docs/THREAT_MODEL.md exist (`c6ed738`). Still to do: `.env.example`, and closing the gaps the threat model lists, for example the unauthenticated local Ollama port and unpinned runner packages.
 - **Rendering model output:** answers have rendered as plain text since `56ee389`, so links in model output are not clickable (DESK-18; not checked on screen). If Markdown rendering returns, keep links inert or confirm before opening them.
 
