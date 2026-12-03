@@ -27,12 +27,13 @@ Risks: prompt injection, or sensitive context sent to a model.
   - every source has a size limit
   - evidence is framed as untrusted in the prompt
   - each source has its own cloud permission
+  - cloud requests leave out earlier turns derived from unshared sources (DATA-7), the route label says how many of the newest four were left out (DATA-8), and each answer records the sources of what its route sent, so later cloud requests withhold it only for those (DATA-9)
   - providers get no tools, cannot run commands, and cannot change capture permissions
 - **Gaps:**
   - OCR text is not frozen. Each request attaches what the region reads at that moment.
   - The transcript filter does not hide secrets said aloud ("the password is …"), names or spoken numbers. The review card says so, and the user has to untick those lines. The question line is always sent as transcribed: to leave it out, the user makes another line the question and unticks it, or discards the review. The card has not been checked on screen yet (DESK-R1).
   - Only OCR text gets the full redaction. The transcript, profile, question and earlier turns get a lighter filter (INFE-4). It masks common credential formats and email addresses, including run-together tokens and tokens next to non-Latin text. A wrapped Bearer value is masked only when it is 20 characters or longer and directly on the next line. A keyword's value on a later line is masked unless the first text there, after any spaces or blank lines, is a transcript speaker label ("Microphone: " or "System audio: ", exactly), which is left as it is.
-  - Cloud requests leave out earlier turns derived from unshared sources (DATA-7, fixed), but the route label does not say so (DATA-8). Answers are tagged with the sources of turns that were never sent, so more turns are withheld than necessary (DATA-9).
+  - Leaving out earlier turns, counting them in the route label and recording each answer's sources are covered by mocked tests only (DATA-7 to DATA-9).
   - Model advice and redaction remain fallible.
 
 ## Local provider
@@ -58,7 +59,7 @@ Risks: a key disclosed to a changed destination, excess context, or disclosure t
   - explicit consent for each session
   - a permission for each source
   - filtered request construction
-  - an answer that could still reach the cloud is stopped when cloud consent or a sharing permission is withdrawn, the endpoint changes or inference switches to Local, and a Live answer also when live assistance is no longer authorized (CRIT-1). A completed answer, or a Hybrid answer the local model is already streaming, is not stopped.
+  - an answer that could still reach the cloud is stopped when cloud consent or a sharing permission is withdrawn, the endpoint changes or inference switches to Local, and a Live answer also when live assistance is no longer authorized (CRIT-1). A completed answer, or a Hybrid answer the local model is already streaming, is not stopped. The engine reports whether a route is local; the route's label is not trusted for that, because a cloud host can be named "Ollama" (CRIT-2).
 - **Gaps:**
   - Consent and sharing permissions are read when a request starts. A later withdrawal stops the answer but cannot recall what was already sent (CRIT-1). The stop is covered by mocked tests only.
   - API keys are in the login keychain, which Time Machine backs up.
@@ -74,6 +75,7 @@ Risks: lost keys, copied files, or corrupt records.
   - the key is held in the Keychain
   - the vault folder is excluded from Time Machine
   - recovery and deletion are bounded
+  - saving over a profile that cannot be decrypted asks first (DESK-22)
 - **Gaps:**
   - Each record's ID and exact save time are stored unencrypted, and its size reveals the length of its text.
   - Integrity covers single records, not the table: rows can be deleted, or an older copy of a record restored, without detection.
