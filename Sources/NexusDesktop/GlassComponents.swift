@@ -14,7 +14,6 @@ enum NexusTheme {
     static let surface = Color(red: 0.068, green: 0.15, blue: 0.14)
     static let cyan = Color(red: 0.30, green: 0.80, blue: 0.88)
     static let violet = Color(red: 0.56, green: 0.44, blue: 0.92)
-    static let rose = Color(red: 0.88, green: 0.38, blue: 0.56)
 
     /// High-contrast emerald mint for foreground text in both Light and Dark appearance.
     static let adaptiveMint = Color(
