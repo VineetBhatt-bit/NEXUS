@@ -6,8 +6,8 @@ This is the agent-independent continuity file. Any coding agent (Claude Code, Co
 
 | | |
 |---|---|
-| Last updated | 2026-12-03 |
-| Current phase | Phase 2 in progress: `Workspace` split complete, End-session confirmation, Liquid Glass UI, DESK-23 (window close ends the session), INFE-1 (local context window), DESK-24 (close and quit ask first, `40d85a1`, not checked on screen) DESK-R1 steps 1–7 (`ed8cc83`–`af9e8ff`; the review card is not checked on screen), from OpenAI Codex's reviewed work VERI-1, the packaging fixes, CRIT-1 and VERI-3 (`c5c582e`–`bd23483`), and CRIT-2, DATA-9, DATA-8, TEST-1 and DESK-22 (`76da13b`–`a9521a0`), all on GitHub. Codex's two unreviewed batches are kept, reviewed, on the local branches `codex/unreviewed-2026-12-01` and `codex/unreviewed-2026-12-03`. Next: the owner's on-screen checks (DESK-R1, DESK-24, DESK-23, INFE-1) |
+| Last updated | 2026-12-04 |
+| Current phase | Phase 2 in progress: `Workspace` split complete, End-session confirmation, Liquid Glass UI, DESK-23 (window close ends the session), INFE-1 (local context window), DESK-24 (close and quit ask first, `40d85a1`, not checked on screen) DESK-R1 steps 1–7 (`ed8cc83`–`af9e8ff`; the review card is not checked on screen), from OpenAI Codex's reviewed work VERI-1, the packaging fixes, CRIT-1 and VERI-3 (`c5c582e`–`bd23483`), CRIT-2, DATA-9, DATA-8, TEST-1 and DESK-22 (`76da13b`–`a9521a0`), and the 2026-12-04 cleanup (`8f60a22`–`f40c13a`), all on GitHub. Codex's two unreviewed batches are kept, reviewed, on the local branches `codex/unreviewed-2026-12-01` and `codex/unreviewed-2026-12-03`. Next: the owner's on-screen checks (DESK-R1, DESK-24, DESK-23, INFE-1) |
 | Overall completion | ≈ 39 % (see [PROJECT_STATUS.md](PROJECT_STATUS.md)) |
 
 ## Current project status
@@ -24,6 +24,51 @@ This is the agent-independent continuity file. Any coding agent (Claude Code, Co
 Full findings: [PROJECT_AUDIT.md](PROJECT_AUDIT.md). That file is a snapshot of the Codex baseline and is not updated.
 
 ## Last completed task
+
+Cleanup at the owner's request ("remove unnecessary things", 2026-12-04), under the owner's conditions: verify before deleting anything, keep every log, report, screenshot, record and piece of history, and report the result. Commits `8f60a22`–`f40c13a`, each pushed to GitHub on its own.
+
+**Code and documents.** A read-only audit (38 agents) proposed the candidates. Each was confirmed again before removal, then built, run against the full suite and pushed on its own:
+- `8f60a22` `nexus-bench` no longer depends on `NexusIntelligence`, which it never imported.
+- `4f24254` `ScreenAnalysis.swift` no longer imports CoreMedia, which it never used.
+- `b85958a` The unused `NexusTheme.rose` colour is gone.
+- `16b2873` `CodeVerifier.init(allowedFallbackSocket:)`, which nothing called, is gone. `NEXUS_VERIFY_FALLBACK_SOCKET` is now the only way to name a fallback daemon.
+- `34bf835` `CaptureController` calls `SpokenQuestion.resembles` directly, and its one-line forwarder is gone. A mutant that stops the question count fails 2 tests.
+- `5a84e0c` **Bug fixed.** `benchmarks/inference.swift` had not compiled since CRIT-2 (`76da13b`), when `.route` began to carry an `InferenceRoute`. The benchmark is built outside the Swift package, so the suite never saw the break. `scripts/benchmark-inference.sh --check` now type-checks it without Ollama: it exits 1 on the old line and 0 on the fix. CLAUDE.md and docs/INFERENCE.md say when to run it. The benchmark itself was not run, because that loads the 18 GB model. The recorded runs of 2026-12-03 (03:06) predate CRIT-2 (22:54).
+- `f40c13a` The README no longer says that isolated execution never ran end to end.
+
+Kept after checking: docs/STATUS.md (PROJECT_AUDIT.md:36 cites it), the duplicated test helpers and fixtures (both copies are used), `Workspace.promptTurnLimit` (used), and the disputed lines docs/INFERENCE.md:71 and docs/CAPTURE.md:50.
+
+**Local scratch (the git-ignored `.claude/worktrees/`).**
+- I scanned the 49 clones in `codex-review/` and `desk-r1-step7/`: their refs, reflogs and unreachable commits, and every changed, untracked or ignored file, hashed against the main repository. 27 clones held nothing the main repository lacks. The other 22 hold unique probe tests and probe commits.
+- An independent read-only check (3 agents) agreed that nothing unique would be lost. It also found that kept files depend on the 27 clones:
+  - the fact-check dates the CRIT-1 and VERI-3 suite logs from the reflogs of `crit1`, `veri3` and `verify-b`;
+  - a review names `preserve` as a backup copy of Codex's files;
+  - `chain.sh` and `run-review-mutants.sh` run inside `split`, `mut` and `mut2`;
+  - reviews cite the `dist/` files by path.
+- So only build output was deleted. 30 `.build` folders were removed entirely, and the standard SwiftPM entries of 2 more (320 entries in all) were cleared. The two folders shrank from 9.86 GB to 0.17 GB: **9.69 GB recovered**.
+- Every clone keeps its sources, `.git` and `dist/`, and `git fsck` passes in all 49. Before deleting the clones themselves, check the citations above.
+- Eight probe files sat inside `.build` folders. They stay at their paths, with unchanged checksums:
+  - `codex-review/probes/capacc-typecheck-r2/.build/` holds `Acceptance.swift`, `cc.patch`, `tc1.log` to `tc4.log` and `test-capture.log`.
+  - `codex-review/probes/veri3-mount-probe/.build/` holds `probe/probe`.
+- Nothing else under `.claude/worktrees/` was touched: the logs, review JSON, snapshot, screenshots, notes and `doc-fixes/` are as they were.
+
+**Main repository history.**
+- 21 commits were reachable from no branch: 13 only through reflogs (unreachable reflog entries expire after 30 days by default), and 8 not even there. So `git gc` could have pruned them.
+- They include drafts whose trees match no branch: `768448e` "8 handover (Claude)" and `d45d244` (2026-11-30), and document drafts of DESK-R1 steps 1 and 7.
+- Local refs `refs/archive/unreachable-2026-12-04/*` now pin their 5 tips. They are not pushed, and `git update-ref -d` removes one. `git fsck --full` passes.
+- Still dangling: the empty blob, and a tree from an aborted merge whose `LICENSE` holds conflict markers between the AGPL text and an MIT text. It is not development work, and it was left alone.
+
+**Not on GitHub.**
+- `codex/unreviewed-2026-12-01` (`629c605`) and `codex/unreviewed-2026-12-03` (`9abbb8f`) are local only, as decided.
+- Other copies of them: `codex-review/preserve` holds `9abbb8f`, and all 22 probe clones hold `629c605`.
+- Publishing them would put unreviewed Codex work in the public repository, so that is the owner's decision.
+- `e63193b` and `4900336` are on GitHub's `main`.
+
+**Verification.**
+- A fresh clone of GitHub `main` at `f40c13a` built from source (220 steps) with 0 warnings and ran 309 tests: 303 passed, 6 skipped, 0 failed. The benchmark check passed.
+- The suite gave the same result in the folder after the cleanup.
+
+## CRIT-2, DATA-9, DATA-8, TEST-1 and DESK-22 (2026-12-03)
 
 Five open items closed at the owner's request ("fix everything", 2026-12-03). Commits `76da13b`–`a9521a0` and the documents, pushed to GitHub.
 
@@ -503,6 +548,8 @@ Codex changed 24 tracked files and added 18 new ones without committing them (02
 
 ## Latest successful build
 
+2026-12-04: in a fresh clone of GitHub `main` at `f40c13a`, `bash scripts/swift.sh build` compiles every module from source (220 steps) with 0 warnings, and `scripts/benchmark-inference.sh --check` passes. The app bundle was not rebuilt.
+
 2026-12-03: `bash scripts/swift.sh build --build-tests` succeeds with 0 warnings in a clean clone of `54f91fd`, whose code is that of `a9521a0`. The app bundle was not rebuilt for these fixes.
 
 2026-12-03: `bash scripts/swift.sh build --build-tests` succeeds with 0 warnings on each code commit from `e63193b` to `4900336` in a clean clone; `scripts/package-dmg.sh` built, signed ad hoc and verified the app and a development DMG at `f73bda0`.
@@ -525,6 +572,8 @@ Earlier the same day:
 - **Not verified on screen yet:** visual appearance of the updated Liquid Glass UI in the running app window.
 
 ## Latest verified tests
+
+2026-12-04, `bash scripts/swift.sh test` in a fresh clone of GitHub `main` at `f40c13a`: 309 tests, 303 passed, 6 skipped, 0 failed, 0 warnings. The six skipped are the opt-in live tests. The runner's Python tests were not rerun; the runner did not change.
 
 2026-12-03, `bash scripts/swift.sh test` in a clean clone of `54f91fd` (the code of `a9521a0`): 309 tests, 303 passed, 6 skipped, 0 failed, 0 warnings. The six skipped are the opt-in live tests. The runner's Python tests were not rerun; the runner did not change.
 
@@ -569,10 +618,18 @@ Earlier on 2026-11-30, inside the terminal sandbox (`./scripts/swift.sh test --d
 
 ## Recent commits
 
-Everything on `main` up to the fixes of 2026-12-03 and their documents is on GitHub (`origin/main`).
+Everything on `main` up to the cleanup of 2026-12-04 is on GitHub (`origin/main`).
 
 | Commit | Summary |
 |---|---|
+| `f40c13a` | Correct the README's claim that isolated execution never ran end to end |
+| `5a84e0c` | Make the inference benchmark compile again, and add a compile-only check |
+| `34bf835` | Call SpokenQuestion.resembles directly and drop the controller's forwarder |
+| `16b2873` | Remove CodeVerifier's unused fallback-socket initializer |
+| `b85958a` | Remove the unused NexusTheme.rose colour |
+| `4f24254` | Remove the unused CoreMedia import from ScreenAnalysis.swift |
+| `8f60a22` | Drop the unused NexusIntelligence dependency of nexus-bench |
+| `44e36be` | Record the five fixes and their verification in the handover |
 | `54f91fd` | Record CRIT-2, DATA-8, DATA-9, TEST-1 and DESK-22 in the project status |
 | `f3a29b2` | Mark DATA-8, DATA-9, CRIT-2 and DESK-22 done in the roadmap |
 | `be743c2` | Describe the withheld-turn label, answer sources and profile check |
@@ -719,9 +776,11 @@ Fixed:
 3. **Not checked on screen, and needing setup:** the DESK-22 alert (needs a profile saved under another vault key) and the longer cloud route label (needs a cloud endpoint and key).
 4. **Push only when the owner asks.** The owner asked on 2026-12-01 for verified commits to be pushed as separate contributions. Never force-push.
 
-**Codex's branches.** Both are reviewed (see "Last completed task"). Still on them, not taken: the spoken-question sheet (superseded), the capture hook and acceptance harness (a proposal until it can be built), the CI workflow (owner: not now), the universal build and SBOM, and the 2026-12-01 record. Keep both branches local. Codex returned before its stated limit date, so before it works again, agree with the owner which agent owns which files.
+**Codex's branches.** Both are reviewed (see "Last completed task"). Still on them, not taken: the spoken-question sheet (superseded), the capture hook and acceptance harness (a proposal until it can be built), the CI workflow (owner: not now), the universal build and SBOM, and the 2026-12-01 record. Keep both branches local. They are not on GitHub; besides the main repository, `.claude/worktrees/codex-review/preserve` holds `9abbb8f` and the probe clones hold `629c605`. Codex returned before its stated limit date, so before it works again, agree with the owner which agent owns which files.
 
 `docs/ASSIGNMENT-DRAFT.md` stays uncommitted at the owner's choice, until counsel has reviewed it.
+
+**Local scratch.** The 49 clones under `.claude/worktrees/` back the review records, which cite their reflogs, branches, scripts and `dist/` files. Their build output was removed on 2026-12-04, and a build recreates it. Do not delete the clones themselves without checking those citations (see "Last completed task"). The refs `refs/archive/unreachable-2026-12-04/*` keep 21 superseded commits from `git gc`.
 
 ## Session log
 
@@ -753,3 +812,4 @@ Fixed:
 | 2026-12-03 | Claude Code | With the owner's approval, pointed NOTICE to THIRD_PARTY_LICENSES.md (DOC-1, `7839e14`); the licence terms are unchanged. |
 | 2026-12-03 | Claude Code | At the owner's request, corrected document lines that described fixed problems as open or misdescribed the code: the roadmap's NOTICE, packaging and notarisation items (`b7383a2`), CRIT-1 in the threat model (`cc0b5e6`), the fallback share report in the threat model and docs/VERIFICATION.md (`c830115`, wrong since `4bb8a5e`), and the isolated-execution decision in the handover. Also recorded the owner's decision to leave CI out (`b7383a2`), the measured verifier latency (`f7bd676`) and the missing rows of this commit list. Documents only. A fact-check against the code (32 agents) upheld 3 of 14 findings, and a re-check of the fixes narrowed the fallback wording once more; all fixed. |
 | 2026-12-03 | Claude Code | At the owner's request ("fix everything"), closed CRIT-2 (`76da13b`), DATA-9 (`1163eb6`), DATA-8 (`f7f7d7a`), TEST-1 (`006597a`) and DESK-22 (`a9521a0`), each with mocked tests, a mutation check (28 mutants, all caught) and the full suite, then updated the threat model, docs/INFERENCE.md, the roadmap and the project status (`be743c2`, `f3a29b2`, `54f91fd`). All pushed. Not fixed: STO-2, CAPT-1 and CAP-3 (they need a signed build or real audio), and DESK-R1 (the owner's on-screen checks). |
+| 2026-12-04 | Claude Code | At the owner's request, removed unnecessary things after verifying each: five pieces of dead code (`8f60a22`–`34bf835`), the benchmark broken since CRIT-2 fixed, with a compile-only check (`5a84e0c`), and a stale README sentence (`f40c13a`), each built, tested and pushed on its own. In the git-ignored scratch, scanned 49 clones and had an independent 3-agent check confirm it. Deleted only their build output (9.69 GB), keeping every clone, log, record and the 8 probe files found in build folders. Pinned 21 unprotected commits with local `refs/archive/` refs. A fresh clone of `main` built from source and passed (303 passed, 6 skipped, 0 failed). |
