@@ -18,7 +18,7 @@ let package = Package(
         .executableTarget(name: "NexusDesktop", dependencies: [
             "NexusStorage", "NexusCapture", "NexusIntelligence", "NexusVerification"
         ]),
-        .executableTarget(name: "NexusBench", dependencies: ["NexusStorage", "NexusCapture", "NexusIntelligence"]),
+        .executableTarget(name: "NexusBench", dependencies: ["NexusStorage", "NexusCapture"]),
         .testTarget(name: "NexusStorageTests", dependencies: ["NexusStorage"]),
         .testTarget(name: "NexusIntelligenceTests", dependencies: ["NexusIntelligence"]),
         .testTarget(name: "NexusCaptureTests", dependencies: ["NexusCapture"]),
