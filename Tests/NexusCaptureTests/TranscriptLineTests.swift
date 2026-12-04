@@ -102,11 +102,9 @@ final class TranscriptLineTests: XCTestCase {
         let statements = ["however it works", "Show me the code", "A statement.", "whatever you prefer"]
         for text in questions {
             XCTAssertTrue(SpokenQuestion.resembles(text), text)
-            XCTAssertTrue(CaptureController.resemblesQuestion(text), text)
         }
         for text in statements {
             XCTAssertFalse(SpokenQuestion.resembles(text), text)
-            XCTAssertFalse(CaptureController.resemblesQuestion(text), text)
         }
     }
 

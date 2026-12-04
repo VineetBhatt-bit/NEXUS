@@ -41,7 +41,7 @@ final class CaptureTests: XCTestCase {
         XCTAssertFalse(summary.contains("example-value"))
     }
 
-    func testSpeechGateAndQuestionBoundary() async {
+    func testSpeechGateAndQuestionBoundary() {
         var gate = SpeechGate()
         XCTAssertEqual(gate.sample(rms: 0.0001, time: 0), .idle)
         XCTAssertEqual(gate.sample(rms: 0.08, time: 0.1), .idle)
@@ -50,9 +50,7 @@ final class CaptureTests: XCTestCase {
         XCTAssertEqual(gate.sample(rms: 0.001, time: 1.0), .append)
         XCTAssertEqual(gate.sample(rms: 0.001, time: 1.6), .end)
         XCTAssertEqual(gate.sample(rms: 0.001, time: 1.7), .idle)
-        let questions = await MainActor.run {
-            [CaptureController.resemblesQuestion("Explain binary search"), CaptureController.resemblesQuestion("क्या यह सही है?"), CaptureController.resemblesQuestion("A statement.")]
-        }
+        let questions = ["Explain binary search", "क्या यह सही है?", "A statement."].map(SpokenQuestion.resembles)
         XCTAssertEqual(questions, [true, true, false])
     }
 

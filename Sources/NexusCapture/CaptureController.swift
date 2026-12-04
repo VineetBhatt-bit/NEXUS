@@ -405,13 +405,9 @@ public final class CaptureController: ObservableObject {
         lines = updated
         transcript = String(updated.map(\.rendered).joined(separator: "\n").suffix(16_000))
         detectedLanguage = update.language
-        if update.final && Self.resemblesQuestion(update.text) {
+        if update.final && SpokenQuestion.resembles(update.text) {
             questionCount += 1
         }
-    }
-
-    static func resemblesQuestion(_ text: String) -> Bool {
-        SpokenQuestion.resembles(text)
     }
 
     /// Normalized Vision coordinates, with origin at bottom left. Narrowing the region clears the
