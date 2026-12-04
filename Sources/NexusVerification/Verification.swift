@@ -58,10 +58,6 @@ public struct CodeVerifier: Sendable {
         allowedFallbackSocket = ProcessInfo.processInfo.environment["NEXUS_VERIFY_FALLBACK_SOCKET"]
     }
 
-    public init(allowedFallbackSocket: String) {
-        self.allowedFallbackSocket = allowedFallbackSocket
-    }
-
     public func verify(language: CodingLanguage, source: String,
                        cases: [VerificationCase]) async -> VerificationReport {
         await verify(language: language, source: source, cases: cases,
