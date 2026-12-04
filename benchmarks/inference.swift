@@ -9,7 +9,7 @@ private actor Samples {
     var route = ""
     func log(_ event: InferenceEvent) {
         switch event {
-        case .route(let value): route = value
+        case .route(let chosen): route = chosen.label
         case .token(let value):
             if first == nil && !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 first = DispatchTime.now().uptimeNanoseconds

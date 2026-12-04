@@ -83,3 +83,5 @@ Run the synthetic benchmark with a locally installed chat model and the Ollama s
 ./scripts/benchmark-inference.sh 20
 NEXUS_LIVE_OLLAMA=1 ./scripts/swift.sh test --filter LiveOllamaTests
 ```
+
+The benchmark is compiled with the engine's sources outside the Swift package, so `swift build` does not build it. `./scripts/benchmark-inference.sh --check` only compiles it, without Ollama.

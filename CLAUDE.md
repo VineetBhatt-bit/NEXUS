@@ -32,6 +32,7 @@ The bundle carries `packaging/Info.plist`. macOS needs its usage strings before 
 - Live container tests are opt-in. They need a built runner image (`scripts/verification-build.sh core|full`) and `NEXUS_VERIFY_LIVE=core|full`.
 - The live Ollama integration test is opt-in: `NEXUS_LIVE_OLLAMA=1 ./scripts/swift.sh test --filter LiveOllamaTests`. Pin a model with `NEXUS_LIVE_OLLAMA_MODEL=<name>`. Loading `qwen3-coder:30b` (about 19 GB) causes heavy swapping on this 24 GB Mac. Unload it afterwards with `curl -s http://127.0.0.1:11434/api/generate -d '{"model":"qwen3-coder:30b","keep_alive":0}'`.
 - The live inference benchmark is `scripts/benchmark-inference.sh [trials]`. It needs a running Ollama.
+- The Swift package does not build that benchmark, so `swift build` and `swift test` miss a change that breaks it. After changing a `NexusIntelligence` type it uses, such as `InferenceEvent`, run `scripts/benchmark-inference.sh --check`. It only compiles the benchmark and needs no Ollama.
 - `bash scripts/test-runner.sh` runs the unit tests of the verification container's runner (`packaging/verification/runner.py`, VERI-1). They need Python 3 and no Docker: every launch is a test double.
 
 ## Layout
