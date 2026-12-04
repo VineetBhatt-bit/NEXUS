@@ -6,7 +6,7 @@ Copyright (c) 2026 Vineet Bhatt. Licensed under the GNU Affero General Public Li
 
 ## Status
 
-Early development. **Not releasable yet.** The app builds, launches and streams answers from a local model, but most pages and the permission-gated features (microphone, speech and screen capture) have not been tested in the running app. Isolated code execution has never run end to end. See [PROJECT_STATUS.md](PROJECT_STATUS.md) for what is verified, [DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md) for what comes next, and [HANDOVER.md](HANDOVER.md) for the latest session notes.
+Early development. **Not releasable yet.** The app builds, launches and streams answers from a local model, but most pages and the permission-gated features (microphone, speech and screen capture) have not been tested in the running app. Isolated code execution has run end to end only in the opt-in live container tests, which passed one fixture in each of the nine languages on 2026-12-03 ([record](benchmarks/results/2026-12-03-live-runs.md)), not yet from the app's Coding page. See [PROJECT_STATUS.md](PROJECT_STATUS.md) for what is verified, [DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md) for what comes next, and [HANDOVER.md](HANDOVER.md) for the latest session notes.
 
 ## Principles
 
