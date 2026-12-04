@@ -181,7 +181,7 @@ DESK-R1 step 6 (2026-12-02): the Live page reviews a spoken question before send
   - the render test could not fail
   - the Hybrid wording
 
-The owner's on-screen checks for the card are in "Last completed task" (step 7).
+The owner's on-screen checks for the card are in "DESK-R1 step 7: final checks".
 
 ## DESK-R1 step 5: the studio wiring
 
@@ -490,7 +490,7 @@ Codex changed 24 tracked files and added 18 new ones without committing them (02
   - Covered by 4 mocked tests (Codex's one, plus 3 added in `90f4dac`) and 7 mutations; Codex's own tests caught 2 of the first 5.
   - The Privacy page now says "Closing the studio window or quitting also ends the session, after asking when it has work."
   - Not seen on screen. Owner check: type a question, open Settings (⌘,), close the studio window, reopen it from the Window menu. The question should be gone.
-  - Closing and quitting now ask first when there is work (DESK-24, see "Last completed task").
+  - Closing and quitting now ask first when there is work (DESK-24, see "DESK-24: close and quit ask first").
 - **DESK-10, "End session" asks first** (`0d7d7c7`; owner's on-screen check recorded in `03a1771`).
   - The toolbar button and the Session menu's "End Session…" (⌘⇧.) call `requestEnd()`. An alert lists what is cleared, checked line by line against `end()`.
   - `end()` withdraws a pending question, so a stale dialog cannot outlive an erase.
@@ -771,12 +771,13 @@ Fixed:
 
 ## Exact next steps (Phase 2, rest)
 
-1. **DESK-R1, the rest** (steps 1–7 are done): the owner's seven on-screen checks of the review card (in "Last completed task"). Record the results here, and fix what they find.
+0. **Step by step:** [docs/ON_SCREEN_CHECKS.md](docs/ON_SCREEN_CHECKS.md) turns items 1 and 2 into 19 checks with exact steps and expected results, every quoted string checked against the code at `236420a`. It also notes where the handover's wording no longer matches the code: DESK-R1 check 5's warnings and refusal do not use the same words, and DESK-23 is now DESK-24 check 2. It also flags one possible bug for check 6: each line checkbox sets an accessibility value, which may stop VoiceOver from saying whether it is ticked.
+1. **DESK-R1, the rest** (steps 1–7 are done): the owner's seven on-screen checks of the review card (in "DESK-R1 step 7: final checks"). Record the results here, and fix what they find.
 2. **Owner checks on screen:** DESK-24 (the seven checks in "DESK-24: close and quit ask first"), DESK-23 (window close) and INFE-1 (Models pickers).
 3. **Not checked on screen, and needing setup:** the DESK-22 alert (needs a profile saved under another vault key) and the longer cloud route label (needs a cloud endpoint and key).
 4. **Push only when the owner asks.** The owner asked on 2026-12-01 for verified commits to be pushed as separate contributions. Never force-push.
 
-**Codex's branches.** Both are reviewed (see "Last completed task"). Still on them, not taken: the spoken-question sheet (superseded), the capture hook and acceptance harness (a proposal until it can be built), the CI workflow (owner: not now), the universal build and SBOM, and the 2026-12-01 record. Keep both branches local (the owner confirmed this on 2026-12-04). They are not on GitHub; besides the main repository, `.claude/worktrees/codex-review/preserve` holds `9abbb8f` and the probe clones hold `629c605`. Codex returned before its stated limit date, so before it works again, agree with the owner which agent owns which files.
+**Codex's branches.** Both are reviewed (see "Review of OpenAI Codex's unreviewed work (2026-12-03)"). Still on them, not taken: the spoken-question sheet (superseded), the capture hook and acceptance harness (a proposal until it can be built), the CI workflow (owner: not now), the universal build and SBOM, and the 2026-12-01 record. Keep both branches local (the owner confirmed this on 2026-12-04). They are not on GitHub; besides the main repository, `.claude/worktrees/codex-review/preserve` holds `9abbb8f` and the probe clones hold `629c605`. Codex returned before its stated limit date, so before it works again, agree with the owner which agent owns which files.
 
 `docs/ASSIGNMENT-DRAFT.md` stays uncommitted at the owner's choice, until counsel has reviewed it.
 
