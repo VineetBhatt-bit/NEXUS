@@ -1,0 +1,688 @@
+# On-screen checks
+
+These are the checks that only a person at the Mac can do in the running app. Unit tests cannot cover them: they need real windows, menus, macOS permission prompts, speech and VoiceOver. They cover DESK-24 (closing and quitting ask first), DESK-23 (closing the studio ends the session), DESK-R1 (the spoken-question review card) and INFE-1 (the local context window).
+
+The steps were written on 2026-12-04 against commit `236420a`. Every button title, menu item, alert and message they quote was checked against the code at that commit. macOS's own prompts and system menu items (Quit, Hide, Log Out, the sharing picker, permission dialogs) are not part of the code, so their wording is macOS's. Record each result in the line under the check, and copy the results into HANDOVER.md.
+
+## Before you start
+
+- **Use the app bundle.** Open `dist/NEXUS AI.app` from Finder. Build it first, from the project folder, with `./scripts/build-app.sh`. Its `Contents/Resources/SOURCE.txt` names the commit it was built from. Do not test with `swift run`: macOS shows the microphone, speech and screen prompts only for the bundle, and `swift run` keeps its settings elsewhere.
+- **Do not relaunch with `script/build_and_run.sh`** while testing. It quits a running copy with `pkill`, which skips the app's own quit question and loses that copy's work.
+- **Do not use Force Quit** (Option-Command-Escape, or Option-click Quit in the Dock). It skips the question by design, so it tests nothing here.
+- **Where things appear.** The app opens on the Dashboard with no first-run or consent dialog. App messages, including refusals, appear in a strip at the very bottom of the page, below the Question and Response cards; scroll down to read them. Capture messages appear inside "Capture controls", next to an info icon.
+- **What counts as session work.** Text in the question box, an answer on screen or still arriving, any answer given this session, the Coding page's problem, code or test cases, a running or finished check, a Mock studio reply or review, a live transcript, or an open spoken-question review. Switches, cloud consent, blank text and a microphone that has heard nothing do not count.
+- **Permissions.** macOS asks only when you use a capture control, never at launch. "Start mic" asks for Microphone, then Speech Recognition. "Choose window or display…" opens the macOS sharing picker. The build is signed ad hoc, so after a rebuild macOS may ask again. If a prompt does not appear, open the "macOS capture permissions" section on the Live session page and use the Settings link on the matching row, or check NEXUS AI under System Settings → Privacy & Security → Microphone, Speech Recognition, and Screen & System Audio Recording.
+- **On-device speech.** Install on-device dictation for the language you speak (System Settings → Keyboard → Dictation). Without it, no transcript appears.
+- **Ollama.** Parts 2 and 3 need Ollama running on 127.0.0.1:11434. On this Mac the only local model is `qwen3-coder:30b` (about 18 GB), which swaps heavily on 24 GB. Close other heavy apps, and keep the Colima VM stopped. Part 1 needs no model: do not click "Generate answer" there.
+- **Playing an interviewer.** NEXUS AI never captures its own audio and is not offered in the sharing picker, so play the question from another app, for example `say "How would you design a URL shortener?"` in Terminal. Pause between sentences: each pause starts a new transcript line. Use headphones while the microphone is on.
+- **No real cloud provider.** No provider key is configured, and none is needed. DESK-R1 check 5 uses the dummy endpoint `https://example.invalid/v1/chat/completions` with an empty Model ID. Do not click "Save provider", do not tick "Update Keychain credential", and do not enter a key.
+- **Order.** Do the parts in order. Part 4 logs you out of macOS, so save your work in every app first and do it last.
+
+## Part 1: closing and quitting (DESK-24, DESK-23)
+
+DESK-23 (closing the studio ends the session) is the same as DESK-24 check 2 now that closing asks first. Do check 2 once and record the result for both.
+
+### DESK-24.1: Close with a typed question
+
+Steps:
+
+1. Open NEXUS AI from the bundle. It opens on the Dashboard.
+2. In the sidebar, click "Live session".
+3. Click in the box under "What would you like to work through?" and type a few words, for example: reverse a linked list.
+4. Check that the three small buttons under the box ("Approach & complexity", "System tradeoffs", "Debug this issue") disappear once you type.
+5. Click the red close button at the top left of the studio window.
+6. Read the dialog. Press Return once.
+7. Click "Cancel".
+8. Click the red close button again, then press Escape.
+9. Optional: with the studio window in front, press Command-W. The same dialog should appear. Press Escape.
+10. Click the red close button again, then click "End session and close".
+
+Expected:
+
+- When you click the red close button, a separate dialog appears. Title: "Close the studio and end this session?" Text: "Closing the studio window ends the session. Capture stops, and this session's questions and answers, transcript, code and test cases, and practice replies and reviews are cleared. Cloud consent is withdrawn and inference returns to local. Saved history and your saved profile are kept." Buttons: "End session and close" and "Cancel". None of your typed text appears in the dialog.
+- Pressing Return does nothing: the dialog stays and nothing changes. Neither button is highlighted as the default.
+- After Cancel, and after Escape, the dialog goes away, the studio window stays open, your question is still in the box, and the app keeps running.
+- After "End session and close", the window closes and NEXUS AI quits at once: its Dock icon loses the running dot (or disappears), and the menu bar switches to another app. No second dialog appears. In particular, "Quit NEXUS AI and end this session?" must NOT appear.
+
+Notes:
+
+- No button is shown as the default (blue). That is intended, so Return does nothing; it is not a fault.
+
+Result: ☐ pass ☐ fail. What you saw:
+
+### DESK-24.2: Close with Settings open (also DESK-23)
+
+Steps:
+
+1. Open NEXUS AI. Click "Live session" and type a question in the "What would you like to work through?" box.
+2. Press Command-comma (or choose NEXUS AI menu > Settings…). A smaller Settings window opens with a "Local data" card.
+3. Optional: click the red close button of the Settings window. No dialog should appear, and your question should still be in the studio. Press Command-comma again to reopen Settings.
+4. Click the red close button of the studio window (the large window), not the Settings window.
+5. Click "End session and close".
+6. Leave the Settings window open. Check that the app is still running: the menu bar still says NEXUS AI.
+7. Open the Window menu and choose "NEXUS AI".
+8. Look at the studio that opens.
+9. Optional: type a question in the reopened studio and click its red close button. The dialog should appear again. Click "Cancel".
+
+Expected:
+
+- Closing Settings shows no dialog and clears nothing.
+- Closing the studio shows the same dialog as in check 1: "Close the studio and end this session?" with "End session and close" and "Cancel".
+- After "End session and close", the studio closes, the Settings window stays, and the app keeps running. No quit dialog appears.
+- The reopened studio shows the "Live session" page, because the page is not reset. The question box is empty, and the three buttons "Approach & complexity", "System tradeoffs" and "Debug this issue" are back. The switch "I have consent to capture this session and use live assistance." is off. A status line at the bottom of the page reads "Session ended."
+- In the optional last step, the close dialog appears again in the reopened window.
+
+Notes:
+
+- The Window menu item that reopens the studio is generated by SwiftUI from the scene title "NEXUS AI". No menu in the app's code spells it, so it could not be checked in code. While the studio is open, its title bar and its entry in the Window menu show the page name (for example "Live session"), because of .navigationTitle. Look for "NEXUS AI" in the Window menu, not in a title bar.
+- Do not use Session > "Open Live Session" to reopen the studio. It only changes the page and does not open a closed window.
+- Keep Settings open until the studio is back. If Settings is the last window and you close it, the app quits. No dialog appears then, because the session has already ended.
+
+Result: ☐ pass ☐ fail. What you saw:
+
+### DESK-24.3: No work, no question
+
+Steps:
+
+1. Quit NEXUS AI if it is running, then open it fresh. Do not type anything.
+2. Click the red close button of the studio window.
+3. Open NEXUS AI again. Do not type anything. Press Command-Q.
+4. Open NEXUS AI again. Click "Live session". Turn on "I have consent to capture this session and use live assistance." Type only a few spaces in the question box. Click the red close button.
+5. Optional: open NEXUS AI, click "Live session", type a question, click the "End session" toolbar button (stop-circle icon), and click "End session" in the "End this session?" dialog. Then press Command-Q.
+
+Expected:
+
+- Step 2: no dialog. The window closes and the app quits.
+- Step 3: no dialog. The app quits.
+- Step 4: no dialog, because a switch and blank text are not work. The window closes and the app quits.
+- Optional step: "End this session?" asks once, with "End session" and "Cancel". After you confirm, Command-Q quits with no further dialog.
+
+Notes:
+
+- Start from a fresh launch, or end the session first. An answer generated earlier in the same run counts as work even after the box is cleared (this session's answers). So does a live transcript. Either one makes the dialog appear, and that is correct behaviour, not a failure of this check.
+- Closing the window with no work also quits the app, because it is the last window. That is the behaviour from before DESK-24.
+
+Result: ☐ pass ☐ fail. What you saw:
+
+### DESK-24.4: Every way to quit asks
+
+Steps:
+
+1. Open NEXUS AI, click "Live session" and type a question. Keep the question there for every case below.
+2. In every case below, check the dialog, then click "Cancel" and check that the question is still there. Confirm only in the last case.
+3. Case A, app in front: press Command-Q.
+4. Case B: choose NEXUS AI menu > Quit NEXUS AI.
+5. Case C: Control-click (or right-click) the NEXUS AI icon in the Dock and choose "Quit".
+6. Case D, app inactive: click the desktop or another app's window so NEXUS AI is no longer in front. Then Control-click the NEXUS AI Dock icon and choose "Quit".
+7. Case E, app hidden: press Command-H (NEXUS AI menu > Hide NEXUS AI). Then Control-click the Dock icon and choose "Quit".
+8. Case F, studio minimised: click the yellow button (or press Command-M). Press Command-Q while the menu bar still says NEXUS AI. If it does not, use Dock > Quit. Afterwards, click the studio's thumbnail in the Dock to restore it.
+9. Case G, full screen: click the green button (or choose Window > Enter Full Screen). Press Command-Q. After Cancel, leave full screen with the green button or the Window menu.
+10. Case H, Settings in front: press Command-comma, then press Command-Q. Repeat with Dock > Quit.
+11. Last case: press Command-Q and click "End session and quit".
+
+Expected:
+
+- Every case shows a separate dialog. Title: "Quit NEXUS AI and end this session?" Text: "Quitting ends the session. Capture stops, and this session's questions and answers, transcript, code and test cases, and practice replies and reviews are cleared. Cloud consent is withdrawn and inference returns to local. Saved history and your saved profile are kept." Buttons: "End session and quit" and "Cancel".
+- Case D: NEXUS AI comes to the front. If macOS keeps the other app in front, the NEXUS AI Dock icon bounces once; click it to see the dialog.
+- Case E: the app is un-hidden so the dialog can show. After Cancel it stays visible and does not hide again. This is by design.
+- Case F: the dialog appears. The studio may stay minimised in the Dock; either way is fine.
+- After every Cancel the app keeps running, and the question is still in the box.
+- Last case: the app quits, with no second dialog.
+
+Notes:
+
+- The handover's list is ambiguous. Command-Q and the app menu's Quit only reach NEXUS AI while it is the active app. For "inactive" and "hidden", only Dock > Quit applies. The steps above pair each state with a route that can actually reach the app.
+- Known gap (HANDOVER.md, DESK-24 known gaps): a Dock Quit, logout or scripted quit that arrives while the quit dialog is already showing quits without asking again. Do not start a second quit while the dialog is up. If you do and the app quits, that matches the recorded gap and is not a new bug.
+
+Result: ☐ pass ☐ fail. What you saw:
+
+### DESK-24.5: A transcript counts as work
+
+Steps:
+
+1. Open NEXUS AI fresh. Click "Live session". Do NOT type a question.
+2. Turn on "I have consent to capture this session and use live assistance." The "Start mic" button is greyed out until you do.
+3. Click "Start mic". The status line reads "Requesting microphone and on-device speech access…".
+4. If macOS asks for microphone access, the request shows the reason "Transcribe your voice during a session you choose to record." Allow it.
+5. If macOS asks for speech recognition access, the request shows the reason "Transcribe authorized interview audio on this Mac." Allow it.
+6. Wait until the status reads "Microphone transcription is active."
+7. Optional: before speaking, click the red close button. No dialog should appear, and the app quits. Then reopen it and repeat steps 1 to 3.
+8. Say a sentence aloud, for example: how would you reverse a linked list. Wait until a "Live transcript" box shows your words.
+9. Do not click "Review spoken question…". An open review is also work and would muddle this check.
+10. Click the red close button of the studio. Click "Cancel".
+11. Click the red close button again. Click "End session and close".
+
+Expected:
+
+- While the microphone is on, the toolbar shows a red "Capturing" label, the card's state label reads "Listening", and macOS shows its own microphone indicator in the menu bar.
+- Optional step: with nothing heard, closing shows no dialog.
+- With the transcript showing, closing shows "Close the studio and end this session?" with "End session and close" and "Cancel".
+- After Cancel, the microphone stays on ("Capturing"), and the transcript is still there.
+- After "End session and close", the window closes, the app quits, and the macOS microphone indicator goes away.
+
+Notes:
+
+- Do not type a question. A typed question alone makes the dialog appear, and the check would then prove nothing about the transcript.
+- The transcript's part in "work" has no unit test (HANDOVER.md, DESK-24 known gaps). This on-screen check is the only evidence for it.
+- If access was denied before, the status reads "Allow Microphone for NEXUS AI in System Settings → Privacy & Security." or "Allow Speech Recognition for NEXUS AI in System Settings → Privacy & Security.". Open the "macOS capture permissions" section on the page and use the "Settings" link next to Microphone or Speech recognition. Ad-hoc rebuilds may make macOS ask again.
+- Speech recognition must run on this Mac. If the language files are missing, the status shows "On-device speech recognition is unavailable for … Check Dictation language assets in System Settings." and no transcript appears. That blocks this check; it is not a DESK-24 failure.
+
+Result: ☐ pass ☐ fail. What you saw:
+
+### DESK-24.7: The window still behaves normally
+
+Steps:
+
+1. Open NEXUS AI. Click every sidebar row in turn: Dashboard, Live session, Coding workspace, Mock studio, Knowledge base, Session history, Analytics, Models, Privacy, API configuration, Performance, About.
+2. In the toolbar, check that "Capture off" is shown. Hold the pointer over the "End session" button (stop-circle icon) until its tooltip appears. Click it, then click "Cancel" in the "End this session?" dialog.
+3. Drag the window's edges and corner to resize it. Try to make it very small; it should stop at a minimum size.
+4. Click the green button to enter full screen. Check that the sidebar and toolbar work. Leave full screen.
+5. Click the yellow button to minimise. Click the window's thumbnail in the Dock to restore it.
+6. Type a question, click the red close button, and click "Cancel". Then repeat steps 1 to 5 to check that the window still behaves after the dialog.
+7. Clear the question box (or end the session with the toolbar's "End session"). Move the window to a distinctive spot and give it a distinctive size. Press Command-Q.
+8. Open NEXUS AI again.
+
+Expected:
+
+- Each sidebar row opens its page. The large heading shows the page name (Dashboard shows no heading), and the window title changes to match.
+- The tooltip reads "End this session and clear all in-progress work". The dialog is "End this session?" with "End session" and "Cancel". After Cancel, nothing changes.
+- Resizing, full screen, minimising and restoring all work normally, both before and after a cancelled close, with no freeze and no extra dialog.
+- Command-Q with no work quits without a dialog.
+- On relaunch, the window opens at the same position and size as before you quit.
+
+Notes:
+
+- The code does not show how the window's position and size are restored on relaunch: it sets only a default size, and SwiftUI and macOS do the rest. If the frame is not restored, compare with a build made before 40d85a1 before calling it a DESK-24 regression. macOS's window-restore settings may also play a part.
+
+Result: ☐ pass ☐ fail. What you saw:
+
+## Part 2: the spoken-question review card (DESK-R1)
+
+### DESK-R1.1: Open a review of a spoken question
+
+Steps:
+
+1. In the sidebar, under Workspace, click 'Live session'. You can also choose Session > 'Open Live Session' (Shift-Command-L).
+2. In the 'Capture controls' card, tick 'I have consent to capture this session and use live assistance.'
+3. Tick 'Include system audio'. Do this before you share, because the box is greyed out while sharing.
+4. Optional: set 'Speech' to 'English'.
+5. Click 'Choose window or display…'.
+6. First time only: macOS asks for Speech Recognition access, with the app's text 'Transcribe authorized interview audio on this Mac.' Allow it.
+7. The macOS sharing picker opens. The status reads 'Choose the window, application, or display you have permission to share.' Choose the whole display, or the app that will play the question. If macOS shows a screen or system-audio recording notice, allow it.
+8. Wait for the status 'Screen analysis and system-audio transcription are active.' The button now reads 'Stop sharing'.
+9. Play a question with pauses. For example: 'Thanks for joining.' (pause) 'How would you design a URL shortener?' (pause) 'Take your time.'
+10. Watch the 'Live transcript' box fill with lines that start with 'System audio:'.
+11. Click 'Review spoken question…' at the top right of the 'Live transcript' box.
+
+Expected:
+
+- A new card titled 'Spoken question' appears below the 'Capture controls' card and above the 'Question' card.
+- Its first line reads 'Frozen at <time>. Speech after this is not included.'
+- The 'Question to answer' box holds the newest System audio line that looks like a question: it contains '?' or starts with how, why, what, can you, could you, tell me, explain or describe. Any text the filter matches is shown as '[redacted]'.
+- In the list under 'Tick the lines to send as the transcript', that line has a violet 'Question' tag. Its checkbox is ticked and greyed out.
+- Also ticked by default: up to two System audio lines just before the question and one just after it. Microphone lines and older lines are not ticked.
+- The box under 'Will be sent as the transcript (N of 8,000 bytes)' shows the ticked lines as 'System audio: …', oldest first.
+- The card's bottom row shows 'Answer spoken question' and 'Discard', with the status 'Technical · Local inference · ⌘↩'.
+- The caption beside 'Generate answer' in the Question card reads 'Local inference · ⌘↩ answers the spoken question'.
+- Nothing is sent, and no Response card appears.
+
+Notes:
+
+- NEXUS AI is not offered in the picker, and its own audio is excluded. The question must be played by another app.
+- Uncertain: the code does not say whether choosing a single window captures that app's audio. Choosing the display, or the playing application, is the safer choice.
+- The app uses the system picker, which can grant one selection without blanket Screen Recording permission. So a separate Screen Recording prompt may or may not appear. If capture is refused, open 'macOS capture permissions' on the Live page and use the 'Settings' link next to 'Screen recording'.
+- Uncertain: the build is signed ad hoc, so macOS may ask for these permissions again after a rebuild.
+
+Result: ☐ pass ☐ fail. What you saw:
+
+### DESK-R1.2: Choose the lines and the question
+
+Steps:
+
+1. Start from the open card of check 1. Make sure the list shows at least three lines. If it does not, play more speech and click 'Review again…'.
+2. Read the small note just under 'Tick the lines to send as the transcript'.
+3. Untick a ticked line that is not the question. Watch the box under 'Will be sent as the transcript (… of 8,000 bytes)'.
+4. Tick a line that is not ticked, such as an older line or a Microphone line.
+5. Try to untick the line tagged 'Question'.
+6. Change a word in the 'Question to answer' box, and watch the transcript box.
+7. On another line, click the small 'Use as question' link at the right.
+8. Untick the line that was the question before step 7.
+
+Expected:
+
+- The note reads exactly: 'The question line is always sent as transcribed; editing the question does not change it. To leave it out, use another line as the question and untick it, or discard the review.'
+- Step 3: the line disappears from the transcript box, and the byte count goes down.
+- Step 4: the line appears in the transcript box in time order, and the byte count goes up.
+- Step 5: the question line's checkbox is greyed out and stays ticked.
+- Step 6: the transcript box does not change. If the filter changes your question, an orange line 'Will be sent as: …' appears under the box; otherwise none appears.
+- Step 7: the chosen line gets the violet 'Question' tag and a greyed-out, ticked checkbox, and its 'Use as question' link disappears.
+- Step 7: the 'Question to answer' box now holds that line's text, replacing your edit from step 6. The line is in the transcript box.
+- Step 7: the old question line keeps its tick, loses its tag, gains a 'Use as question' link, and its checkbox works again.
+- Step 8: the old question line leaves the transcript box.
+
+Notes:
+
+- After 'Use as question', the old question line stays ticked: choosing a new question only adds a tick. Leaving it out therefore takes the extra untick in step 8, which is what the note says. This is not a defect, but you may expect the old line to be unticked automatically.
+- 'Use as question' replaces any edit in 'Question to answer' without asking.
+
+Result: ☐ pass ☐ fail. What you saw:
+
+### DESK-R1.3: ⌘↩ answers the spoken question
+
+Steps:
+
+1. Check that the route is Local. Under 'Inference permissions' on the Privacy page, 'Route' shows 'Local' and the card says 'Questions go to Ollama on this Mac.'
+2. Make sure the card's main button reads 'Answer spoken question'. If it reads 'Answer again', click 'Review again…'.
+3. In the Question card, type a clearly different question in 'What would you like to work through?', such as 'What is a hash map?'.
+4. Check that the caption beside 'Generate answer' reads 'Local inference · ⌘↩ answers the spoken question'.
+5. Click inside the typed-question box, then press Command-Return.
+6. Wait until the answer finishes.
+7. Press Command-Return again.
+8. Wait until that answer finishes.
+9. Click 'Review again…' to get a fresh, unanswered card. Click 'Answer spoken question'.
+10. While the card's status reads 'An answer is being generated.', add a word to 'Question to answer'. Leave the edit in place.
+11. Wait until the answer finishes.
+
+Expected:
+
+- Step 5: the card's status changes to 'An answer is being generated.' The 'Generate answer' button does not change to 'Generating…'.
+- Step 5: a Response card shows 'Thinking through your request…' and then an answer to the spoken question, not to 'What is a hash map?'.
+- Step 6: the card's button reads 'Answer again', and its status reads 'Answered at <time>.'
+- Step 6: the caption beside 'Generate answer' reads 'Local inference · ⌘↩'. Your typed question is still in its box.
+- Step 7: 'Generate answer' changes to 'Generating…', and the new answer is about the typed question. The card still reads 'Answer again'.
+- Steps 10-11: the card's button reads 'Answer spoken question' (greyed out while generating) and still reads that after the answer finishes. The status shows 'Technical · Local inference · ⌘↩', and the caption again ends '⌘↩ answers the spoken question'.
+- While any answer is being generated, Command-Return does nothing, because both buttons are disabled.
+
+Notes:
+
+- 'Editing the question' means the card's 'Question to answer' box. Editing the typed-question box has no effect on the card.
+- Starting the edit test from 'Answer again' does not show 'keeps'. The label switches to 'Answer spoken question' at the first keystroke, because any edit clears the answered state. For that reason, steps 9-11 start from an unanswered card.
+- An edit undone before the answer arrives counts as no edit. If the text is back exactly as sent, the card is marked answered, because the comparison is by text. Keep the edit.
+- If the card's question is empty, Command-Return does nothing anywhere: the card button is disabled, and 'Generate answer' has no shortcut while the review is unanswered. The status then reads 'Enter the question to send.' This may be surprising.
+- After the review is answered, Command-Return reaches the typed question only if that box has text; 'Generate answer' is disabled when it is empty.
+- Steps 10-11 need a slow enough answer. If the model answers too fast to edit, use a longer spoken question. Clicking 'Cancel' also leaves the card unanswered, but that is a different path.
+
+Result: ☐ pass ☐ fail. What you saw:
+
+### DESK-R1.4: Newer speech, Discard, consent and stopped sources
+
+Steps:
+
+1. Part A, newer speech: with a card open and sharing active, play one or two more sentences with pauses.
+2. Look at the card's first line. Hold the pointer over the new button, then click it.
+3. Part B, Discard: click 'Discard'.
+4. Part C, withdrawing consent: click 'Review spoken question…' to open a card.
+5. Untick 'I have consent to capture this session and use live assistance.'
+6. Tick the consent box again. Click 'Choose window or display…' and choose the same source again. 'Include system audio' should still be ticked.
+7. Part D, stopping system audio: play one long sentence without pauses. While it is still playing, click 'Review spoken question…'.
+8. Look for the small tag 'still being transcribed' on the line being spoken. If none appears, repeat with a longer sentence.
+9. Click 'Stop sharing' straight away.
+10. Look at the open card again.
+11. Click 'Review again…'.
+12. Part E, stopping the microphone: click 'Start mic'. First time only, macOS asks for Microphone access with the text 'Transcribe your voice during a session you choose to record.' Allow it.
+13. Wait for 'Microphone transcription is active.'
+14. Speak a long sentence. While still speaking, click 'Review again…', and look for 'still being transcribed' on the Microphone line.
+15. Click 'Stop mic', then click 'Review again…'.
+
+Expected:
+
+- Part A: a button 'Review newer speech (N)' appears to the right of 'Frozen at …'. N counts new lines plus lines whose words changed since the freeze.
+- Part A: its tooltip reads 'Freeze the transcript again. Your edits to this review are replaced.'
+- Part A: clicking it shows a new 'Frozen at' time and puts the new speech in the list. The question is suggested again, earlier edits are gone, and the button disappears until more speech arrives.
+- Part B: the card disappears, nothing is sent, and the transcript button reads 'Review spoken question…' again.
+- Part C: the card disappears at once. All capture stops, and the status reads 'Capture is off.'
+- Part C: the capture buttons and 'Review spoken question…' are greyed out. The transcript text stays on screen.
+- Part D: before the stop, the line being spoken has the tag 'still being transcribed'. After 'Stop sharing', the status reads 'Screen capture stopped.', and the open card still shows that tag, because the card is a frozen copy.
+- Part D: after 'Review again…', no System audio line in the new card has the tag 'still being transcribed'.
+- Part E: after 'Stop mic', the status reads 'Microphone capture stopped.', and the new card shows no Microphone line as 'still being transcribed'.
+
+Notes:
+
+- Withdrawing consent also stops the microphone and sharing. Capture must be restarted afterwards; the original check does not say so.
+- Opening a review replaces the open card, so the frozen card and the fresh one can never be seen side by side. Compare the card before and after clicking 'Review again…'.
+- Getting a 'still being transcribed' tag depends on timing. A line becomes final after a pause plus up to about 2 seconds, so the click must land mid-sentence.
+- After a stop, the frozen card shows 'Review newer speech (N)' only if a line's words changed after the freeze. A line that merely became final is not counted.
+
+Result: ☐ pass ☐ fail. What you saw:
+
+### DESK-R1.5: Cloud warnings and the refusal (no real provider)
+
+Steps:
+
+1. Part A, cloud consent off (no endpoint needed): on Live session, open a card with 'Review spoken question…'.
+2. In the sidebar, under System, click 'API configuration'.
+3. In 'Inference permissions', set 'Route' to 'Cloud'. Leave cloud consent off. Do not use 'Hybrid'.
+4. Go back to 'Live session' and read the orange warnings in the card.
+5. Click 'Answer spoken question', then scroll to the bottom of the page.
+6. Part B, consent on with every sharing switch off: open 'API configuration'.
+7. In the 'Cloud provider' card, type https://example.invalid/v1/chat/completions in 'Full HTTPS endpoint'. Do this first, because editing this field turns consent and every sharing switch off again.
+8. Clear the 'Model ID' field if it has text. Do not click 'Save provider'. Do not tick 'Update Keychain credential'.
+9. In 'Inference permissions', keep 'Route' on 'Cloud'. Tick 'Allow sending my question to example.invalid this session'.
+10. Leave all five switches below it off: 'Allow earlier turns in cloud requests', 'Allow confirmed profile in cloud requests', 'Allow attached OCR text in cloud requests', 'Allow reviewed image in cloud requests' and 'Allow reviewed transcript in cloud requests'.
+11. Optional, to see more switch names: on Live, with sharing active, click 'Freeze image for review', tick 'Attach reviewed image', and tick 'Attach this OCR text'.
+12. Go back to 'Live session'. Read the warnings. Click 'Answer spoken question' and scroll to the bottom.
+13. Optional: on 'API configuration', tick only the source switches the warnings named, then answer again.
+14. Clean up: set 'Route' back to 'Local' and untick cloud consent. Do not click 'Save provider'.
+
+Expected:
+
+- Part A: the card shows one orange warning with a triangle icon: 'The cloud will refuse it: cloud processing is off for this session.' The status reads 'Technical · Cloud inference · ⌘↩'.
+- Part A: after clicking, the strip at the bottom of the page reads 'Cloud processing requires explicit opt-in.' No Response card appears, and the button still reads 'Answer spoken question'.
+- Part B, warnings: 'The cloud needs “Allow reviewed transcript in cloud requests”.' There is one more line of the same form for each attachment: “Allow reviewed image in cloud requests”, “Allow attached OCR text in cloud requests”, “Allow confirmed profile in cloud requests”.
+- Part B, warnings: if this session already has Live answers (from check 3), there is also 'Earlier Live turns are left out of cloud requests: “Allow earlier turns in cloud requests” is off.'
+- Part B, refusal at the bottom: 'Cloud inference needs permission to send the reviewed transcript. Allow sharing under Inference permissions, remove the attachment, or use local inference.' With attachments, the names are listed alphabetically, for example 'attached OCR text, reviewed image, reviewed transcript'.
+- Part B: no Response card appears, and the card stays 'Answer spoken question'.
+- Optional step: the source warnings disappear (the earlier-turns note can stay). The refusal becomes 'Enter a full HTTPS Chat Completions endpoint and model name. Credentials belong in the separate API key field.' Because 'Model ID' is empty, it is still refused before any connection.
+- What you can see without a key: every warning and every refusal above. All of them happen on the Mac before any network call. In Cloud mode the engine checks consent first, then the sharing switches, then the endpoint and model, and only after that connects.
+- Without a key, the Keychain lookup returns an empty key without an error, and it runs only when consent is on.
+- What you cannot see without a key: a real cloud answer, the cloud route label (for example ' · 1 earlier turn withheld'), or how a provider treats the request.
+- A dummy endpoint is needed only for Part B, because the consent switch is greyed out while the endpoint field is empty. Part A needs none.
+
+Notes:
+
+- With consent off, the warning and the refusal use different words and name no switch. The warning reads 'The cloud will refuse it: cloud processing is off for this session.'; the refusal reads 'Cloud processing requires explicit opt-in.'
+- With consent on, the names match but the wording does not. The warning gives the full switch title (“Allow reviewed transcript in cloud requests”). The refusal gives only the source name ('the reviewed transcript') and says 'Allow sharing under Inference permissions'.
+- The earlier-turns warning has no matching refusal. History is not something the engine refuses for; the turns are left out and the request goes ahead. So 'refused with the same switch names' cannot hold for that switch.
+- Do not use Hybrid for this check. With Ollama running, the local model answers first and no refusal appears.
+- Safety: do not use a real provider endpoint with a model ID and all needed switches on. The app would then send the transcript, without an API key (the app adds the key header only when a key exists). The reserved name example.invalid and an empty 'Model ID' keep everything on the Mac.
+- Do not click 'Save provider', which would store the dummy endpoint for later launches.
+
+Result: ☐ pass ☐ fail. What you saw:
+
+### DESK-R1.6: Narrowest window and VoiceOver
+
+Steps:
+
+1. Open a card that has several long lines. Play long sentences without pauses, then click 'Review spoken question…'.
+2. Drag the window's bottom-right corner up and to the left until it stops shrinking. The minimum is 740 x 560 points.
+3. Optional: drag the sidebar's right edge to the right as far as it goes. This makes the card narrower still.
+4. Scroll through the whole card.
+5. Compare 'Answer spoken question' and 'Discard' in two states: idle with a question filled in (enabled), and while an answer is generating (disabled).
+6. Turn on VoiceOver with Command-F5 (on a laptop keyboard you may need Command-Fn-F5).
+7. Move through the line list with Control-Option-Right Arrow, listening to each checkbox and each 'Use as question' link.
+8. Turn VoiceOver off the same way.
+
+Expected:
+
+- Nothing is cut off at the right edge. Long lines wrap, perhaps every few words. The 'Question', 'still being transcribed' and 'left out to fit' tags and the 'Use as question' links stay visible.
+- The line list scrolls inside a box about 180 points high, and the transcript preview inside a box about 140 points high.
+- When enabled, 'Answer spoken question' (prominent style) and 'Discard' look clearly active and their text is easy to read. Only the disabled state looks faint.
+- VoiceOver reads ordinary checkboxes as 'Send System audio: <line text>' (or 'Send Microphone: …').
+- VoiceOver reads the question line's checkbox as 'Question line, always sent: System audio: <line text>'.
+- It adds 'still being transcribed' or 'left out to fit' when a line has that tag.
+- It reads each link as 'Use as question: <line text>'.
+
+Notes:
+
+- Uncertain, worth recording: each checkbox gets its own accessibility value, usually an empty string. In SwiftUI this may replace the spoken checked or unchecked state. Note whether VoiceOver says the tick state, and whether it says the question line is dimmed. If it does not, record that as a finding.
+- 'The narrowest window' depends on the sidebar too. The handover's 476-point card width assumes the sidebar at its default 212 points. A wider sidebar makes the card narrower.
+- The handover already notes that rows with long lines are cramped at this width. 'Readable' is your judgement.
+- The faint look in the offscreen render may come from the glass styles. On screen, compare the enabled and disabled states rather than judging one alone.
+
+Result: ☐ pass ☐ fail. What you saw:
+
+### DESK-R1.7: Closing with a review open asks first
+
+Steps:
+
+1. Make sure a card is open. Change a word in 'Question to answer' so you can tell later whether it survives.
+2. Click the red close button at the top left of the window, or press Command-W.
+3. Press Return once. Then click 'Cancel'.
+4. Press Command-Q.
+5. Click 'Cancel' (or press Escape).
+6. Press Command-Q again and click 'End session and quit'.
+
+Expected:
+
+- Step 2: an alert titled 'Close the studio and end this session?' appears.
+- Its text reads: 'Closing the studio window ends the session. Capture stops, and this session's questions and answers, transcript, code and test cases, and practice replies and reviews are cleared. Cloud consent is withdrawn and inference returns to local. Saved history and your saved profile are kept.'
+- Its buttons are 'End session and close' and 'Cancel'.
+- Step 3: Return does nothing, because there is no default button. After 'Cancel', the window stays open and the card is still there with your edit.
+- Step 4: an alert titled 'Quit NEXUS AI and end this session?' appears. Its text starts 'Quitting ends the session.' and goes on with the same text. Its buttons are 'End session and quit' and 'Cancel'.
+- Step 5: the app stays open, and the card and your edit are unchanged.
+- Step 6: the app quits without asking a second time.
+
+Notes:
+
+- On screen, this check cannot show that the open review is what makes the app ask. A non-empty transcript is already session work, and a review can exist only while there is a transcript. The review's own share is covered only by mocked tests. What you can confirm is that the question appears with a card open, and that 'Cancel' keeps the card and its edits.
+- Do not confuse this with Session > 'End Session…' (Shift-Command-.). That opens a different alert, 'End this session?', with the buttons 'End session' and 'Cancel'.
+
+Result: ☐ pass ☐ fail. What you saw:
+
+## Part 3: the local context window (INFE-1)
+
+### INFE-1.1: The Models page menus
+
+Steps:
+
+1. Open NEXUS AI from the dist folder. It opens on the Dashboard.
+2. Wait about 5 seconds. The app reads the model list from Ollama by itself when it opens.
+3. In the left sidebar, under the heading "System", click "Models".
+4. Find the card titled "Local inference".
+5. Click the "Context window" pop-up menu. Read its options, then press Escape without changing anything.
+6. Click the "Answer length" pop-up menu. Read its options, then press Escape without changing anything.
+7. Read the grey text under the two pop-up menus.
+8. Look at the model list below it.
+
+Expected:
+
+- The page heading reads "Models".
+- The card shows three pop-up menus, not two: "Preferred model" (showing "Automatic routing"), "Context window" and "Answer length". The two new ones are "Context window" and "Answer length".
+- "Context window" shows "16,384 tokens". Its options are "4,096 tokens", "8,192 tokens", "16,384 tokens" and "32,768 tokens". The thousands separator follows the Mac's region setting.
+- "Answer length" shows "Up to 4,096 tokens". Its options are "Up to 1,024 tokens", "Up to 2,048 tokens", "Up to 4,096 tokens" and "Up to 8,192 tokens".
+- The grey text reads exactly: "A larger window holds longer questions and attachments, but uses more memory and can slow answers. Changing it reloads the model. An answer uses at most half the window."
+- The status line at the top of the card reads "1 local model available".
+- The list shows one row, "qwen3-coder:30b", with a size of about 18.56 GB. "kimi-k3.1-pro:cloud" is not listed, and the "Preferred model" menu does not offer it either.
+- The sidebar status capsule under the NEXUS AI logo shows a green dot and "qwen3-coder".
+- If Ollama is not running, the status line reads "Ollama unavailable. Start Ollama and refresh." In that case start Ollama and click "Refresh inventory".
+
+Notes:
+
+- The handover says "the two pickers appear". The card actually has three pop-up menus: "Preferred model" (older) plus the two INFE-1 ones, "Context window" and "Answer length".
+
+Result: ☐ pass ☐ fail. What you saw:
+
+### INFE-1.2: The window choice survives a relaunch
+
+Steps:
+
+1. Stay on the Models page.
+2. Click the "Context window" pop-up menu and choose "8,192 tokens".
+3. Leave "Answer length" at "Up to 4,096 tokens".
+4. Optional: in Terminal, run: defaults read dev.vineetbhatt.nexusai localContextTokens
+5. Quit the app with ⌘Q, or choose NEXUS AI > Quit NEXUS AI.
+6. Open the app again from the dist folder.
+7. In the sidebar, click "Models".
+8. Read the "Context window" and "Answer length" menus.
+
+Expected:
+
+- The choice is saved the moment you pick it. There is no Save button on this page.
+- The optional Terminal command prints 8192. Before you chose it, the same command printed an error saying it could not find the key.
+- ⌘Q quits at once without a question, because changing settings is not session work. If a dialog titled "Quit NEXUS AI and end this session?" appears, you typed or generated something earlier. Choose "Cancel", end the session from the toolbar ("End session"), and quit again.
+- After the relaunch the app opens on the Dashboard, because the page is not remembered.
+- On the Models page, "Context window" shows "8,192 tokens" and "Answer length" shows "Up to 4,096 tokens".
+- The grey text still ends in "An answer uses at most half the window." (4,096 is exactly half of 8,192).
+
+Notes:
+
+- The handover says "8K". The menu item reads "8,192 tokens".
+
+Result: ☐ pass ☐ fail. What you saw:
+
+### INFE-1.3: A 3 KB problem is answered locally
+
+Steps:
+
+1. Check that "Context window" still shows "8,192 tokens" and "Answer length" shows "Up to 4,096 tokens".
+2. Optional: in the sidebar, click "Privacy". In the "Inference permissions" card, check that "Route" is set to "Local".
+3. In the sidebar, under the heading "Workspace", click "Coding workspace".
+4. In the "Problem" card, leave "Language" set to "Python".
+5. Click inside the box labelled "Problem statement and constraints".
+6. Paste the problem text from the appendix at the end of this page.
+7. Click "Generate solution". It has no keyboard shortcut.
+8. Watch the Response card until the answer finishes. Do not click "Run isolated tests".
+9. Optional: while the answer streams, run `ollama ps` in Terminal and read the CONTEXT column.
+10. Read the label in the top-left corner of the Response card and the message at the bottom of the page.
+
+Expected:
+
+- On the Privacy page the "Route" control shows "Local" selected, with the text "Questions go to Ollama on this Mac."
+- While it works, the button reads "Generating…" and is greyed out. A "Generating" capsule appears in the toolbar.
+- A "Response" card appears. For about a second its label may read "Selecting model" and the line below "Streaming tokens from Selecting model". It then changes to "Ollama · qwen3-coder:30b" with animated dots, and "Thinking through your request…" shows until the first text arrives. A "Cancel" button is available.
+- The first text may take around 15–20 seconds while the model loads cold. On 2026-12-03 the first text came after 16.04 s. The answer then streams in.
+- When it finishes, the label shows a green check mark and exactly "Ollama · qwen3-coder:30b", with no "cached" note. A timing capsule like "16.0s TTFT · 58.3s" and a "Copy response" button appear. The message at the bottom of the page reads "Generated response".
+- No context-window message appears: neither "This request needs about…" nor "This request is … tokens, more than…". This is the point of the check: a 3 KB problem is answered locally.
+- The optional `ollama ps` shows qwen3-coder:30b with CONTEXT 8192.
+- The answer should contain Python code. A "Copy generated code to editor" button may appear in the "Isolated verification" card. You do not need it.
+- If the answer stops early, the message at the bottom reads: "The answer reached its length limit before finishing. Any displayed text is partial. Choose a longer answer length or a larger context window in Models, or shorten the question." That is the designed length-limit behaviour, not a window failure. Note it.
+
+Notes:
+
+- The app shows no window size anywhere for an answer. The only way to see that 8,192 was used is the CONTEXT column of `ollama ps` (Ollama 0.34.2 has that column).
+- The 3,038-byte sample fits every window setting. A Python copy of the app's token estimator (not the app itself, so unverified) gives about 1,726 tokens. The smallest input room is 1,920 tokens (4,096 window). So this step shows that ordinary 3 KB problems are no longer rejected. It does not test the window's limit. INFE-1.4 does.
+- Cosmetic: the route reads "Selecting model" until the model is chosen, so the card briefly reads "Streaming tokens from Selecting model". Note it if you see it; it is a known wording issue, not a failure.
+- Failure mode: requests have a 45 s idle timeout, and the engine retries once. If heavy swapping stalls the cold load for longer, the bottom message shows macOS's own timeout text, likely "The request timed out." (that text is not in the app code). Click "Generate solution" again; the model will then be warm.
+- If the answer stops at its length limit, the partial text stays on screen and the label still shows the green check mark. Only the bottom message says the text is partial.
+
+Result: ☐ pass ☐ fail. What you saw:
+
+### INFE-1.4: A too-long problem is refused clearly (extra check)
+
+Steps:
+
+1. Optional check of the too-long message. Do it after INFE-1.3.
+2. In the sidebar, click "Models".
+3. Set "Context window" to "4,096 tokens". Leave "Answer length" at "Up to 4,096 tokens".
+4. Read the grey text under the menus.
+5. In the sidebar, click "Coding workspace".
+6. Click at the very end of the text in "Problem statement and constraints".
+7. Press Return twice, then paste the sample problem again, so the box holds it twice (about 6 KB).
+8. Click "Generate solution".
+9. Read the message at the bottom of the page.
+
+Expected:
+
+- The grey text on the Models page now ends: ", so with this window answers stop at 2,048 tokens."
+- The earlier Response card disappears at once. No model load happens, because the request is refused before any chat request goes to Ollama.
+- The message at the bottom reads: "This request needs about 3,1xx tokens, but the local context window has room for 1,920. Shorten the question or attachments, or choose a larger context window or a shorter answer length in Models."
+- The room figure, 1,920, is exact from the code: 4,096 − 2,048 − 128. The "needs about" figure is an estimate. A Python copy of the estimator gives 3,104; the app may show a slightly different number.
+
+Notes:
+
+- The handover does not ask for this check. It shows the message a too-long prompt produces.
+- The second message, "This request is … tokens, more than the …-token local context window…", appears only if the app's estimate runs low and Ollama refuses the prompt. You cannot reliably trigger it by hand.
+- The 3,104 figure comes from a Python port of the estimator, not from running the app. Compare only the wording and the 1,920 room figure exactly.
+
+Result: ☐ pass ☐ fail. What you saw:
+
+### INFE-1.5: Unload the model
+
+Steps:
+
+1. In the sidebar, click "Models".
+2. Set "Context window" back to the setting you want to keep. The default is "16,384 tokens".
+3. Leave "Answer length" at "Up to 4,096 tokens".
+4. Click "End session" in the toolbar, then click "End session" in the dialog. Or quit with ⌘Q and click "End session and quit".
+5. In Terminal, unload the model: curl -s http://127.0.0.1:11434/api/generate -d '{"model":"qwen3-coder:30b","keep_alive":0}'
+6. In Terminal, run: ollama ps
+
+Expected:
+
+- The "End session" dialog is titled "End this session?" with the buttons "End session" and "Cancel". After you confirm, the message at the bottom reads "Session ended." Ending a session does not change the Models settings.
+- The ⌘Q dialog is titled "Quit NEXUS AI and end this session?" with the buttons "End session and quit" and "Cancel". Return does nothing; click a button.
+- The curl command returns a short JSON reply with "done":true. (If you skip it, the app's own requests ask Ollama to keep the model for 5 minutes.)
+- `ollama ps` lists no models.
+
+Result: ☐ pass ☐ fail. What you saw:
+
+## Part 4: log out (last)
+
+### DESK-24.6: Log out with work (do this last)
+
+Steps:
+
+1. WARNING: if the logout is NOT cancelled, your macOS session ends. Every app quits, unsaved work in other apps can be lost, and Terminal sessions are ended, including any coding agents running in them. Even when NEXUS AI cancels the logout, macOS may already have quit apps it asked first, including the Claude app. Do this check last.
+2. Save your work in every other app and quit those apps, including Terminal windows. This also makes NEXUS AI the only app that can stop the logout. Otherwise another app's own prompt might stop it, and the check would prove nothing.
+3. Open NEXUS AI, click "Live session" and type a question.
+4. Open the Apple menu and choose Log Out. Do not hold Option, which skips macOS's confirmation.
+5. In macOS's own confirmation, click Log Out.
+6. When NEXUS AI shows its dialog, click "Cancel" (or press Escape).
+7. Check that you are still logged in, that NEXUS AI is still open, and that your question is still in the box.
+
+Expected:
+
+- During the logout, NEXUS AI shows the quit version of the dialog: "Quit NEXUS AI and end this session?" with "End session and quit" and "Cancel".
+- After Cancel, the logout stops and you stay logged in. NEXUS AI keeps running with your question. macOS may show its own notice that NEXUS AI stopped the logout; that wording is macOS's.
+
+Notes:
+
+- Logout has not been shown to work on screen. The termination tests are mocked (AppTerminationTests), and Info.plist neither enables nor disables sudden termination. If the NEXUS AI dialog does not appear, the logout goes ahead, which is why this check must come last.
+- Do not click "End session and quit" here: that completes the logout. If you leave the dialog unanswered, HANDOVER.md records that macOS cancels the logout. Do not rely on that.
+- Restart and shut down take the same path in code, but they are not part of this check. Do not test them.
+
+Result: ☐ pass ☐ fail. What you saw:
+
+## Deferred: needs setup that risks real data or a real provider
+
+- **DESK-22 (the "Replace the unreadable profile?" alert).** It needs a saved profile that the current vault key cannot decrypt. In your own account that means changing the vault key, which only the app's erase does by deleting the Keychain item, or editing the vault file. Both put real data at risk. A safe route uses two temporary macOS user accounts and needs your admin password. Until then, the alert is covered only by mocked tests.
+- **DATA-8 (the cloud route label ending " · N earlier turns withheld").** It needs a working OpenAI-compatible endpoint, its model ID and your own API key. Without a key the label shows only for a moment before the request fails, and pointing the app at a real provider without a key still sends the question there. Wait until you choose to configure a provider.
+
+## Appendix: the 3 KB problem for INFE-1 check 3
+
+Paste this text into the Coding workspace's problem box. It is original, plain ASCII, about 3,000 bytes, and contains nothing private. Reference answers: Examples 1, 2 and 3 give 10, 24 and 0. The minimum is 2 × the sum, over p = 1..N, of ceil(S_p / C), where S_p is the total need of trees p..N, and serving the farthest remaining need first reaches it.
+
+```text
+Orchard Water Rounds
+
+An orchard has N trees planted in a single row beside an irrigation channel. The pump house stands at position 0, and tree i stands at position i, for i from 1 to N. Every morning tree i must receive exactly w[i] litres of water. Some trees may need no water at all on a given morning, in which case w[i] is 0.
+
+One water cart does all the work. It starts the morning at the pump house with an empty tank that holds at most C litres. Filling the tank happens only at the pump house and takes no time; the cart may fill the tank completely or only partly. Moving the cart between two neighbouring positions takes exactly one minute in either direction, so a trip from the pump house out to tree k and straight back takes 2k minutes. Pouring water takes no time. On a single visit the cart may give a tree only part of what it needs and come back with the rest on a later trip. Water may never be returned to the pump house or moved from one tree to another, and a tree must never receive more than it needs.
+
+The cart must finish the morning back at the pump house with every tree watered exactly. Find the minimum total number of minutes the cart has to spend moving.
+
+Input format
+The first line contains two integers N and C. The second line contains N integers w[1], w[2], ..., w[N], separated by single spaces.
+
+Output format
+Print one integer: the minimum number of minutes.
+
+Constraints
+1 <= N <= 200000
+1 <= C <= 1000000000
+0 <= w[i] <= 1000000000
+The answer can be larger than the largest value a signed 64-bit integer can hold, so choose number types with care.
+
+Example 1
+Input:
+3 5
+2 4 3
+Output:
+10
+Explanation: on the first trip the cart carries 5 litres, gives 3 to tree 3 and 2 to tree 2, and returns, which takes 6 minutes. On the second trip it carries 4 litres, gives 2 to tree 2 and 2 to tree 1, and returns, which takes 4 minutes. No plan finishes in less than 10 minutes.
+
+Example 2
+Input:
+4 10
+0 0 0 25
+Output:
+24
+Explanation: only the farthest tree needs water. It needs three trips of 8 minutes each, because one tank holds 10 litres and the tree needs 25.
+
+Example 3
+Input:
+2 7
+0 0
+Output:
+0
+
+What I would like from you
+1. Restate the problem in your own words and list any assumptions you make.
+2. Describe a simple baseline approach, even a slow one, and explain why it is too slow for the largest inputs.
+3. Describe an efficient approach. Explain why serving the farthest remaining demand first is safe, or show a counterexample if you believe it is not.
+4. Give a complete Python 3 program that reads standard input and writes standard output, without any external libraries.
+5. State the time and space complexity of your program.
+6. Walk through Example 1 step by step with your program's logic.
+7. List at least six test cases, with input and expected output, that cover edge cases: all needs zero, a single tree, a capacity of 1, needs that are exact multiples of the capacity, very large values, and the largest N.
+Label every test case as proposed, because it has not been run yet.
+```
