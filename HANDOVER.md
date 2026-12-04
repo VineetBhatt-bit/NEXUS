@@ -61,7 +61,7 @@ Kept after checking: docs/STATUS.md (PROJECT_AUDIT.md:36 cites it), the duplicat
 **Not on GitHub.**
 - `codex/unreviewed-2026-12-01` (`629c605`) and `codex/unreviewed-2026-12-03` (`9abbb8f`) are local only, as decided.
 - Other copies of them: `codex-review/preserve` holds `9abbb8f`, and all 22 probe clones hold `629c605`.
-- Publishing them would put unreviewed Codex work in the public repository, so that is the owner's decision.
+- Publishing them would put unreviewed Codex work in the public repository. Asked on 2026-12-04, the owner chose to keep them local.
 - `e63193b` and `4900336` are on GitHub's `main`.
 
 **Verification.**
@@ -776,7 +776,7 @@ Fixed:
 3. **Not checked on screen, and needing setup:** the DESK-22 alert (needs a profile saved under another vault key) and the longer cloud route label (needs a cloud endpoint and key).
 4. **Push only when the owner asks.** The owner asked on 2026-12-01 for verified commits to be pushed as separate contributions. Never force-push.
 
-**Codex's branches.** Both are reviewed (see "Last completed task"). Still on them, not taken: the spoken-question sheet (superseded), the capture hook and acceptance harness (a proposal until it can be built), the CI workflow (owner: not now), the universal build and SBOM, and the 2026-12-01 record. Keep both branches local. They are not on GitHub; besides the main repository, `.claude/worktrees/codex-review/preserve` holds `9abbb8f` and the probe clones hold `629c605`. Codex returned before its stated limit date, so before it works again, agree with the owner which agent owns which files.
+**Codex's branches.** Both are reviewed (see "Last completed task"). Still on them, not taken: the spoken-question sheet (superseded), the capture hook and acceptance harness (a proposal until it can be built), the CI workflow (owner: not now), the universal build and SBOM, and the 2026-12-01 record. Keep both branches local (the owner confirmed this on 2026-12-04). They are not on GitHub; besides the main repository, `.claude/worktrees/codex-review/preserve` holds `9abbb8f` and the probe clones hold `629c605`. Codex returned before its stated limit date, so before it works again, agree with the owner which agent owns which files.
 
 `docs/ASSIGNMENT-DRAFT.md` stays uncommitted at the owner's choice, until counsel has reviewed it.
 
