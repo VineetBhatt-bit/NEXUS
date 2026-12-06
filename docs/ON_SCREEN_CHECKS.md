@@ -48,7 +48,7 @@ Notes:
 
 - No button is shown as the default (blue). That is intended, so Return does nothing; it is not a fault.
 
-Result: ☐ pass ☐ fail. What you saw:
+Result: ☒ pass ☐ fail (2026-12-04, bundle built from `236420a`). What you saw: the dialog appeared as described; Cancel and Escape kept the window and the question; "End session and close" closed the window and the app quit with no second dialog. The macOS log confirms the quit (asked and answered `NSTerminateNow` in 1 ms, so no dialog waited; exited 14:28:27). Finding: "End session and close" shows red text on a red button, which is hard to read (owner's screenshot).
 
 ### DESK-24.2: Close with Settings open (also DESK-23)
 
@@ -78,7 +78,7 @@ Notes:
 - Do not use Session > "Open Live Session" to reopen the studio. It only changes the page and does not open a closed window.
 - Keep Settings open until the studio is back. If Settings is the last window and you close it, the app quits. No dialog appears then, because the session has already ended.
 
-Result: ☐ pass ☐ fail. What you saw:
+Result: ☒ pass ☐ fail (2026-12-04, also DESK-23). What you saw: owner-reported pass. The log confirms only that the app kept running after the studio closed; window numbers were inconclusive because the studio is a single `Window` scene.
 
 ### DESK-24.3: No work, no question
 
@@ -102,7 +102,7 @@ Notes:
 - Start from a fresh launch, or end the session first. An answer generated earlier in the same run counts as work even after the box is cleared (this session's answers). So does a live transcript. Either one makes the dialog appear, and that is correct behaviour, not a failure of this check.
 - Closing the window with no work also quits the app, because it is the last window. That is the behaviour from before DESK-24.
 
-Result: ☐ pass ☐ fail. What you saw:
+Result: ☒ pass ☐ fail (2026-12-04 and 2026-12-05). What you saw: no dialog in any step. The log shows each quit answered `NSTerminateNow` in 0–3 ms (step 1 at 2026-12-04 14:34:51; steps 2–4 in four launches on 2026-12-05 between 14:12 and 14:14).
 
 ### DESK-24.4: Every way to quit asks
 
@@ -134,7 +134,7 @@ Notes:
 - The handover's list is ambiguous. Command-Q and the app menu's Quit only reach NEXUS AI while it is the active app. For "inactive" and "hidden", only Dock > Quit applies. The steps above pair each state with a route that can actually reach the app.
 - Known gap (HANDOVER.md, DESK-24 known gaps): a Dock Quit, logout or scripted quit that arrives while the quit dialog is already showing quits without asking again. Do not start a second quit while the dialog is up. If you do and the app quits, that matches the recorded gap and is not a new bug.
 
-Result: ☐ pass ☐ fail. What you saw:
+Result: ☒ pass ☐ fail (2026-12-05 and 2026-12-06), mixed evidence. What you saw: case A (Command-Q, then Cancel) and the final "End session and quit" are confirmed by the log (the dialog waited 13.6 s, then `NSTerminateCancel`; later 1.3 s, then `NSTerminateNow` and exit). Two more Cancels were logged (2026-12-05 18:22:41 and 18:28:01) but were not labelled with a case. Cases B–H are owner-reported only and are not corroborated by the log (owner decision, 2026-12-06). Quits with an empty question box showed no dialog, as expected.
 
 ### DESK-24.5: A transcript counts as work
 
