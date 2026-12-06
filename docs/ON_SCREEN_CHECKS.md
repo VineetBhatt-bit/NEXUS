@@ -167,7 +167,7 @@ Notes:
 - If access was denied before, the status reads "Allow Microphone for NEXUS AI in System Settings → Privacy & Security." or "Allow Speech Recognition for NEXUS AI in System Settings → Privacy & Security.". Open the "macOS capture permissions" section on the page and use the "Settings" link next to Microphone or Speech recognition. Ad-hoc rebuilds may make macOS ask again.
 - Speech recognition must run on this Mac. If the language files are missing, the status shows "On-device speech recognition is unavailable for … Check Dictation language assets in System Settings." and no transcript appears. That blocks this check; it is not a DESK-24 failure.
 
-Result: ☐ pass ☐ fail. What you saw:
+Result: ☒ pass ☐ fail (2026-12-06). What you saw: owner reports steps 4–7 as expected: "Capturing" and the macOS microphone indicator while listening, the transcript, the close dialog, the microphone and transcript kept after Cancel, and the app quitting after "End session and close". The macOS log shows the microphone and on-device speech recognition from 18:09:11 and the quit at 18:11:12 with no quit dialog. The close dialog itself leaves no log entry. The audio input was stopped and reopened several times between 18:09:35 and 18:10:39; it is not known whether those were the owner's own Stop and Start clicks.
 
 ### DESK-24.7: The window still behaves normally
 
@@ -194,7 +194,7 @@ Notes:
 
 - The code does not show how the window's position and size are restored on relaunch: it sets only a default size, and SwiftUI and macOS do the rest. If the frame is not restored, compare with a build made before 40d85a1 before calling it a DESK-24 regression. macOS's window-restore settings may also play a part.
 
-Result: ☐ pass ☐ fail. What you saw:
+Result: ☒ pass ☐ fail (2026-12-06). What you saw: owner reports steps 1–8 as expected. The log shows the two cancelled quit dialogs (21:07:19 and 21:07:21), the step 7 quit with no work and no dialog (21:07:52), and the window state restored at relaunch. Before the quit the window was tiled to fill the screen; the owner saw it reopen at the same place and size. The restored frame is owner-reported: macOS listed the reopened window as off-screen, so it could not be read by tool.
 
 ## Part 2: the spoken-question review card (DESK-R1)
 
