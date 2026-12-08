@@ -12,7 +12,7 @@ Early development. **Not releasable yet.** The app builds, launches and streams 
 
 - **Local first.** Cloud providers are used only with consent given for the session and checked on every request.
 - **Explicit capture.** Microphone and screen capture start only from an explicit user action. Recognised screen text is redacted before use.
-- **No concealment.** The app contains no feature that hides it from screen sharing or recording, evades proctoring, or conceals assistance from an interviewer. Obtain the participants' permission before using it in a live interview.
+- **No concealment.** The app contains no feature that hides it from screen sharing or recording, evades proctoring, or conceals assistance from an interviewer. Its floating answer panel (Session > Show Answer Panel) is an ordinary window: it appears in any share or recording that includes it. A test fails if the source names one of four known APIs that can hide a window from capture. Obtain the participants' permission before using it in a live interview.
 - **Isolated execution.** Generated or submitted code runs only inside hardened, network-less containers, never on the host.
 
 ## Build and test

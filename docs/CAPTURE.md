@@ -2,6 +2,8 @@
 
 NEXUS AI processes microphone and selected-screen data on this Mac. Capture begins when the user selects a capture control. For a live interview, obtain the participants’ permission before starting. macOS displays its own sharing controls, and the application's toolbar shows whether any capture is on. It does not yet show which sources are active.
 
+The floating answer panel (Session > Show Answer Panel) shows the same indicator, the newest four lines of the live transcript and the Live page's answer. It is an ordinary window: another app's share or recording of the display it is on includes it, and a share of another display, or of a single other window or application, leaves it out, like any other window that was not chosen. A real share has not been checked yet. NEXUS AI's own picker does not offer the app's windows. Whether choosing a whole display in NEXUS AI makes its screen text include the text of the panel or the studio is not known yet; it is on the on-screen checklist.
+
 ## Microphone and system audio
 
 Microphone samples come from AVAudioEngine. Voice processing enables system echo cancellation and noise suppression when the active audio interface supports it. The app requests the minimum available ducking of other audio. ScreenCaptureKit supplies a separate mono system-audio stream for the selected source when the user enables that option. The app excludes its own system audio. A display selection can include sound from many applications, so select the narrowest suitable source.

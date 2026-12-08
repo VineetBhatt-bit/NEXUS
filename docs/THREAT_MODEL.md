@@ -1,6 +1,6 @@
 # Threat model
 
-This page describes the controls present in the code on 2026-12-03 and their known gaps. Bug IDs refer to HANDOVER.md. Code running as the user, the Mac itself, the Ollama service and the Docker daemon, VM and kernel are trusted.
+This page describes the controls present in the code on 2026-12-08 and their known gaps. Bug IDs refer to HANDOVER.md. Code running as the user, the Mac itself, the Ollama service and the Docker daemon, VM and kernel are trusted.
 
 ## Microphone, system audio and windows
 
@@ -11,9 +11,15 @@ Risk: capturing unrelated people or content.
   - the native macOS picker chooses what is shared
   - a toolbar indicator and per-source status show active capture
   - closing the studio window or quitting ends the session, after asking when it has work
+  - no window is hidden from screen sharing or recording. The floating answer panel keeps AppKit's default capture setting, so it appears in any share or recording that includes it. A source check (`ConcealmentPolicyTests`) fails if the code names one of four known window-hiding APIs (`sharingType`, `NSWindowSharingNone`, `kCGWindowSharingNone`, `CGSSetWindowSharingState`), and an opt-in on-screen test checks that the window server reports the panel as capturable.
+  - the answer panel cannot send anything: its review button only opens the studio's review card, and it binds no keyboard shortcut. Closing the studio ends the session and closes the panel too.
 - **Gaps:**
   - The consent check is in the view, not in the capture controller.
   - Nothing tells the other participants. Users must obtain their permission.
+  - A meeting app sharing another display, or a single other window or application, leaves the answer panel out, as it leaves out every window it was not asked to share. The app cannot change that.
+  - The answer panel floats above other apps on every Space, so anyone who can see the screen can read the transcript and the answer in it.
+  - That the panel appears in a real share or recording, whether it shows over a full-screen app, and whether NEXUS AI's own whole-display capture reads the text of its own windows, the panel included, have not been checked on screen yet. If the capture reads them, attaching screen text would send earlier answers and the transcript lines on screen back to the model as screen evidence, including lines the user unticked in the review. When screen text is shared with a cloud provider, they would go there too, even if the transcript is not shared with it and whatever sources the answers came from.
+  - The source check matches those four names only. It misses other names for the same call, such as SkyLight's `SLSSetWindowSharingState`, and a name built at run time.
   - Other processes and the system's permission state are outside the app's control.
 
 ## Captured text, images and the profile
@@ -31,7 +37,7 @@ Risks: prompt injection, or sensitive context sent to a model.
   - providers get no tools, cannot run commands, and cannot change capture permissions
 - **Gaps:**
   - OCR text is not frozen. Each request attaches what the region reads at that moment.
-  - The transcript filter does not hide secrets said aloud ("the password is …"), names or spoken numbers. The review card says so, and the user has to untick those lines. The question line is always sent as transcribed: to leave it out, the user makes another line the question and unticks it, or discards the review. The card has not been checked on screen yet (DESK-R1).
+  - The transcript filter does not hide secrets said aloud ("the password is …"), names or spoken numbers. The review card says so, and the user has to untick those lines. The question line is always sent as transcribed: to leave it out, the user makes another line the question and unticks it, or discards the review. Only the first of the card's seven on-screen checks has been done (pass, 2026-12-08); checks 2–7, which cover choosing lines, sending and the warnings, have not (DESK-R1).
   - Only OCR text gets the full redaction. The transcript, profile, question and earlier turns get a lighter filter (INFE-4). It masks common credential formats and email addresses, including run-together tokens and tokens next to non-Latin text. A wrapped Bearer value is masked only when it is 20 characters or longer and directly on the next line. A keyword's value on a later line is masked unless the first text there, after any spaces or blank lines, is a transcript speaker label ("Microphone: " or "System audio: ", exactly), which is left as it is.
   - Leaving out earlier turns, counting them in the route label and recording each answer's sources are covered by mocked tests only (DATA-7 to DATA-9).
   - Model advice and redaction remain fallible.
