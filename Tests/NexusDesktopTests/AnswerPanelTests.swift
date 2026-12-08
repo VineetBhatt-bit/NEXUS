@@ -7,7 +7,8 @@
 // microphone, recognizer, model or network is used. The windows are real but never shown on
 // screen, except in the opt-in tests at the end, which put the panel on screen. Two of those
 // save its frame in the test runner's own defaults, under a name of their own, never the app's,
-// and remove it afterwards.
+// and remove it afterwards. The accessibility tests turn on SwiftUI's accessibility tree for the
+// whole test process while each one runs, and read it in process; no assistive app is involved.
 import AppKit
 import CoreGraphics
 import SwiftUI
@@ -353,6 +354,178 @@ final class AnswerPanelTests: WorkspaceTestCase {
         XCTAssertEqual(workspace.message, "Confirm that live assistance is authorized.")
         XCTAssertEqual(workspace.page, .live)
         XCTAssertEqual(shown.messages, ["studio"])
+    }
+
+    // MARK: Read and pressed through the accessibility tree, in process
+    //
+    // These call the methods an accessibility client reaches, on SwiftUI's own elements, without
+    // an assistive app or the accessibility server. VoiceOver on screen is not yet checked.
+
+    /// One element of the panel's accessibility tree.
+    private struct Element: Equatable {
+        let role: String
+        /// The label, or the value when there is no label, as SwiftUI gives static text.
+        let text: String
+        let enabled: Bool
+        let help: String?
+    }
+
+    /// The panel's content for `workspace`, offscreen, with its accessibility tree turned on.
+    ///
+    /// SwiftUI builds that tree only while an assistive app is connected. VoiceOver tells an app
+    /// by setting the `AXEnhancedUserInterface` attribute on it, which is not public API. This sets
+    /// it for the test process and clears it after the test.
+    private func hostAccessiblePanel(_ workspace: Workspace, controller: AnswerPanelController) throws -> NSView {
+        _ = NSApplication.shared
+        let setter = NSSelectorFromString("accessibilitySetValue:forAttribute:")
+        let attribute = "AXEnhancedUserInterface"
+        _ = NSApp.perform(setter, with: true as NSNumber, with: attribute)
+        addTeardownBlock {
+            MainActor.assumeIsolated {
+                _ = NSApp.perform(setter, with: false as NSNumber, with: attribute)
+            }
+        }
+        let content = try XCTUnwrap(controller.prepare(for: workspace).contentView)
+        content.layoutSubtreeIfNeeded()
+        return content
+    }
+
+    /// The tree's elements, depth first in child order, with the objects that answer a press.
+    private func accessibilityElements(of view: NSView) -> [(element: Element, object: AnyObject)] {
+        view.layoutSubtreeIfNeeded()
+        var found: [(element: Element, object: AnyObject)] = []
+        func visit(_ node: AnyObject) {
+            let role = (node.accessibilityRole?() ?? nil)?.rawValue ?? ""
+            let label = node.accessibilityLabel?() ?? nil
+            let valueSelector = NSSelectorFromString("accessibilityValue")
+            let value = node.responds(to: valueSelector)
+                ? node.perform(valueSelector)?.takeUnretainedValue() as? String
+                : nil
+            let element = Element(role: role,
+                                  text: label ?? value ?? "",
+                                  enabled: node.isAccessibilityEnabled?() ?? false,
+                                  help: node.accessibilityHelp?() ?? nil)
+            found.append((element, node))
+            for child in (node.accessibilityChildren?() ?? nil) ?? [] {
+                visit(child as AnyObject)
+            }
+        }
+        for child in view.accessibilityChildren() ?? [] {
+            visit(child as AnyObject)
+        }
+        return found
+    }
+
+    private func readPanel(_ view: NSView) -> [Element] {
+        accessibilityElements(of: view).map(\.element)
+    }
+
+    /// Calls `accessibilityPerformPress` on the button with `title`: the method an accessibility
+    /// press reaches.
+    @discardableResult
+    private func press(_ title: String, in view: NSView, file: StaticString = #filePath,
+                       line: UInt = #line) throws -> Bool {
+        let button = accessibilityElements(of: view).first {
+            $0.element.role == NSAccessibility.Role.button.rawValue && $0.element.text == title
+        }
+        let object = try XCTUnwrap(button?.object, "No button " + title, file: file, line: line)
+        return object.accessibilityPerformPress?() ?? false
+    }
+
+    private static let heading = "AXHeading"
+    private static let staticText = NSAccessibility.Role.staticText.rawValue
+    private static let button = NSAccessibility.Role.button.rawValue
+    private static let placeholder = "Live answers appear here. Review a spoken question in the studio to get one."
+
+    /// What PANEL.1 step 2 asks a person to read, in the tree's order. The window's title is
+    /// checked elsewhere; whether the panel is readable on screen, in light and dark, stays an
+    /// on-screen check.
+    func testThePanelReadsAsPanelOneExpectsBeforeAnythingIsHeard() throws {
+        let controller = AnswerPanelController()
+        let view = try hostAccessiblePanel(makeWorkspace(), controller: controller)
+        XCTAssertEqual(readPanel(view), [
+            Element(role: Self.staticText, text: "Capture off", enabled: true, help: nil),
+            Element(role: Self.heading, text: "Transcript", enabled: true, help: nil),
+            Element(role: Self.staticText, text: "Nothing heard yet.", enabled: true, help: nil),
+            Element(role: Self.heading, text: "Answer", enabled: true, help: nil),
+            Element(role: Self.staticText, text: Self.placeholder, enabled: true, help: nil),
+            Element(role: Self.button, text: "Review spoken question…", enabled: false,
+                    help: "Open a review of the newest spoken question in the studio. Nothing is sent."),
+            Element(role: Self.button, text: "Open studio", enabled: true, help: nil),
+        ])
+    }
+
+    func testPressingOpenStudioBringsTheStudioForward() async throws {
+        let workspace = makeWorkspace()
+        workspace.page = .coding
+        let controller = AnswerPanelController()
+        let shown = MessageLog()
+        controller.showStudio = {
+            shown.append("studio")
+        }
+        let view = try hostAccessiblePanel(workspace, controller: controller)
+
+        try press("Open studio", in: view)
+        try await waitUntil {
+            shown.messages == ["studio"]
+        }
+        // Only the studio comes forward: no review, and the studio stays on its page.
+        XCTAssertNil(workspace.spokenReview)
+        XCTAssertEqual(workspace.page, .coding)
+        XCTAssertNotEqual(workspace.message, "Confirm that live assistance is authorized.")
+    }
+
+    func testPressingTheGreyedOutReviewButtonDoesNothing() async throws {
+        let workspace = makeWorkspace()
+        workspace.page = .coding
+        let controller = AnswerPanelController()
+        let shown = MessageLog()
+        controller.showStudio = {
+            shown.append("studio")
+        }
+        let view = try hostAccessiblePanel(workspace, controller: controller)
+
+        try press("Review spoken question…", in: view)
+        // Nothing to wait for: give a press time to arrive, then check nothing happened.
+        try await Task.sleep(nanoseconds: 200_000_000)
+        XCTAssertEqual(shown.messages, [], "The greyed-out button acted")
+        XCTAssertNil(workspace.spokenReview)
+        XCTAssertEqual(workspace.page, .coding)
+        XCTAssertNotEqual(workspace.message, "Confirm that live assistance is authorized.")
+    }
+
+    func testPressingReviewOpensAReviewInTheStudioAndSendsNothing() async throws {
+        let engine = FakeEngine()
+        let workspace = makeWorkspace(engine: engine)
+        workspace.authorized = true
+        workspace.page = .coding
+        hear(workspace, "How would you design a URL shortener?")
+        let controller = AnswerPanelController()
+        let shown = MessageLog()
+        controller.showStudio = {
+            shown.append("studio")
+        }
+        let view = try hostAccessiblePanel(workspace, controller: controller)
+        let help = "Open a review of the newest spoken question in the studio. Nothing is sent."
+        let reviewButton = Element(role: Self.button, text: "Review spoken question…", enabled: true, help: help)
+        try await waitUntil {
+            self.readPanel(view).contains(reviewButton)
+        }
+
+        try press("Review spoken question…", in: view)
+        try await waitUntil {
+            shown.messages == ["studio"]
+        }
+        XCTAssertEqual(workspace.spokenReview?.question, "How would you design a URL shortener?")
+        XCTAssertEqual(workspace.page, .live)
+        let showReview = Element(role: Self.button, text: "Show review", enabled: true,
+                                 help: "Show the open review in the studio. Nothing is sent.")
+        try await waitUntil {
+            self.readPanel(view).contains(showReview)
+        }
+        await finish(workspace)
+        let requests = await engine.requests
+        XCTAssertTrue(requests.isEmpty, "Pressing the panel's review button sent a request")
     }
 
     // MARK: Wiring
