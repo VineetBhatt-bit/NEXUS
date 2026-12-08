@@ -9,7 +9,7 @@ struct NexusApp: App {
 
     var body: some Scene {
         Window("NEXUS AI", id: "studio") {
-            StudioWindow()
+            StudioWindow(answerPanel: delegate.answerPanel)
                 .environmentObject(studio)
                 .frame(minWidth: 740, minHeight: 560)
                 // Quitting asks first when this session has work (DESK-24).
@@ -23,6 +23,9 @@ struct NexusApp: App {
                     .keyboardShortcut("l", modifiers: [.command, .shift])
                 Button("End Session…") { studio.requestEnd() }
                     .keyboardShortcut(".", modifiers: [.command, .shift])
+                Divider()
+                Button("Show Answer Panel") { delegate.answerPanel.show(for: studio) }
+                    .keyboardShortcut("p", modifiers: [.command, .option])
             }
         }
         Settings {
@@ -41,6 +44,8 @@ final class AppLifecycle: NSObject, NSApplicationDelegate {
     /// The studio's session, set when the studio window appears. Until then there can be
     /// no session work, so quitting goes ahead.
     weak var studio: Workspace?
+    /// The floating answer panel. Opened only from the Session menu, and closed with the studio.
+    let answerPanel = AnswerPanelController()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
@@ -68,12 +73,15 @@ final class AppLifecycle: NSObject, NSApplicationDelegate {
 
 struct StudioWindow: View {
     @EnvironmentObject var studio: Workspace
+    /// Closed when the studio closes, so the session ends in one place (DESK-23).
+    var answerPanel: AnswerPanelController?
 
     var body: some View {
         let capturing = studio.capture.isMicrophoneActive
             || studio.capture.isScreenActive
             || studio.capture.isSystemAudioActive
         let workspace = studio
+        let panel = answerPanel
 
         NavigationSplitView {
             VStack(alignment: .leading, spacing: 0) {
@@ -203,9 +211,11 @@ struct StudioWindow: View {
         .tint(Color(red: 0.24, green: 0.46, blue: 0.40))
         .task { await studio.bootstrap() }
         // Closing this window ends the session, after asking when it has work (DESK-23,
-        // DESK-24). Closing Settings does neither.
-        .background(StudioCloseObserver(onClose: workspace.end,
-                                        shouldClose: { workspace.mayEndSession(.closeWindow) }))
+        // DESK-24), and closes the answer panel. Closing Settings or the panel does neither.
+        .background(StudioCloseObserver(onClose: {
+            workspace.end()
+            panel?.close()
+        }, shouldClose: { workspace.mayEndSession(.closeWindow) }))
     }
 
     @ViewBuilder
