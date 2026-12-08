@@ -1,8 +1,8 @@
 # On-screen checks
 
-These are the checks that only a person at the Mac can do in the running app. Unit tests cannot cover them: they need real windows, menus, macOS permission prompts, speech and VoiceOver. They cover DESK-24 (closing and quitting ask first), DESK-23 (closing the studio ends the session), DESK-R1 (the spoken-question review card), INFE-1 (the local context window) and PANEL (the floating answer panel).
+These are the checks that only a person at the Mac can do in the running app. Automated tests cannot cover them fully: they need real clicks, menus, macOS permission prompts, speech and VoiceOver. Part 4 says which of its expectations tests cover. They cover DESK-24 (closing and quitting ask first), DESK-23 (closing the studio ends the session), DESK-R1 (the spoken-question review card), INFE-1 (the local context window) and PANEL (the floating answer panel).
 
-Parts 1 to 3 and 5 were written on 2026-12-04 against commit `236420a`, and Part 4 on 2026-12-08 against `5103782`. Every button title, menu item, alert and message they quote was checked against the code at its commit. macOS's own prompts and system menu items (Quit, Hide, Log Out, the sharing picker, permission dialogs) are not part of the code, so their wording is macOS's. Record each result in the line under the check, and copy the results into HANDOVER.md.
+Parts 1 to 3 and 5 were written on 2026-12-04 against commit `236420a`, and Part 4 on 2026-12-08 against `5103782` and extended on 2026-12-09 against `5d93d96`. Every button title, menu item, alert and message they quote was checked against the code at its commit. macOS's own prompts and system menu items (Quit, Hide, Log Out, the sharing picker, permission dialogs) are not part of the code, so their wording is macOS's. Record each result in the line under the check, and copy the results into HANDOVER.md.
 
 ## Before you start
 
@@ -598,9 +598,17 @@ Result: ☐ pass ☐ fail. What you saw:
 
 ## Part 4: the floating answer panel (PANEL)
 
-The answer panel is a small window that shows the capture indicator, the newest four transcript lines and the Live page's answer, above other apps and on every Space. It sends nothing. These checks were written on 2026-12-08 against commit `5103782`, and every string they quote from the app was checked against the code at that commit. Use a bundle built from `5103782` or later: its `Contents/Resources/SOURCE.txt` names the commit.
+The answer panel is a small window that shows the capture indicator, the newest four transcript lines and the Live page's answer, above other apps and on every Space. It sends nothing. These checks were written on 2026-12-08 against commit `5103782`, and PANEL.7 was added on 2026-12-09 against `5d93d96`. Every string they quote from the app was checked against the code at `5d93d96`; none of them changed after `5103782`. Use a bundle built from `5d93d96` or later: earlier bundles lack the fix PANEL.7 checks. Its `Contents/Resources/SOURCE.txt` names the commit.
 
-The panel's settings, content and closing rules are covered by mocked tests, and two opt-in tests show it on screen: one checks that the window server reports it as capturable, the other renders it in light and dark. Nothing below has been seen on screen yet. Checks 1, 2, 5 and 6 need no model. Check 3 needs capture, set up as in DESK-R1 check 1. Check 4 loads `qwen3-coder:30b` (about 18 GB).
+Tests cover part of this, and none of them is a person looking at the screen:
+
+- Mocked tests, offscreen, cover the panel's settings, content and closing rules.
+- Offscreen tests read and press the panel through its accessibility tree, in process, with no assistive app involved. They check the text and buttons of PANEL.1 step 2, in order; that pressing "Open studio" calls the panel's studio action (a stand-in in the tests), opens no review and leaves the studio's page unchanged; that the review button does nothing while greyed out and opens a review when enabled; and that an unfinished line is given to assistive apps with ", still being heard". This last one found a bug, fixed in `5d93d96`.
+- Four opt-in tests (`NEXUS_RENDER_STUDIO=1`) put the panel on screen. On first use it opens at its default size, centred across the screen, at the floating level, and does not become the key window. A frame set in code comes back after closing, and with a second controller standing in for a relaunch. The window server reports the panel as capturable, and it renders in light and dark.
+- The tests cannot see whether NEXUS AI becomes the active app: in the test runner, which keeps its default activation policy, `NSApp.activate` left it inactive.
+- Not tested: whether the studio really comes forward, real clicks and drags, other desktops and full-screen apps, real screenshots, recordings and shares, NEXUS AI's own screen text, VoiceOver, and a real relaunch.
+
+Nothing below has been seen on screen yet. Checks 1, 2, 5 and 6 need no model. Checks 3 and 7 need capture: check 3 as in DESK-R1 check 1, check 7 the microphone only. Check 4 loads `qwen3-coder:30b` (about 18 GB).
 
 ### PANEL.1: Open the panel; it floats without taking focus
 
@@ -630,6 +638,8 @@ Notes:
 - Uncertain: whether one click is enough while another app is active. If the first click only brings the panel forward and a second click is needed, record that.
 - Session > Show Answer Panel and Option-Command-P work only while NEXUS AI is the active app. That is why step 7 clicks the studio first.
 - An offscreen render could not draw the glass behind "Capture off" in Dark, so its contrast can only be judged here.
+- Tested without a person: the text and order in step 2, the size and horizontal centring on first use, the floating level, that opening the panel does not make it the key window, and that the frame comes back in step 7 when it is set in code. Not tested, so left to on-screen checks: whether NEXUS AI becomes active (steps 3 and 4), real clicks, the other desktop, a real drag, and readability in both appearances.
+- Stage Manager, when on, moves windows out of the strip it keeps at one side of the screen. In step 6, drag the panel away from the screen's edges.
 
 Result: ☐ pass ☐ fail. What you saw:
 
@@ -760,6 +770,38 @@ Notes:
 
 - These steps recheck some paths of DESK-24 checks 2, 4 and 7 with the panel open (closing the studio, Command-Q, a Dock Quit while inactive, relaunch), because the panel is a new window in those paths. They do not repeat those checks in full.
 - Step 6 relies on macOS quitting the app when its last window closes. If the app keeps running with no window, record it.
+- A test restores the panel's frame through a second controller in the same process, not a new launch. Step 8 is the only check that the panel's frame survives a real relaunch.
+
+Result: ☐ pass ☐ fail. What you saw:
+
+### PANEL.7: VoiceOver, and selecting a transcript line
+
+Steps:
+
+1. Put on headphones. Show the panel. In the studio, click "Live session". Tick "I have consent to capture this session and use live assistance." and click "Start mic". Wait until the status under "Capture controls" reads "Microphone transcription is active." Do not click "Choose window or display…".
+2. Say two short sentences with a pause of about two seconds between them, for example "Thanks for joining." and "How would you design a cache?". Wait until both lines in the panel are in normal text, not grey.
+3. Click a window of another app, for example Finder. In the panel, drag across a few words of a transcript line, and look at the menu bar. Control-click the selection and choose "Copy" if the menu offers it. Paste into a new TextEdit document.
+4. Click the studio window. Turn on VoiceOver with Command-F5 (on some keyboards, Fn-Command-F5). Hold Control-Option and press F2 twice to open the window chooser (by default you also hold Fn: Control-Option-Fn-F2, twice), and choose "NEXUS AI · Answer panel". Move through the panel with Control-Option-Right Arrow and listen, until VoiceOver reaches "Open studio".
+5. Press Control-Option-Left Arrow until VoiceOver reads the last transcript line. Then start saying a long sentence and keep talking without pausing: a pause of about a second ends the line. As soon as a grey line appears below, press Control-Option-Right Arrow once and listen while you keep talking.
+6. Stop talking. When the line turns to normal text, about a second later, press Control-Option-Left Arrow, then Control-Option-Right Arrow, and listen.
+7. Optional, if you know VoiceOver's text selection: try to select a word inside a finished transcript line.
+8. Turn VoiceOver off with Command-F5. Click "Stop mic".
+
+Expected:
+
+- Step 3: uncertain. Record whether the words are selected, whether the menu bar still shows the other app's name after the drag, whether the menu offers "Copy", and what is pasted.
+- Step 4: VoiceOver reads "Capturing", the heading "Transcript", each finished line without "still being heard", the heading "Answer", the placeholder, then "Review spoken question…" and "Open studio". Neither button is read as "dimmed", because consent is on and lines were heard.
+- Step 5: VoiceOver reads the grey line followed by "still being heard".
+- Step 6: VoiceOver reads the line without "still being heard".
+- Step 7: uncertain. Read in process, the line no longer offers text selection to assistive apps, so this probably fails. Record what happens.
+
+Notes:
+
+- Headphones keep VoiceOver's speech out of the microphone. System audio is transcribed only while a window or display is shared, and this check shares neither.
+- Uncertain: whether the window chooser lists the panel. If it does not, record it, point at the panel with the mouse, and press Control-Option-Shift-F5 (by default with Fn: Control-Option-Shift-Fn-F5) to move the VoiceOver cursor to the item under the pointer.
+- If VoiceOver loses its place while the lines change in step 5, record it.
+- The fix in `5d93d96` gives assistive apps each line as plain text with its state. Read in process, that plain text offers no text selection, which is what step 7 checks. Selecting with the mouse, step 3, should still work.
+- Tests read the same accessibility tree in process. If VoiceOver reads something different here, record it: the tests do not see it.
 
 Result: ☐ pass ☐ fail. What you saw:
 
