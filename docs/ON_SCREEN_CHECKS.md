@@ -233,7 +233,7 @@ Notes:
 - The app uses the system picker, which can grant one selection without blanket Screen Recording permission. So a separate Screen Recording prompt may or may not appear. If capture is refused, open 'macOS capture permissions' on the Live page and use the 'Settings' link next to 'Screen recording'.
 - Uncertain: the build is signed ad hoc, so macOS may ask for these permissions again after a rebuild.
 
-Result: ☐ pass ☐ fail. What you saw:
+Result: ☒ pass ☐ fail (2026-12-08). What you saw: the owner's screenshot shows every expected item. The card sits between "Capture controls" and "Question" and reads "Frozen at 15:34:00. Speech after this is not included." The question line has the "Question" tag and a ticked, greyed checkbox, and the lines before and after it are ticked. The transcript box holds three lines, oldest first, and reads "111 of 8,000 bytes", which matches the three lines and their line breaks. The card shows "Answer spoken question" and "Discard" with "Technical · Local inference · ⌘↩", the caption reads "Local inference · ⌘↩ answers the spoken question", and no Response card appeared. On-device speech heard "URL shorter" for "URL shortener"; the card lets the user correct it. In the screenshot, "Answer spoken question" looked less prominent than "Discard". That may be how an inactive window is drawn; check it with the window in front.
 
 ### DESK-R1.2: Choose the lines and the question
 
