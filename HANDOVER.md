@@ -6,8 +6,8 @@ This is the agent-independent continuity file. Any coding agent (Claude Code, Co
 
 | | |
 |---|---|
-| Last updated | 2026-12-06 |
-| Current phase | Phase 2 in progress: `Workspace` split complete, End-session confirmation, Liquid Glass UI, DESK-23 (window close ends the session), INFE-1 (local context window), DESK-24 (close and quit ask first, `40d85a1`; on-screen checks 1–5 and 7 pass, check 6 (logout) pending) DESK-R1 steps 1–7 (`ed8cc83`–`af9e8ff`; the review card is not checked on screen), from OpenAI Codex's reviewed work VERI-1, the packaging fixes, CRIT-1 and VERI-3 (`c5c582e`–`bd23483`), CRIT-2, DATA-9, DATA-8, TEST-1 and DESK-22 (`76da13b`–`a9521a0`), and the 2026-12-04 cleanup (`8f60a22`–`f40c13a`), all on GitHub. Codex's two unreviewed batches are kept, reviewed, on the local branches `codex/unreviewed-2026-12-01` and `codex/unreviewed-2026-12-03`. Next: the owner's on-screen checks (DESK-R1, DESK-24, DESK-23, INFE-1) |
+| Last updated | 2026-12-08 |
+| Current phase | Phase 2 in progress: `Workspace` split complete, End-session confirmation, Liquid Glass UI, DESK-23 (window close ends the session), INFE-1 (local context window), DESK-24 (close and quit ask first, `40d85a1`; on-screen checks 1–5 and 7 pass, check 6 (logout) pending) DESK-R1 steps 1–7 (`ed8cc83`–`af9e8ff`; on-screen check 1 passes, checks 2–7 paused), from OpenAI Codex's reviewed work VERI-1, the packaging fixes, CRIT-1 and VERI-3 (`c5c582e`–`bd23483`), CRIT-2, DATA-9, DATA-8, TEST-1 and DESK-22 (`76da13b`–`a9521a0`), the 2026-12-04 cleanup (`8f60a22`–`f40c13a`), and the floating answer panel (`ad98717`–`5103782`; not checked on screen), all on GitHub. Codex's two unreviewed batches are kept, reviewed, on the local branches `codex/unreviewed-2026-12-01` and `codex/unreviewed-2026-12-03`. Next: the owner's on-screen checks (the answer panel, DESK-R1, INFE-1, then DESK-24 check 6) |
 | Overall completion | ≈ 39 % (see [PROJECT_STATUS.md](PROJECT_STATUS.md)) |
 
 ## Current project status
@@ -23,7 +23,71 @@ This is the agent-independent continuity file. Any coding agent (Claude Code, Co
 
 Full findings: [PROJECT_AUDIT.md](PROJECT_AUDIT.md). That file is a snapshot of the Codex baseline and is not updated.
 
-## Last completed task
+## Last completed task: the floating answer panel (2026-12-08)
+
+At the owner's request (2026-12-08), NEXUS AI has a floating answer panel: a small window that follows the Live session while the user works in another app. The owner first pointed at a product whose overlay is hidden from screen sharing and recording. That part was declined under CLAUDE.md's no-concealment rule. The owner chose the visible panel and approved a five-step plan: a guard test, the window, its content, the documents, and the owner's on-screen checks. Steps 1–4 are done and pushed. Step 5 is Part 4 of [docs/ON_SCREEN_CHECKS.md](docs/ON_SCREEN_CHECKS.md).
+
+**Commits.**
+- `ad98717` `ConcealmentPolicyTests`: a source check that fails if any Swift, Objective-C or C file under `Sources` names `sharingType`, `NSWindowSharingNone`, `kCGWindowSharingNone` or `CGSSetWindowSharingState`, in any letter case and in comments too. So source comments must not use those words either. It fails if it finds too few files to scan, and it tests its own matcher.
+- `bb1922e` The panel window (`Sources/NexusDesktop/AnswerPanel.swift`).
+  - Session > Show Answer Panel (Option-Command-P) opens it, and nothing else does. macOS never reopens it at launch, so it cannot exist before the studio has connected the quit question (DESK-24).
+  - It is an `NSPanel` that does not activate the app. That is set at creation, because AppKit does not apply it reliably later. It floats, joins every Space, may sit beside full-screen apps, stays when the app is inactive, and keeps its frame under the name "NEXUS AI Answer Panel".
+  - Closing it neither asks nor ends the session. Closing the studio ends the session and closes the panel (DESK-23).
+  - It keeps AppKit's default capture setting. 9 of 9 mutants were caught. Adding a hidden capture setting fails four tests, including the window-server check.
+- `5103782` The content.
+  - The capture indicator.
+  - The newest four transcript lines that have text, oldest first. An unfinished line is grey, and VoiceOver adds "still being heard".
+  - The Live page's answer only, never a Coding or Mock answer, with its route label while it runs or has text.
+  - "Copy answer", or "Copy partial answer" with an orange note when the answer stopped partway.
+  - "Review spoken question…", which opens a review in the studio's card and sends nothing. It reads "Show review" when a review is open, and shows that review with its edits.
+  - "Open studio".
+  - The panel binds no keyboard shortcut, so Command-Return stays with the studio. A source check enforces this.
+  - **The commit message miscounts the mutants.** It says 15 were caught and one survivor was equivalent. In fact 14 of 15 were caught. The 15th removed `reviewing ||` from `canReview` and changed nothing, so that redundant condition was removed. The message is pushed and is not amended, because that would need a force-push.
+
+**Reviews.** Steps 2 and 3 each had an independent review: three reviewers, then one adversarial verifier per finding.
+- Step 2, upheld and fixed before the commit:
+  - The panel activated the app, and a regular app's activating window is likely not drawn over another app's full-screen Space.
+  - A content-view assertion could never fail.
+- Step 2, upheld but not fixed: DESK-25 (low), below.
+- Step 3, upheld and fixed:
+  - The review button silently replaced an open review and its edits (regression test `testShowReviewKeepsAnOpenReviewAndItsEdits`).
+  - A stale "Selecting model" label stayed after a run that failed before choosing a model (`testALiveAnswerThatFailsBeforeChoosingAModelShowsNoRoute`).
+  - A partial answer looked finished (`testACancelledLiveAnswerIsMarkedUnfinished`).
+  - A spacer halved the answer's height. The layout was fixed and checked only by looking at the opt-in render. **No regression test covers it**, because no test measures the panel's layout.
+  - The opt-in light and dark render cannot draw the glass behind "Capture off", so it cannot judge that contrast. The test's comment now says so.
+- **The commit messages count these differently.** `bb1922e`'s says the review upheld three findings, all fixed; it leaves out DESK-25, which was upheld and not fixed. `5103782`'s says four; it leaves out the fifth, the render test's comment. Neither message is amended, because that would need a force-push.
+
+**Tests.**
+- `AnswerPanelTests` has 21 tests: 17 mocked, 2 source checks that read the source files, and 2 opt-in on-screen tests (`NEXUS_RENDER_STUDIO=1`). The opt-in tests show the panel, check that the window server reports it as capturable, and render it in light and dark. `ConcealmentPolicyTests` has 2: the source check and a test of its matcher.
+- On 2026-12-08 at 18:52, all 23 passed on the code of `5103782`, with the opt-in tests enabled.
+- The full suite after step 3: 333 tests, 325 passed, 8 skipped, 0 failed. It ran in the working folder, which also holds OpenAI Codex's one uncommitted test.
+- Apart from the two opt-in tests, these are mocked tests or source checks, not end-to-end verification.
+
+**Not checked on screen.** Part 4 of the checklist (PANEL.1–6) covers each of these:
+- whether the first click on the panel works while another app is active;
+- whether the panel is drawn over another app's full-screen Space;
+- whether "Open studio" brings back a minimised studio;
+- the contrast of "Capture off" in Dark, because an offscreen render cannot draw the glass behind it;
+- that the panel appears in a real screenshot, recording and share;
+- whether NEXUS AI's own whole-display capture reads the panel's text. If it does, attaching screen text would send the earlier answer back to the model as screen evidence;
+- closing and quitting with the panel open. PANEL.6 rechecks some paths of DESK-24 checks 2, 4 and 7 with the panel open: closing the studio, Command-Q, a Dock Quit while inactive, and relaunch. It does not repeat those checks in full.
+
+**Known limits.**
+- A meeting app sharing another display, or a single other window or application, leaves the panel out, like every window it was not asked to share. That is the meeting app's choice, not concealment. README, PRIVACY.md, docs/THREAT_MODEL.md and docs/CAPTURE.md say so.
+- DESK-25 (low, not fixed, not checked on screen): the Session menu acts on the studio even when the studio is out of sight.
+  - Suppose NEXUS AI is active while the studio is minimised or on another Space. Session > End Session… then opens "End this session?" on the studio, where the user cannot see it. A second try does nothing until that question is answered.
+  - Session > Open Live Session changes the studio's page without showing it.
+  - Because the panel is on every Space, Command-Tab or a Dock click may land on the panel instead of switching to the studio's Space.
+  - The review found this while the panel still activated the app. Clicking the panel no longer does, so it is less likely now, but NEXUS AI can still become active another way.
+
+**Documents (step 4).**
+- README, PRIVACY.md, docs/THREAT_MODEL.md and docs/CAPTURE.md describe the panel and its capture limit.
+- docs/ON_SCREEN_CHECKS.md has a new Part 4 (PANEL.1–6). Logout is now Part 5.
+- The checklist also records DESK-R1 check 1, which the owner ran on 2026-12-08: pass. Checks 2–7 are paused at the owner's request.
+
+**Codex's uncommitted work.** OpenAI Codex's 2026-12-07 row in the session log and its added test in `Tests/NexusDesktopTests/SessionExitTests.swift` are still uncommitted, and were not touched. The full suite above ran with its test.
+
+## Cleanup (2026-12-04)
 
 Cleanup at the owner's request ("remove unnecessary things", 2026-12-04), under the owner's conditions: verify before deleting anything, keep every log, report, screenshot, record and piece of history, and report the result. Commits `8f60a22`–`f40c13a`, each pushed to GitHub on its own.
 
@@ -78,7 +142,7 @@ The owner ran Part 1 of [docs/ON_SCREEN_CHECKS.md](docs/ON_SCREEN_CHECKS.md) on 
 - **Check 4 (every way to quit asks): pass on mixed evidence.** Case A (Command-Q, then Cancel) and the final "End session and quit" are confirmed by the log. Two more Cancels were logged (2026-12-05 18:22:41 and 18:28:01) without a case label. Cases B–H are owner-reported only and **not corroborated by the log** (owner decision, 2026-12-06). Several attempts quit at once because the question box was empty, which is correct.
 - **Check 5 (a transcript counts as work): pass.** Owner-reported for the dialog; the log shows the microphone and on-device speech running and the quit. This is the only evidence for the transcript's part in work, since no unit test covers it.
 - **Check 7 (the window behaves normally): pass.** The log shows two cancelled quit dialogs, a quit with no work and no dialog, and the state restored at relaunch. The window was tiled to fill the screen and reopened at the same place and size (owner-reported; macOS listed it as off-screen, so no tool could read the frame).
-- **Still to do:** check 6 (logout with work), last, after Parts 2 and 3.
+- **Still to do:** check 6 (logout with work), last, after Parts 2 to 4 (logout is Part 5 since 2026-12-08).
 
 **Findings, not yet fixed or investigated:**
 - **Low contrast.** In the close dialog, "End session and close" is red text on a red button (owner's screenshot). The button sets `hasDestructiveAction` (`SessionExit.swift`), and macOS draws it. Not yet investigated.
@@ -570,6 +634,8 @@ Codex changed 24 tracked files and added 18 new ones without committing them (02
 
 ## Latest successful build
 
+2026-12-08: `bash scripts/swift.sh test` builds the code of `5103782` in the working folder, which also holds OpenAI Codex's uncommitted test. It was not a clean clone, and warnings were not counted. The app bundle was not rebuilt.
+
 2026-12-04: in a fresh clone of GitHub `main` at `f40c13a`, `bash scripts/swift.sh build` compiles every module from source (220 steps) with 0 warnings, and `scripts/benchmark-inference.sh --check` passes. The app bundle was not rebuilt.
 
 2026-12-03: `bash scripts/swift.sh build --build-tests` succeeds with 0 warnings in a clean clone of `54f91fd`, whose code is that of `a9521a0`. The app bundle was not rebuilt for these fixes.
@@ -594,6 +660,8 @@ Earlier the same day:
 - **Not verified on screen yet:** visual appearance of the updated Liquid Glass UI in the running app window.
 
 ## Latest verified tests
+
+2026-12-08, after step 3 of the answer panel, `bash scripts/swift.sh test` in the working folder on `5103782`, which also holds OpenAI Codex's one uncommitted test: 333 tests, 325 passed, 8 skipped, 0 failed. The eight skipped are the opt-in tests, now including the panel's two on-screen tests. With `NEXUS_RENDER_STUDIO=1`, `AnswerPanelTests` and `ConcealmentPolicyTests` all passed (23 tests, at 18:52). The runner's Python tests were not rerun; the runner did not change.
 
 2026-12-04, `bash scripts/swift.sh test` in a fresh clone of GitHub `main` at `f40c13a`: 309 tests, 303 passed, 6 skipped, 0 failed, 0 warnings. The six skipped are the opt-in live tests. The runner's Python tests were not rerun; the runner did not change.
 
@@ -640,10 +708,14 @@ Earlier on 2026-11-30, inside the terminal sandbox (`./scripts/swift.sh test --d
 
 ## Recent commits
 
-Everything on `main` up to the cleanup of 2026-12-04 is on GitHub (`origin/main`).
+Everything on `main` up to the answer panel's documents of 2026-12-08 is on GitHub (`origin/main`).
 
 | Commit | Summary |
 |---|---|
+| `5103782` | Show the transcript and the Live answer in the answer panel |
+| `bb1922e` | Add a floating answer panel window, opened from the Session menu |
+| `ad98717` | Add a source check that no window is hidden from screen capture |
+| `ee623bb`–`ba11f3e` | Documents only: the cleanup record, the on-screen checklist, and the DESK-24 on-screen results |
 | `f40c13a` | Correct the README's claim that isolated execution never ran end to end |
 | `5a84e0c` | Make the inference benchmark compile again, and add a compile-only check |
 | `34bf835` | Call SpokenQuestion.resembles directly and drop the controller's forwarder |
@@ -749,7 +821,7 @@ Everything on `main` up to the cleanup of 2026-12-04 is on GitHub (`origin/main`
 
 See [DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md). The next items in order:
 
-1. Phase 2, continued: the owner's on-screen check of the DESK-R1 review card.
+1. Phase 2, continued: the owner's on-screen checks of the answer panel and of the DESK-R1 review card.
 2. The owner clicks through every page and triggers the microphone and screen permission prompts once by hand, and the results are recorded.
 
 ## Known bugs (most important)
@@ -757,7 +829,8 @@ See [DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md). The next items in order:
 | ID | Summary |
 |---|---|
 | STO-2 | The vault key is in the file-based login keychain, which Time Machine backs up. Older backups therefore still hold both the database and its key. Needs the data-protection keychain and a signed build. |
-| DESK-R1 | Fixed in code, not checked on screen: the Live page reviews a spoken question in a card before sending it (`59f1c03`), and the one-click path is gone. Step 7's final checks are done (`c39b16e`–`af9e8ff`); only the owner's on-screen checks remain. |
+| DESK-R1 | Fixed in code; on screen, only check 1 of 7 is done: the Live page reviews a spoken question in a card before sending it (`59f1c03`), and the one-click path is gone. Step 7's final checks are done (`c39b16e`–`af9e8ff`). On screen, check 1 passes (2026-12-08); checks 2–7 are paused at the owner's request. |
+| DESK-25 | Low, not checked on screen: the Session menu acts on the studio even when the studio is out of sight. With the studio minimised or on another Space, End Session… opens its question where the user cannot see it, and Open Live Session changes the page without showing the studio. The answer panel, on every Space, makes this more likely. See "Last completed task: the floating answer panel". |
 | CAPT-1 | The new speech gate can learn a steady voice as noise with ~100 ms packets (unmeasured on real audio). |
 | CAP-3 | Non-steady background noise still holds the speech gate open; Codex's gate learns steady noise (see CAPT-1). |
 
@@ -793,17 +866,18 @@ Fixed:
 
 ## Exact next steps (Phase 2, rest)
 
-0. **Step by step:** [docs/ON_SCREEN_CHECKS.md](docs/ON_SCREEN_CHECKS.md) turns items 1 and 2 into 19 checks with exact steps and expected results, every quoted string checked against the code at `236420a`. It also notes where the handover's wording no longer matches the code: DESK-R1 check 5's warnings and refusal do not use the same words, and DESK-23 is now DESK-24 check 2. It also flags one possible bug for check 6: each line checkbox sets an accessibility value, which may stop VoiceOver from saying whether it is ticked.
-1. **DESK-R1, the rest** (steps 1–7 are done): the owner's seven on-screen checks of the review card (in "DESK-R1 step 7: final checks"). Record the results here, and fix what they find.
-2. **Owner checks on screen:** INFE-1 (Part 3 of the checklist), then DESK-24 check 6 (logout) last. DESK-24 checks 1–5 and 7 and DESK-23 are done (see "DESK-24 on-screen checks 1–5 and 7").
-3. **Not checked on screen, and needing setup:** the DESK-22 alert (needs a profile saved under another vault key) and the longer cloud route label (needs a cloud endpoint and key).
-4. **Push only when the owner asks.** The owner asked on 2026-12-01 for verified commits to be pushed as separate contributions. Never force-push.
+0. **Step by step:** [docs/ON_SCREEN_CHECKS.md](docs/ON_SCREEN_CHECKS.md) turns items 2 and 3 into 19 checks with exact steps and expected results, every quoted string checked against the code at `236420a`. It also notes where the handover's wording no longer matches the code: DESK-R1 check 5's warnings and refusal do not use the same words, and DESK-23 is now DESK-24 check 2. It also flags one possible bug for check 6: each line checkbox sets an accessibility value, which may stop VoiceOver from saying whether it is ticked. On 2026-12-08, Part 4 added 6 checks of the answer panel (PANEL.1–6), written against `5103782`, and logout moved to Part 5.
+1. **The answer panel** (steps 1–4 are done): the owner's six on-screen checks, Part 4 of the checklist. Record the results here, and fix what they find, DESK-25 included if it shows.
+2. **DESK-R1, the rest** (steps 1–7 are done): check 1 passes (2026-12-08). Checks 2–7 of the review card are paused at the owner's request. Check 1 left three lines, all ticked, and check 2 step 4 needs an unticked one, so play more speech before check 2. Record the results here, and fix what they find.
+3. **Owner checks on screen:** INFE-1 (Part 3 of the checklist), then DESK-24 check 6 (logout, Part 5) last. DESK-24 checks 1–5 and 7 and DESK-23 are done (see "DESK-24 on-screen checks 1–5 and 7").
+4. **Not checked on screen, and needing setup:** the DESK-22 alert (needs a profile saved under another vault key) and the longer cloud route label (needs a cloud endpoint and key).
+5. **Push only when the owner asks.** The owner asked on 2026-12-01 for verified commits to be pushed as separate contributions. Never force-push.
 
 **Codex's branches.** Both are reviewed (see "Review of OpenAI Codex's unreviewed work (2026-12-03)"). Still on them, not taken: the spoken-question sheet (superseded), the capture hook and acceptance harness (a proposal until it can be built), the CI workflow (owner: not now), the universal build and SBOM, and the 2026-12-01 record. Keep both branches local (the owner confirmed this on 2026-12-04). They are not on GitHub; besides the main repository, `.claude/worktrees/codex-review/preserve` holds `9abbb8f` and the probe clones hold `629c605`. Codex returned before its stated limit date, so before it works again, agree with the owner which agent owns which files.
 
 `docs/ASSIGNMENT-DRAFT.md` stays uncommitted at the owner's choice, until counsel has reviewed it.
 
-**Local scratch.** The 49 clones under `.claude/worktrees/` back the review records, which cite their reflogs, branches, scripts and `dist/` files. Their build output was removed on 2026-12-04, and a build recreates it. Do not delete the clones themselves without checking those citations (see "Last completed task"). The refs `refs/archive/unreachable-2026-12-04/*` keep 21 superseded commits from `git gc`.
+**Local scratch.** The 49 clones under `.claude/worktrees/` back the review records, which cite their reflogs, branches, scripts and `dist/` files. Their build output was removed on 2026-12-04, and a build recreates it. Do not delete the clones themselves without checking those citations (see "Cleanup (2026-12-04)"). The refs `refs/archive/unreachable-2026-12-04/*` keep 21 superseded commits from `git gc`.
 
 ## Session log
 
@@ -837,3 +911,4 @@ Fixed:
 | 2026-12-03 | Claude Code | At the owner's request ("fix everything"), closed CRIT-2 (`76da13b`), DATA-9 (`1163eb6`), DATA-8 (`f7f7d7a`), TEST-1 (`006597a`) and DESK-22 (`a9521a0`), each with mocked tests, a mutation check (28 mutants, all caught) and the full suite, then updated the threat model, docs/INFERENCE.md, the roadmap and the project status (`be743c2`, `f3a29b2`, `54f91fd`). All pushed. Not fixed: STO-2, CAPT-1 and CAP-3 (they need a signed build or real audio), and DESK-R1 (the owner's on-screen checks). |
 | 2026-12-04 | Claude Code | At the owner's request, removed unnecessary things after verifying each: five pieces of dead code (`8f60a22`–`34bf835`), the benchmark broken since CRIT-2 fixed, with a compile-only check (`5a84e0c`), and a stale README sentence (`f40c13a`), each built, tested and pushed on its own. In the git-ignored scratch, scanned 49 clones and had an independent 3-agent check confirm it. Deleted only their build output (9.69 GB), keeping every clone, log, record and the 8 probe files found in build folders. Pinned 21 unprotected commits with local `refs/archive/` refs. A fresh clone of `main` built from source and passed (303 passed, 6 skipped, 0 failed). |
 | 2026-12-04 to 2026-12-06 | Claude Code | Guided the owner through DESK-24 on-screen checks 1–5 and 7 and compared each with the macOS log: all pass, with check 4's cases B–H and parts of checks 2, 5 and 7 owner-reported only. Recorded the results in the checklist (`904156a`, `614aee6`) and the findings (low-contrast confirm button, CPU while full screen on another Space, audio input restarts, the unobvious spoken-question step). No code changed. |
+| 2026-12-08 | Claude Code | Guided the owner through DESK-R1 on-screen check 1: pass; the owner then paused checks 2–7. At the owner's request, added a floating answer panel in five planned steps, declining a version hidden from screen capture (no-concealment rule): a source check that no window is hidden (`ad98717`), the panel window (`bb1922e`, 9 of 9 mutants) and its content (`5103782`, 14 of 15 mutants and one equivalent, although its message says 15), the last two each with an independent review, all three pushed, then the documents and Part 4 of the checklist. 23 panel tests pass with the opt-in ones; full suite 333 tests, 325 passed, 8 skipped, 0 failed. Not checked on screen yet. Codex's uncommitted row and test left untouched. |
