@@ -5,7 +5,9 @@
 // Mocked: `WorkspaceTestCase` supplies a temporary vault, fake engine, fake runner and fake
 // key store (see TestDoubles.swift). Speech is fed straight to the capture controller, so no
 // microphone, recognizer, model or network is used. The windows are real but never shown on
-// screen, except in the opt-in tests at the end, which put the panel on screen.
+// screen, except in the opt-in tests at the end, which put the panel on screen. Two of those
+// save its frame in the test runner's own defaults, under a name of their own, never the app's,
+// and remove it afterwards.
 import AppKit
 import CoreGraphics
 import SwiftUI
@@ -35,6 +37,12 @@ final class AnswerPanelTests: WorkspaceTestCase {
         XCTAssertTrue(panel.styleMask.contains(.nonactivatingPanel), "Clicking the panel would take focus")
         XCTAssertTrue(panel.becomesKeyOnlyIfNeeded)
         XCTAssertTrue(panel.contentView is NSHostingView<EmptyView>, "The panel does not host its SwiftUI content")
+    }
+
+    func testTheAppKeepsThePanelFrameUnderItsOwnName() {
+        XCTAssertEqual(AppLifecycle().answerPanel.savedFrameName, "NEXUS AI Answer Panel",
+                       "A new name would lose the panel position users saved")
+        XCTAssertEqual(AnswerPanelController.frameName, "NEXUS AI Answer Panel")
     }
 
     func testPreparingTwiceKeepsOnePanelForTheWorkspace() throws {
@@ -379,12 +387,148 @@ final class AnswerPanelTests: WorkspaceTestCase {
 
     // MARK: On screen (opt-in)
 
-    /// Puts the panel on screen and asks the window server whether other apps may capture it.
-    /// It needs a graphical session; it does not need Screen Recording permission.
-    func testOnScreenTheWindowServerReportsThePanelAsCapturable() throws {
+    private func requireOnScreenOptIn() throws {
         guard ProcessInfo.processInfo.environment["NEXUS_RENDER_STUDIO"] == "1" else {
             throw XCTSkip("Opt in with NEXUS_RENDER_STUDIO=1 in a graphical macOS session.")
         }
+    }
+
+    /// A controller that keeps the panel's frame under a new name in the test runner's defaults.
+    /// The saved frame is removed after the test. Every test run shares those defaults, so the
+    /// name starts with the runner's process ID: frames left by runs that have exited without
+    /// their teardown are removed first, and those of runs still going are kept.
+    private func makeControllerWithItsOwnFrameName() -> AnswerPanelController {
+        let prefix = "NSWindow Frame NEXUS AI Answer Panel test "
+        for key in UserDefaults.standard.dictionaryRepresentation().keys where key.hasPrefix(prefix) {
+            let owner = key.dropFirst(prefix.count).split(separator: " ").first.flatMap { pid_t($0) }
+            if let owner, kill(owner, 0) == 0 || errno == EPERM {
+                continue
+            }
+            UserDefaults.standard.removeObject(forKey: key)
+        }
+        let name = "NEXUS AI Answer Panel test \(ProcessInfo.processInfo.processIdentifier) " + UUID().uuidString
+        addTeardownBlock {
+            UserDefaults.standard.removeObject(forKey: "NSWindow Frame " + name)
+        }
+        return AnswerPanelController(savedFrameName: name)
+    }
+
+    /// The window server's entry for `window` among the windows on screen, once it appears.
+    /// Number, layer, owner and bounds are reported without Screen Recording permission.
+    private func onScreenEntry(for window: NSWindow) async throws -> [String: Any] {
+        var entry: [String: Any]?
+        try await waitUntil {
+            let listed = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+            entry = listed.first { ($0[kCGWindowNumber as String] as? Int) == window.windowNumber }
+            return entry != nil
+        }
+        return try XCTUnwrap(entry, "The window server does not list the window on screen")
+    }
+
+    /// The window's size as the window server reports it.
+    private func onScreenSize(of window: NSWindow) async throws -> CGSize {
+        let entry = try await onScreenEntry(for: window)
+        let bounds = try XCTUnwrap(entry[kCGWindowBounds as String] as? NSDictionary)
+        return try XCTUnwrap(CGRect(dictionaryRepresentation: bounds)).size
+    }
+
+    private func assertFrame(_ frame: NSRect, equals expected: NSRect, _ message: String,
+                             file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertEqual(frame.minX, expected.minX, accuracy: 1, message, file: file, line: line)
+        XCTAssertEqual(frame.minY, expected.minY, accuracy: 1, message, file: file, line: line)
+        XCTAssertEqual(frame.width, expected.width, accuracy: 1, message, file: file, line: line)
+        XCTAssertEqual(frame.height, expected.height, accuracy: 1, message, file: file, line: line)
+    }
+
+    /// Opens the panel as Session > Show Answer Panel does and asks the window server about it.
+    /// It covers part of PANEL.1: on first use the panel opens at its default size, centred
+    /// across the screen (step 2), at the floating level and not as the key window (step 3).
+    /// The rest of PANEL.1 stays on screen, including real clicks (steps 3 and 4), other desktops
+    /// (step 5) and reading the panel (steps 2 and 8).
+    ///
+    /// It cannot see activation. In the test runner, which keeps its default activation policy,
+    /// `NSApp.activate` left the app inactive when tried on 2026-12-09, so a version of `show`
+    /// that activates the app passed this test too.
+    func testOnScreenThePanelOpensCentredFloatingAndNotKey() async throws {
+        try requireOnScreenOptIn()
+        let workspace = makeWorkspace()
+        let controller = makeControllerWithItsOwnFrameName()
+        controller.show(for: workspace)
+        let panel = try XCTUnwrap(controller.panel)
+        defer {
+            panel.close()
+        }
+        XCTAssertTrue(panel.isVisible)
+        XCTAssertEqual(panel.frameAutosaveName, controller.savedFrameName)
+        XCTAssertEqual(panel.contentRect(forFrameRect: panel.frame).size, NSSize(width: 360, height: 440),
+                       "First use did not open at the default size")
+        let screen = try XCTUnwrap(panel.screen)
+        XCTAssertEqual(panel.frame.midX, screen.visibleFrame.midX, accuracy: 1, "First use did not centre the panel")
+        XCTAssertTrue(screen.visibleFrame.contains(panel.frame), "The panel opened partly off screen")
+
+        let entry = try await onScreenEntry(for: panel)
+        XCTAssertEqual(entry[kCGWindowLayer as String] as? Int, Int(CGWindowLevelForKey(.floatingWindow)),
+                       "The window server does not float the panel above other apps' windows")
+        XCTAssertEqual(entry[kCGWindowOwnerPID as String] as? Int, Int(ProcessInfo.processInfo.processIdentifier))
+        // Give a change of key window, if anything asked for one, time to arrive.
+        try await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertFalse(panel.isKeyWindow, "Opening the panel made it the key window")
+    }
+
+    /// Moves and resizes the panel, then reopens it after closing it, and with a second controller
+    /// in the same process, standing in for a relaunch. Of what it covers, two parts stay on
+    /// screen: a real drag goes through the window server (PANEL.1 step 6), and whether the frame
+    /// survives a real quit and relaunch is PANEL.6 step 8.
+    func testOnScreenAMovedPanelReopensWhereItWasLeft() async throws {
+        try requireOnScreenOptIn()
+        let workspace = makeWorkspace()
+        let first = makeControllerWithItsOwnFrameName()
+        first.show(for: workspace)
+        let panel = try XCTUnwrap(first.panel)
+        defer {
+            panel.close()
+        }
+        // Centred across and low: Stage Manager pushes windows out of the strip it keeps at one side.
+        let visible = try XCTUnwrap(panel.screen).visibleFrame
+        let moved = NSRect(x: visible.midX - 210, y: visible.minY + 60, width: 420, height: 380)
+        panel.setFrame(moved, display: true)
+        assertFrame(panel.frame, equals: moved, "macOS did not take the test's frame")
+        // Wait until the new size is saved. The saved text is "x y width height", then the screen.
+        let key = "NSWindow Frame " + first.savedFrameName
+        try await waitUntil {
+            let saved = UserDefaults.standard.string(forKey: key) ?? ""
+            let numbers = saved.split(separator: " ").compactMap { Double($0) }
+            return numbers.count >= 4 && numbers[2] == moved.width && numbers[3] == moved.height
+        }
+
+        first.close()
+        XCTAssertFalse(panel.isVisible, "The panel did not close")
+        first.show(for: workspace)
+        XCTAssertTrue(first.panel === panel)
+        assertFrame(panel.frame, equals: moved, "Reopening after closing moved the panel")
+
+        // Stand-in for quitting: the old panel gives up the name, which only one window may use.
+        first.close()
+        panel.setFrameAutosaveName("")
+        let second = AnswerPanelController(savedFrameName: first.savedFrameName)
+        second.show(for: workspace)
+        let reopened = try XCTUnwrap(second.panel)
+        defer {
+            reopened.close()
+        }
+        XCTAssertFalse(reopened === panel)
+        assertFrame(reopened.frame, equals: moved, "A second controller did not restore the saved frame")
+        XCTAssertEqual(reopened.frameAutosaveName, first.savedFrameName,
+                       "The reopened panel stopped saving its frame")
+        let size = try await onScreenSize(of: reopened)
+        XCTAssertEqual(size.width, moved.width, accuracy: 1)
+        XCTAssertEqual(size.height, moved.height, accuracy: 1)
+    }
+
+    /// Puts the panel on screen and asks the window server whether other apps may capture it.
+    /// It needs a graphical session; it does not need Screen Recording permission.
+    func testOnScreenTheWindowServerReportsThePanelAsCapturable() throws {
+        try requireOnScreenOptIn()
         let workspace = makeWorkspace()
         let panel = AnswerPanelController().prepare(for: workspace)
         panel.setFrame(NSRect(x: 120, y: 120, width: 360, height: 440), display: true)
@@ -406,9 +550,7 @@ final class AnswerPanelTests: WorkspaceTestCase {
     /// is drawn in process, which leaves out glass effects, so the capture indicator's capsule
     /// and its contrast can only be judged on screen.
     func testOnScreenThePanelRendersInLightAndDark() async throws {
-        guard ProcessInfo.processInfo.environment["NEXUS_RENDER_STUDIO"] == "1" else {
-            throw XCTSkip("Opt in with NEXUS_RENDER_STUDIO=1 in a graphical macOS session.")
-        }
+        try requireOnScreenOptIn()
         let workspace = makeWorkspace()
         workspace.authorized = true
         hear(workspace, "Thanks for joining.")

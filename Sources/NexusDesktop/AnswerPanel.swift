@@ -23,7 +23,16 @@ final class AnswerPanelController {
     static let title = "NEXUS AI · Answer panel"
     /// The name under which AppKit keeps the panel's position and size between launches.
     /// It stores only the frame; it never reopens the panel.
-    static let frameName = "NEXUS AI Answer Panel"
+    nonisolated static let frameName = "NEXUS AI Answer Panel"
+
+    /// The name this controller keeps the frame under: `frameName` in the app. Tests pass a new
+    /// name each time, so a frame saved by an earlier run, or by another panel in the same test
+    /// process, cannot affect them. The test runner's defaults are separate from the app's.
+    let savedFrameName: String
+
+    init(savedFrameName: String = AnswerPanelController.frameName) {
+        self.savedFrameName = savedFrameName
+    }
 
     /// The panel, once built. It is kept after closing and shown again on the next request.
     private(set) var panel: NSPanel?
@@ -55,10 +64,10 @@ final class AnswerPanelController {
     func show(for workspace: Workspace) {
         let panel = prepare(for: workspace)
         if panel.frameAutosaveName.isEmpty {
-            if !panel.setFrameUsingName(Self.frameName) {
+            if !panel.setFrameUsingName(savedFrameName) {
                 panel.center()
             }
-            panel.setFrameAutosaveName(Self.frameName)
+            panel.setFrameAutosaveName(savedFrameName)
         }
         panel.orderFront(nil)
     }
