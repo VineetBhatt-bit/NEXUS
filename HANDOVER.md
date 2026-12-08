@@ -6,8 +6,8 @@ This is the agent-independent continuity file. Any coding agent (Claude Code, Co
 
 | | |
 |---|---|
-| Last updated | 2026-12-08 |
-| Current phase | Phase 2 in progress: `Workspace` split complete, End-session confirmation, Liquid Glass UI, DESK-23 (window close ends the session), INFE-1 (local context window), DESK-24 (close and quit ask first, `40d85a1`; on-screen checks 1–5 and 7 pass, check 6 (logout) pending) DESK-R1 steps 1–7 (`ed8cc83`–`af9e8ff`; on-screen check 1 passes, checks 2–7 paused), from OpenAI Codex's reviewed work VERI-1, the packaging fixes, CRIT-1 and VERI-3 (`c5c582e`–`bd23483`), CRIT-2, DATA-9, DATA-8, TEST-1 and DESK-22 (`76da13b`–`a9521a0`), the 2026-12-04 cleanup (`8f60a22`–`f40c13a`), and the floating answer panel (`ad98717`–`5103782`; not checked on screen), all on GitHub. Codex's two unreviewed batches are kept, reviewed, on the local branches `codex/unreviewed-2026-12-01` and `codex/unreviewed-2026-12-03`. Next: the owner's on-screen checks (the answer panel, DESK-R1, INFE-1, then DESK-24 check 6) |
+| Last updated | 2026-12-09 |
+| Current phase | Phase 2 in progress: `Workspace` split complete, End-session confirmation, Liquid Glass UI, DESK-23 (window close ends the session), INFE-1 (local context window), DESK-24 (close and quit ask first, `40d85a1`; on-screen checks 1–5 and 7 pass, check 6 (logout) pending) DESK-R1 steps 1–7 (`ed8cc83`–`af9e8ff`; on-screen check 1 passes, checks 2–7 paused), from OpenAI Codex's reviewed work VERI-1, the packaging fixes, CRIT-1 and VERI-3 (`c5c582e`–`bd23483`), CRIT-2, DATA-9, DATA-8, TEST-1 and DESK-22 (`76da13b`–`a9521a0`), the 2026-12-04 cleanup (`8f60a22`–`f40c13a`), and the floating answer panel (`ad98717`–`5103782`, with automated checks and the DESK-26 fix in `be35f06`–`5d93d96`; not checked on screen), all on GitHub. Codex's two unreviewed batches are kept, reviewed, on the local branches `codex/unreviewed-2026-12-01` and `codex/unreviewed-2026-12-03`. Next: the owner's on-screen checks (the answer panel, DESK-R1, INFE-1, then DESK-24 check 6) |
 | Overall completion | ≈ 39 % (see [PROJECT_STATUS.md](PROJECT_STATUS.md)) |
 
 ## Current project status
@@ -23,7 +23,42 @@ This is the agent-independent continuity file. Any coding agent (Claude Code, Co
 
 Full findings: [PROJECT_AUDIT.md](PROJECT_AUDIT.md). That file is a snapshot of the Codex baseline and is not updated.
 
-## Last completed task: the floating answer panel (2026-12-08)
+## Last completed task: automated checks of the answer panel (2026-12-09)
+
+The owner answered "All as expected" to PANEL.1 three times on 2026-12-08, but the macOS log and a window watcher found no sign that the panel was ever opened: twice no NEXUS AI process ran, and the third time no panel window or saved frame appeared. So no result was recorded and PANEL.1 stays open. The owner then asked to "Automate what's possible" and approved three steps: window tests, content and button tests, and this record. Steps 1 and 2 are done and pushed; this record is step 3.
+
+**Commits.**
+- `be35f06` Window tests. `AnswerPanelController` takes the name it saves the panel's frame under; the app keeps "NEXUS AI Answer Panel", and a regular test reads it from `AppLifecycle`. Two opt-in tests (`NEXUS_RENDER_STUDIO=1`) open the panel through `show(for:)`, as Session > Show Answer Panel does:
+  - on first use it opens at its default size, centred across the screen, at the window server's floating layer, and does not become the key window;
+  - a frame set in code comes back after closing, and with a second controller in the same process standing in for a relaunch.
+  - They save the frame in the test runner's defaults (`com.apple.dt.xctest.tool`) under a name holding the runner's process ID, remove it afterwards, and first remove frames of runs that have exited.
+- `eae7c8f` Content and button tests. Four regular tests read the panel's SwiftUI accessibility tree offscreen, in process: the text and buttons of PANEL.1 step 2 in order; pressing "Open studio" calls the panel's studio action (a stand-in in the test), opens no review and leaves the page unchanged; the greyed-out review button does nothing; the review button opens a review on the Live page, sends nothing, and then reads "Show review".
+- `5d93d96` DESK-26 fixed: an unfinished transcript line's "still being heard" never reached the accessibility tree (below). Regression test included.
+- This record: Part 4 of the checklist (a coverage note and PANEL.7), this file, PROJECT_STATUS.md and the roadmap.
+
+**Found while automating.**
+- The tests cannot see activation. In the test runner, which keeps its default activation policy, `NSApp.activate` left the app inactive and the frontmost app unchanged. So a `show` that activates the app passes too. Whether NEXUS AI becomes active stays PANEL.1.
+- Stage Manager was on during step 1's first test runs (its preference has read off since 00:14 on 2026-12-09). It moved a frame set near the left edge out of its strip (x 40 to 221), so the frame-restore test places its frame centred across the screen, away from a strip at either side.
+- `setFrameAutosaveName` restores a saved frame by itself, so replacing the explicit restore with centring changed nothing (an equivalent mutant).
+- Offscreen, SwiftUI builds the accessibility tree only after the app's `AXEnhancedUserInterface` attribute is set, the attribute VoiceOver sets. It is not public API. The tests set it for the test process and clear it after each test.
+- DESK-26: with text selection on, SwiftUI put each transcript line in its private `AppKitTextInteractionView`, which exposed only the line's text, so the panel's label ", still being heard" never reached the tree. Of eight layouts tried, only `.textSelection(.enabled)` followed by `.accessibilityRepresentation` on each line exposed the state and kept the text-selection view. The cost, read in process: the old element offered assistive apps text selection within a line, and the new one does not, so VoiceOver users probably cannot select within a line. That is not checked with VoiceOver (PANEL.7 step 7). Mouse selection should still work, because the text-selection view stays; that is not checked on screen either. The light and dark renders are byte for byte the same before and after. The alternative, if the owner prefers it: show "still being heard" as visible text, which would also stop grey being the only visual cue.
+
+**Checks.**
+- Mutants: step 1, 9 tried. 7 were caught, among them the app passing another frame name. Of the other two, one is the equivalent one above, and one made `show()` activate the app, which the tests cannot see. Step 2, 8 of 8 caught: six against `eae7c8f`'s tests (among them "Open studio" wired to the review action and the disabled state removed) and two against the fix (the fix reverted, and selection removed from the lines). `eae7c8f`'s message describes all eight as breaks of the buttons, headings and review path; it is pushed and not amended.
+- Reviews: steps 1 and 2 each had an independent review (three reviewers, then one adversarial verifier per finding) and rechecks. Step 1: 10 upheld findings, then 2 more, all fixed. Step 2: 4 upheld, then 1 more, all fixed. They were a mix of test gaps (for example a check that could not fail, and saved frames left behind) and wording that claimed more than the tests show. This record had its own review.
+- An early version of the step 1 focus check compared the frontmost app before and after. Its one catch was noise, not the activation it was meant to see, and with activation added on purpose it still passed. It was removed.
+- Two mutant runs that saved under the app's name left "NSWindow Frame NEXUS AI Answer Panel" in the test runner's defaults (`com.apple.dt.xctest.tool`, not the app's `dev.vineetbhatt.nexusai`). It was deleted by hand. After a run, `defaults read com.apple.dt.xctest.tool | grep "NEXUS AI Answer Panel"` should print nothing. Once the panel has been used in the app, its own key in `dev.vineetbhatt.nexusai` is expected and must be kept.
+
+**Tests.**
+- `AnswerPanelTests` has 29 tests: 23 mocked or offscreen (5 of them read the accessibility tree), 2 source checks and 4 opt-in on-screen tests. With `NEXUS_RENDER_STUDIO=1`, all 29 and `ConcealmentPolicyTests`' 2 passed on `5d93d96` (2026-12-09, 02:16).
+- Full suite, in the working folder with OpenAI Codex's uncommitted test: on `be35f06`, 336 tests, 326 passed, 10 skipped, 0 failed; on `5d93d96`, 341 tests, 331 passed, 10 skipped, 0 failed.
+- The accessibility tests read the tree in process; no assistive app or accessibility server is involved, and VoiceOver on screen is not checked.
+
+**Still needs a person.** PANEL.1–7 in [docs/ON_SCREEN_CHECKS.md](docs/ON_SCREEN_CHECKS.md). Part 4 now says which of their expectations tests cover. Never tested: whether NEXUS AI becomes active, whether the studio really comes forward, real clicks and drags, other desktops, full-screen apps, the contrast of "Capture off" in Dark, real screenshots, recordings and shares, NEXUS AI's own screen text, a real relaunch, VoiceOver, and selecting a line with the mouse (PANEL.7, new).
+
+**Codex's uncommitted work.** OpenAI Codex's 2026-12-07 session-log row and its test in `Tests/NexusDesktopTests/SessionExitTests.swift` are still uncommitted and untouched.
+
+## The floating answer panel (2026-12-08)
 
 At the owner's request (2026-12-08), NEXUS AI has a floating answer panel: a small window that follows the Live session while the user works in another app. The owner first pointed at a product whose overlay is hidden from screen sharing and recording. That part was declined under CLAUDE.md's no-concealment rule. The owner chose the visible panel and approved a five-step plan: a guard test, the window, its content, the documents, and the owner's on-screen checks. Steps 1–4 are done and pushed. Step 5 is Part 4 of [docs/ON_SCREEN_CHECKS.md](docs/ON_SCREEN_CHECKS.md).
 
@@ -36,7 +71,7 @@ At the owner's request (2026-12-08), NEXUS AI has a floating answer panel: a sma
   - It keeps AppKit's default capture setting. 9 of 9 mutants were caught. Adding a hidden capture setting fails four tests, including the window-server check.
 - `5103782` The content.
   - The capture indicator.
-  - The newest four transcript lines that have text, oldest first. An unfinished line is grey, and VoiceOver adds "still being heard".
+  - The newest four transcript lines that have text, oldest first. An unfinished line is grey. Its label "still being heard" for VoiceOver did not reach the accessibility tree until `5d93d96` (DESK-26).
   - The Live page's answer only, never a Coding or Mock answer, with its route label while it runs or has text.
   - "Copy answer", or "Copy partial answer" with an orange note when the answer stopped partway.
   - "Review spoken question…", which opens a review in the studio's card and sends nothing. It reads "Show review" when a review is open, and shows that review with its edits.
@@ -634,6 +669,10 @@ Codex changed 24 tracked files and added 18 new ones without committing them (02
 
 ## Latest successful build
 
+2026-12-09: `bash scripts/swift.sh test` builds the code of `5d93d96` in the working folder, which also holds OpenAI Codex's uncommitted test. The build was incremental, so it reports warnings only for the files it rebuilt; it reported none. The app bundle was not rebuilt.
+
+2026-12-08 at 19:29: `./scripts/build-app.sh` built `dist/NEXUS AI.app` from `76060e8` with uncommitted changes (its `SOURCE.txt` says so; OpenAI Codex's uncommitted work was in the folder). It has the answer panel but not the DESK-26 fix. Rebuild it before the Part 4 checks.
+
 2026-12-08: `bash scripts/swift.sh test` builds the code of `5103782` in the working folder, which also holds OpenAI Codex's uncommitted test. It was not a clean clone, and warnings were not counted. The app bundle was not rebuilt.
 
 2026-12-04: in a fresh clone of GitHub `main` at `f40c13a`, `bash scripts/swift.sh build` compiles every module from source (220 steps) with 0 warnings, and `scripts/benchmark-inference.sh --check` passes. The app bundle was not rebuilt.
@@ -660,6 +699,8 @@ Earlier the same day:
 - **Not verified on screen yet:** visual appearance of the updated Liquid Glass UI in the running app window.
 
 ## Latest verified tests
+
+2026-12-09, `bash scripts/swift.sh test` in the working folder on `5d93d96`, which also holds OpenAI Codex's one uncommitted test: 341 tests, 331 passed, 10 skipped, 0 failed. The ten skipped are the opt-in tests, now including the panel's four on-screen tests. With `NEXUS_RENDER_STUDIO=1`, `AnswerPanelTests` and `ConcealmentPolicyTests` all passed (31 tests, at 02:16). The runner's Python tests were not rerun; the runner did not change.
 
 2026-12-08, after step 3 of the answer panel, `bash scripts/swift.sh test` in the working folder on `5103782`, which also holds OpenAI Codex's one uncommitted test: 333 tests, 325 passed, 8 skipped, 0 failed. The eight skipped are the opt-in tests, now including the panel's two on-screen tests. With `NEXUS_RENDER_STUDIO=1`, `AnswerPanelTests` and `ConcealmentPolicyTests` all passed (23 tests, at 18:52). The runner's Python tests were not rerun; the runner did not change.
 
@@ -708,10 +749,14 @@ Earlier on 2026-11-30, inside the terminal sandbox (`./scripts/swift.sh test --d
 
 ## Recent commits
 
-Everything on `main` up to the answer panel's documents of 2026-12-08 is on GitHub (`origin/main`).
+Everything on `main` up to the answer panel's automated checks of 2026-12-09 is on GitHub (`origin/main`).
 
 | Commit | Summary |
 |---|---|
+| `5d93d96` | Say "still being heard" to assistive apps for an unfinished line |
+| `eae7c8f` | Read and press the answer panel through its accessibility tree |
+| `be35f06` | Test the answer panel's window behaviour on screen |
+| `c375d93`–`76060e8` | Documents only: the answer panel and its capture limits, its on-screen checks, DESK-R1 check 1, the handover and the project status |
 | `5103782` | Show the transcript and the Live answer in the answer panel |
 | `bb1922e` | Add a floating answer panel window, opened from the Session menu |
 | `ad98717` | Add a source check that no window is hidden from screen capture |
@@ -830,11 +875,12 @@ See [DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md). The next items in order:
 |---|---|
 | STO-2 | The vault key is in the file-based login keychain, which Time Machine backs up. Older backups therefore still hold both the database and its key. Needs the data-protection keychain and a signed build. |
 | DESK-R1 | Fixed in code; on screen, only check 1 of 7 is done: the Live page reviews a spoken question in a card before sending it (`59f1c03`), and the one-click path is gone. Step 7's final checks are done (`c39b16e`–`af9e8ff`). On screen, check 1 passes (2026-12-08); checks 2–7 are paused at the owner's request. |
-| DESK-25 | Low, not checked on screen: the Session menu acts on the studio even when the studio is out of sight. With the studio minimised or on another Space, End Session… opens its question where the user cannot see it, and Open Live Session changes the page without showing the studio. The answer panel, on every Space, makes this more likely. See "Last completed task: the floating answer panel". |
+| DESK-25 | Low, not checked on screen: the Session menu acts on the studio even when the studio is out of sight. With the studio minimised or on another Space, End Session… opens its question where the user cannot see it, and Open Live Session changes the page without showing the studio. The answer panel, on every Space, makes this more likely. See "The floating answer panel (2026-12-08)". |
 | CAPT-1 | The new speech gate can learn a steady voice as noise with ~100 ms packets (unmeasured on real audio). |
 | CAP-3 | Non-steady background noise still holds the speech gate open; Codex's gate learns steady noise (see CAPT-1). |
 
 Fixed:
+- DESK-26 (an unfinished transcript line in the answer panel never told assistive apps it was still being heard) in `5d93d96`, with a regression test that reads the accessibility tree in process. Read in process, the line no longer offers assistive apps text selection, so they probably cannot select within it. Not checked with VoiceOver on screen (PANEL.7).
 - DESK-1 and DESK-2 (build) in Phase 1.1.
 - DESK-3/CAP-9 (no bundle) in Phase 1.2, although a live permission prompt has not been observed yet.
 - CAP-1 (redaction) in Phase 1.4. The known remaining redaction leaks are listed in DEVELOPMENT_ROADMAP.md, Phase 4.
@@ -866,8 +912,8 @@ Fixed:
 
 ## Exact next steps (Phase 2, rest)
 
-0. **Step by step:** [docs/ON_SCREEN_CHECKS.md](docs/ON_SCREEN_CHECKS.md) turns items 2 and 3 into 19 checks with exact steps and expected results, every quoted string checked against the code at `236420a`. It also notes where the handover's wording no longer matches the code: DESK-R1 check 5's warnings and refusal do not use the same words, and DESK-23 is now DESK-24 check 2. It also flags one possible bug for check 6: each line checkbox sets an accessibility value, which may stop VoiceOver from saying whether it is ticked. On 2026-12-08, Part 4 added 6 checks of the answer panel (PANEL.1–6), written against `5103782`, and logout moved to Part 5.
-1. **The answer panel** (steps 1–4 are done): the owner's six on-screen checks, Part 4 of the checklist. Record the results here, and fix what they find, DESK-25 included if it shows.
+0. **Step by step:** [docs/ON_SCREEN_CHECKS.md](docs/ON_SCREEN_CHECKS.md) turns items 2 and 3 into 19 checks with exact steps and expected results, every quoted string checked against the code at `236420a`. It also notes where the handover's wording no longer matches the code: DESK-R1 check 5's warnings and refusal do not use the same words, and DESK-23 is now DESK-24 check 2. It also flags one possible bug for check 6: each line checkbox sets an accessibility value, which may stop VoiceOver from saying whether it is ticked. On 2026-12-08, Part 4 added 6 checks of the answer panel (PANEL.1–6), written against `5103782`, and logout moved to Part 5. On 2026-12-09, Part 4 gained a note on what tests now cover and PANEL.7 (VoiceOver and selecting a line), against `5d93d96`.
+1. **The answer panel** (steps 1–4 are done, and the automated checks of 2026-12-09): the owner's seven on-screen checks, Part 4 of the checklist, on a bundle built from `5d93d96` or later. `dist/` holds one built from `76060e8`, without the DESK-26 fix, so rebuild it first. Record the results here, and fix what they find, DESK-25 included if it shows. If the owner prefers VoiceOver users to keep selecting within a transcript line (PANEL.7 step 7 shows whether they lost it), replace the DESK-26 fix with visible text (see "Last completed task").
 2. **DESK-R1, the rest** (steps 1–7 are done): check 1 passes (2026-12-08). Checks 2–7 of the review card are paused at the owner's request. Check 1 left three lines, all ticked, and check 2 step 4 needs an unticked one, so play more speech before check 2. Record the results here, and fix what they find.
 3. **Owner checks on screen:** INFE-1 (Part 3 of the checklist), then DESK-24 check 6 (logout, Part 5) last. DESK-24 checks 1–5 and 7 and DESK-23 are done (see "DESK-24 on-screen checks 1–5 and 7").
 4. **Not checked on screen, and needing setup:** the DESK-22 alert (needs a profile saved under another vault key) and the longer cloud route label (needs a cloud endpoint and key).
@@ -912,3 +958,4 @@ Fixed:
 | 2026-12-04 | Claude Code | At the owner's request, removed unnecessary things after verifying each: five pieces of dead code (`8f60a22`–`34bf835`), the benchmark broken since CRIT-2 fixed, with a compile-only check (`5a84e0c`), and a stale README sentence (`f40c13a`), each built, tested and pushed on its own. In the git-ignored scratch, scanned 49 clones and had an independent 3-agent check confirm it. Deleted only their build output (9.69 GB), keeping every clone, log, record and the 8 probe files found in build folders. Pinned 21 unprotected commits with local `refs/archive/` refs. A fresh clone of `main` built from source and passed (303 passed, 6 skipped, 0 failed). |
 | 2026-12-04 to 2026-12-06 | Claude Code | Guided the owner through DESK-24 on-screen checks 1–5 and 7 and compared each with the macOS log: all pass, with check 4's cases B–H and parts of checks 2, 5 and 7 owner-reported only. Recorded the results in the checklist (`904156a`, `614aee6`) and the findings (low-contrast confirm button, CPU while full screen on another Space, audio input restarts, the unobvious spoken-question step). No code changed. |
 | 2026-12-08 | Claude Code | Guided the owner through DESK-R1 on-screen check 1: pass; the owner then paused checks 2–7. At the owner's request, added a floating answer panel in five planned steps, declining a version hidden from screen capture (no-concealment rule): a source check that no window is hidden (`ad98717`), the panel window (`bb1922e`, 9 of 9 mutants) and its content (`5103782`, 14 of 15 mutants and one equivalent, although its message says 15), the last two each with an independent review, all three pushed, then the documents and Part 4 of the checklist. 23 panel tests pass with the opt-in ones; full suite 333 tests, 325 passed, 8 skipped, 0 failed. Not checked on screen yet. Codex's uncommitted row and test left untouched. |
+| 2026-12-09 | Claude Code | At the owner's request ("Automate what's possible"), after the log showed no sign that PANEL.1's panel was ever opened, automated what can be checked of the answer panel without a person, in three approved steps: window tests (`be35f06`), accessibility tests of its text and buttons with the DESK-26 fix they found (`eae7c8f`, `5d93d96`), and this record. Steps 1 and 2 each had a mutation check, an independent review with rechecks, and the full suite (at the end 341 tests, 331 passed, 10 skipped, 0 failed); the record had a review. The three code commits are pushed. Activation, clicks, other desktops, VoiceOver and a real relaunch still need the owner (PANEL.1–7). Codex's uncommitted row and test left untouched. |
