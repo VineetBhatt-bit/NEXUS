@@ -140,9 +140,9 @@ These are not made by a coding agent. Each phase that depends on one says so.
   - compact and expanded layouts
 - **macOS integration:**
   - menu bar extra for quick capture and status
-  - floating answer panel over other apps: done in code (`ad98717`–`5103782`), visible in shares and recordings, not yet checked on screen (docs/ON_SCREEN_CHECKS.md, Part 4)
+  - floating answer panel over other apps: done in code (`ad98717`–`5103782`), visible in shares and recordings; window and accessibility tests and the DESK-26 fix in `be35f06`–`5d93d96`; not yet checked on screen (docs/ON_SCREEN_CHECKS.md, Part 4)
   - configurable keyboard shortcuts
-- **Accessibility:** audit for VoiceOver labels, contrast in light and dark mode, and keyboard navigation.
+- **Accessibility:** audit for VoiceOver labels, contrast in light and dark mode, and keyboard navigation. On macOS 27, read in process, SwiftUI's selectable text dropped a custom accessibility label (DESK-26, found in the answer panel); the panel's tests show how to read the accessibility tree offscreen.
 - **Rendering performance:** incremental Markdown and highlighting while streaming (DESK-7).
 
 ## Phase 9 — Security and privacy
