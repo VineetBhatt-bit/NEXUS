@@ -528,6 +528,35 @@ final class AnswerPanelTests: WorkspaceTestCase {
         XCTAssertTrue(requests.isEmpty, "Pressing the panel's review button sent a request")
     }
 
+    /// With text selection on, SwiftUI puts each line in its private AppKitTextInteractionView,
+    /// which exposed only the line's text. Read in process, the tree gave an unfinished line
+    /// without ", still being heard" (found 2026-12-09, macOS 27). Not yet checked with VoiceOver.
+    func testAnUnfinishedLineIsReadAsStillBeingHeardAndKeepsItsTextSelectionView() throws {
+        let workspace = makeWorkspace()
+        hear(workspace, "How would you design a cache?")
+        hear(workspace, "I would use a heap", from: TranscriptLine.microphone, final: false)
+        let controller = AnswerPanelController()
+        let view = try hostAccessiblePanel(workspace, controller: controller)
+        // The whole tree, so a second element for a line, without the state, would fail too.
+        XCTAssertEqual(readPanel(view), [
+            Element(role: Self.staticText, text: "Capture off", enabled: true, help: nil),
+            Element(role: Self.heading, text: "Transcript", enabled: true, help: nil),
+            Element(role: Self.staticText, text: "System audio: How would you design a cache?", enabled: true,
+                    help: nil),
+            Element(role: Self.staticText, text: "Microphone: I would use a heap, still being heard", enabled: true,
+                    help: nil),
+            Element(role: Self.heading, text: "Answer", enabled: true, help: nil),
+            Element(role: Self.staticText, text: Self.placeholder, enabled: true, help: nil),
+            Element(role: Self.button, text: "Review spoken question…", enabled: false,
+                    help: "Open a review of the newest spoken question in the studio. Nothing is sent."),
+            Element(role: Self.button, text: "Open studio", enabled: true, help: nil),
+        ])
+        // SwiftUI's own name for the view that makes text selectable, seen on macOS 27. If a
+        // later macOS renames it, this fails and needs the new name, not a weaker check.
+        let selectable = view.subviews.filter { String(describing: type(of: $0)) == "AppKitTextInteractionView" }
+        XCTAssertEqual(selectable.count, 2, "The transcript lines lost SwiftUI's text-selection view")
+    }
+
     // MARK: Wiring
 
     private var root: URL {

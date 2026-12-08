@@ -196,10 +196,17 @@ struct AnswerPanelView: View {
                             .foregroundStyle(line.isFinal ? .primary : .secondary)
                             .lineLimit(3)
                             .fixedSize(horizontal: false, vertical: true)
-                            .accessibilityLabel(line.isFinal ? line.rendered : line.rendered + ", still being heard")
+                            .textSelection(.enabled)
+                            // Selectable text drops an accessibility label, so assistive apps get
+                            // this plain text instead, which says whether the line is finished.
+                            // They lose the selectable view's text features, such as selecting
+                            // within the line. The line keeps that view, so selecting with the
+                            // mouse should still work; not yet checked on screen.
+                            .accessibilityRepresentation {
+                                Text(verbatim: line.isFinal ? line.rendered : line.rendered + ", still being heard")
+                            }
                     }
                 }
-                .textSelection(.enabled)
             }
 
             Divider()
