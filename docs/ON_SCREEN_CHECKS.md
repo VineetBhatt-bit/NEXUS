@@ -1,8 +1,8 @@
 # On-screen checks
 
-These are the checks that only a person at the Mac can do in the running app. Unit tests cannot cover them: they need real windows, menus, macOS permission prompts, speech and VoiceOver. They cover DESK-24 (closing and quitting ask first), DESK-23 (closing the studio ends the session), DESK-R1 (the spoken-question review card) and INFE-1 (the local context window).
+These are the checks that only a person at the Mac can do in the running app. Unit tests cannot cover them: they need real windows, menus, macOS permission prompts, speech and VoiceOver. They cover DESK-24 (closing and quitting ask first), DESK-23 (closing the studio ends the session), DESK-R1 (the spoken-question review card), INFE-1 (the local context window) and PANEL (the floating answer panel).
 
-The steps were written on 2026-12-04 against commit `236420a`. Every button title, menu item, alert and message they quote was checked against the code at that commit. macOS's own prompts and system menu items (Quit, Hide, Log Out, the sharing picker, permission dialogs) are not part of the code, so their wording is macOS's. Record each result in the line under the check, and copy the results into HANDOVER.md.
+Parts 1 to 3 and 5 were written on 2026-12-04 against commit `236420a`, and Part 4 on 2026-12-08 against `5103782`. Every button title, menu item, alert and message they quote was checked against the code at its commit. macOS's own prompts and system menu items (Quit, Hide, Log Out, the sharing picker, permission dialogs) are not part of the code, so their wording is macOS's. Record each result in the line under the check, and copy the results into HANDOVER.md.
 
 ## Before you start
 
@@ -13,10 +13,10 @@ The steps were written on 2026-12-04 against commit `236420a`. Every button titl
 - **What counts as session work.** Text in the question box, an answer on screen or still arriving, any answer given this session, the Coding page's problem, code or test cases, a running or finished check, a Mock studio reply or review, a live transcript, or an open spoken-question review. Switches, cloud consent, blank text and a microphone that has heard nothing do not count.
 - **Permissions.** macOS asks only when you use a capture control, never at launch. "Start mic" asks for Microphone, then Speech Recognition. "Choose window or display…" opens the macOS sharing picker. The build is signed ad hoc, so after a rebuild macOS may ask again. If a prompt does not appear, open the "macOS capture permissions" section on the Live session page and use the Settings link on the matching row, or check NEXUS AI under System Settings → Privacy & Security → Microphone, Speech Recognition, and Screen & System Audio Recording.
 - **On-device speech.** Install on-device dictation for the language you speak (System Settings → Keyboard → Dictation). Without it, no transcript appears.
-- **Ollama.** Parts 2 and 3 need Ollama running on 127.0.0.1:11434. On this Mac the only local model is `qwen3-coder:30b` (about 18 GB), which swaps heavily on 24 GB. Close other heavy apps, and keep the Colima VM stopped. Part 1 needs no model: do not click "Generate answer" there.
+- **Ollama.** Parts 2 and 3, and check 4 of Part 4, need Ollama running on 127.0.0.1:11434. On this Mac the only local model is `qwen3-coder:30b` (about 18 GB), which swaps heavily on 24 GB. Close other heavy apps, and keep the Colima VM stopped. Part 1 needs no model: do not click "Generate answer" there.
 - **Playing an interviewer.** NEXUS AI never captures its own audio and is not offered in the sharing picker, so play the question from another app, for example `say "How would you design a URL shortener?"` in Terminal. Pause between sentences: each pause starts a new transcript line. Use headphones while the microphone is on.
 - **No real cloud provider.** No provider key is configured, and none is needed. DESK-R1 check 5 uses the dummy endpoint `https://example.invalid/v1/chat/completions` with an empty Model ID. Do not click "Save provider", do not tick "Update Keychain credential", and do not enter a key.
-- **Order.** Do the parts in order. Part 4 logs you out of macOS, so save your work in every app first and do it last.
+- **Order.** Within a part, do the checks in order. Part 4 can be done before the rest of Parts 2 and 3. Part 5 logs you out of macOS, so save your work in every app first and do it last.
 
 ## Part 1: closing and quitting (DESK-24, DESK-23)
 
@@ -596,7 +596,174 @@ Expected:
 
 Result: ☐ pass ☐ fail. What you saw:
 
-## Part 4: log out (last)
+## Part 4: the floating answer panel (PANEL)
+
+The answer panel is a small window that shows the capture indicator, the newest four transcript lines and the Live page's answer, above other apps and on every Space. It sends nothing. These checks were written on 2026-12-08 against commit `5103782`, and every string they quote from the app was checked against the code at that commit. Use a bundle built from `5103782` or later: its `Contents/Resources/SOURCE.txt` names the commit.
+
+The panel's settings, content and closing rules are covered by mocked tests, and two opt-in tests show it on screen: one checks that the window server reports it as capturable, the other renders it in light and dark. Nothing below has been seen on screen yet. Checks 1, 2, 5 and 6 need no model. Check 3 needs capture, set up as in DESK-R1 check 1. Check 4 loads `qwen3-coder:30b` (about 18 GB).
+
+### PANEL.1: Open the panel; it floats without taking focus
+
+Steps:
+
+1. Open NEXUS AI. Choose Session > Show Answer Panel, or press Option-Command-P.
+2. Read the panel.
+3. Click a window of another app, for example Finder. Then click the panel's "Transcript" heading. Look at the menu bar.
+4. Click the panel's "Open studio" button once.
+5. Click the other app's window again. If you use more than one desktop, switch to another one (Control-Right Arrow) and back.
+6. Drag the panel somewhere else and make it larger. Close it with its red close button.
+7. Click the studio window, then choose Session > Show Answer Panel again.
+8. Switch macOS to Dark (System Settings > Appearance), read the panel, then switch back.
+
+Expected:
+
+- Step 2: a small window titled "NEXUS AI · Answer panel", centred on first use. It shows "Capture off", the heading "Transcript" with "Nothing heard yet.", the heading "Answer" with "Live answers appear here. Review a spoken question in the studio to get one.", a greyed-out "Review spoken question…" button, and "Open studio".
+- Step 3: the panel stays above the other app's windows. After you click the panel, the menu bar still shows the other app's name: NEXUS AI does not become active.
+- Step 4: one click is enough. The studio comes to the front and the menu bar says NEXUS AI.
+- Step 5: the panel stays above the other app, and it is on the other desktop too.
+- Step 6: no dialog appears.
+- Step 7: the panel reopens where you left it, at the size you gave it.
+- Step 8: every word is readable in both appearances, including "Capture off".
+
+Notes:
+
+- Uncertain: whether one click is enough while another app is active. If the first click only brings the panel forward and a second click is needed, record that.
+- Session > Show Answer Panel and Option-Command-P work only while NEXUS AI is the active app. That is why step 7 clicks the studio first.
+- An offscreen render could not draw the glass behind "Capture off" in Dark, so its contrast can only be judged here.
+
+Result: ☐ pass ☐ fail. What you saw:
+
+### PANEL.2: Over a full-screen app, and a minimised studio
+
+Steps:
+
+1. Show the panel. Open another app, for example Notes, and click its green button to make it full screen.
+2. Look for the panel over the full-screen app.
+3. Leave full screen. Click the studio's yellow button to minimise it.
+4. Click the panel's "Open studio" button.
+
+Expected:
+
+- Step 2: uncertain. The panel is set to join every Space and to be allowed beside full-screen apps, but macOS decides whether it is drawn there. Record what you see; either result is useful.
+- Step 4: the studio comes back from the Dock to the front.
+
+Notes:
+
+- If the panel is missing in step 2, check whether it is back when you leave full screen.
+
+Result: ☐ pass ☐ fail. What you saw:
+
+### PANEL.3: The live transcript, and a review from the panel
+
+Steps:
+
+1. Show the panel. In the studio, click "Live session".
+2. Look at the panel's "Review spoken question…" button.
+3. Tick "I have consent to capture this session and use live assistance." and "Include system audio". Click "Choose window or display…" and choose the whole display that the panel is on, as in DESK-R1 check 1, steps 2 to 8.
+4. In Terminal, play a question with pauses, for example: `say "Thanks for joining."`, then `say "How would you design a URL shortener? Think about how you would store the links, how you would make the short codes, and how you would handle a very large number of visits."`
+5. Watch the panel's Transcript while the second clip plays.
+6. Click the studio window. Hold the pointer over the panel's "Review spoken question…" until its tooltip appears.
+7. Click a window of another app so that NEXUS AI is not in front. Click the panel's "Review spoken question…".
+8. In the studio's "Spoken question" card, add a word to "Question to answer".
+9. Click a window of another app again, then the panel's button, which now reads "Show review".
+
+Expected:
+
+- Step 2: the button is greyed out, because consent is off and nothing has been heard.
+- Step 3: the panel's indicator changes to "Capturing".
+- Step 5: lines appear in the panel as "System audio: …", oldest at the top, newest at the bottom, at most four. A line still being heard is grey and turns to normal text once it is final. The lines match the studio's "Live transcript" box.
+- Step 6: the button is no longer greyed out. Its tooltip reads "Open a review of the newest spoken question in the studio. Nothing is sent."
+- Step 7: the studio comes to the front on the Live session page, with the "Spoken question" card as described in DESK-R1 check 1. Nothing is sent: no Response card appears and the panel shows no "Generating". The panel's button now reads "Show review".
+- Step 9: the studio comes to the front with the same card. Your added word is still there. Nothing is sent.
+
+Notes:
+
+- The panel only opens or shows the review. Answering stays in the studio's card, and the panel binds no keyboard shortcut, so Command-Return still belongs to the studio.
+- If you untick consent, the open review is discarded and the panel's button is greyed out again.
+- Uncertain: macOS may not show tooltips for an app that is not active, which is why step 6 clicks the studio first.
+
+Result: ☐ pass ☐ fail. What you saw:
+
+### PANEL.4: The Live answer in the panel
+
+Steps:
+
+1. Continue from check 3. In the studio's card, click "Answer spoken question".
+2. Watch the panel until the answer finishes.
+3. Click the panel's "Copy answer", then paste into a new TextEdit document.
+4. Click the card's "Answer again". While the answer is still arriving, click "Cancel" in the studio's Response card.
+5. Optional: in the Coding workspace, type a short problem under "Problem statement and constraints" and click "Generate solution". Watch the panel. When it finishes, click "Live session", click the card's "Answer again" and let that answer finish, so that check 5 has a Live answer in the panel.
+6. Unload the model: `curl -s http://127.0.0.1:11434/api/generate -d '{"model":"qwen3-coder:30b","keep_alive":0}'`
+
+Expected:
+
+- Step 2: the panel shows a spinner and "Generating" at the top, the same route label as the studio's Response card next to "Answer", "Thinking…" until text arrives, and then the answer as it streams. The text matches the studio's Response card, except that the panel shows code as plain text with its ``` fence and language lines, where the studio draws a code block.
+- Step 3: "Copy answer" appears once the answer has finished. It reads "Copied" briefly, and the pasted text is the whole answer.
+- Step 4: the panel keeps the text that arrived, shows "This answer stopped before it finished. The studio says why." in orange, and its button reads "Copy partial answer". The studio's message strip reads "Cancelled. Displayed text may be partial."
+- Step 5: the panel shows no Coding answer. Its Answer area shows "Live answers appear here. Review a spoken question in the studio to get one." while the Coding answer runs and after it.
+
+Notes:
+
+- Loading the model swaps heavily on this Mac. Close other heavy apps first and keep the Colima VM stopped.
+- If the answer finishes before you can cancel, play a longer question and try again.
+
+Result: ☐ pass ☐ fail. What you saw:
+
+### PANEL.5: Seen in screenshots, recordings and shares
+
+Steps:
+
+1. With the panel showing the Live answer from check 4, press Shift-Command-3 to take a picture of the whole screen. Open it from the Desktop.
+2. Press Shift-Command-5, choose "Record Entire Screen", record a few seconds with the panel in view, and stop with the stop button in the menu bar. Open the recording.
+3. Press Shift-Command-4, then Space, and click a window of another app, for example Finder. Open that picture.
+4. Optional, only with a meeting app you already use and the agreement of whoever joins: share the display the panel is on and ask whether they see the panel. Then share only another app's window and ask again.
+5. Keep sharing the whole display from check 3, and make sure the panel is on that display. On the studio's Live session page, with "Analysis region" set to "Full" and the panel showing an answer, read the screen text in the box under "Analysis region".
+6. Delete the pictures and the recording if they show anything private.
+
+Expected:
+
+- Steps 1 and 2: the panel and its text are in the picture and in the recording.
+- Step 3: the picture shows only the window you clicked, without the panel. Capturing a single window leaves out every other window; this is not concealment.
+- Step 4: the whole-screen share shows the panel; the single-window share does not.
+- Step 5: unknown. Record whether the panel's text appears in NEXUS AI's own screen text. Look for text that only the panel shows, such as its "Open studio" button or its title, because the studio shows the same answer and transcript. Record too whether the studio's own text appears. If NEXUS AI reads its own windows, attaching screen text to a question would send earlier answers and transcript lines back to the model as screen evidence.
+
+Notes:
+
+- macOS's own screenshot tool is enough for steps 1 to 3; no other app is needed.
+
+Result: ☐ pass ☐ fail. What you saw:
+
+### PANEL.6: Closing and quitting with the panel open
+
+Steps:
+
+1. Show the panel. In the studio, click "Live session" and type a question.
+2. Close the panel with its red close button. Click the studio, then choose Session > Show Answer Panel.
+3. Click the studio's red close button. Click "Cancel".
+4. Press Command-Q. Click "Cancel".
+5. Minimise the studio with its yellow button and click a window of another app, so that only the panel is in view. Control-click the NEXUS AI icon in the Dock and choose "Quit". Click "Cancel". Restore the studio from the Dock.
+6. Click the studio's red close button, then click "End session and close".
+7. Open NEXUS AI again.
+8. Choose Session > Show Answer Panel.
+
+Expected:
+
+- Step 2: no dialog when the panel closes. Your question stays in the studio.
+- Step 3: the dialog "Close the studio and end this session?" with "End session and close" and "Cancel". After Cancel, the studio, the panel and your question stay.
+- Step 4: the dialog "Quit NEXUS AI and end this session?" with "End session and quit" and "Cancel". After Cancel, both windows and your question stay.
+- Step 5: the quit dialog appears. NEXUS AI may come to the front, or its Dock icon may bounce once; click it to see the dialog. After Cancel, everything stays.
+- Step 6: the studio and the panel both close, and the app quits with no second dialog.
+- Step 7: only the studio opens. The panel does not reopen at launch.
+- Step 8: the panel opens where you last left it, at the same size.
+
+Notes:
+
+- These steps recheck some paths of DESK-24 checks 2, 4 and 7 with the panel open (closing the studio, Command-Q, a Dock Quit while inactive, relaunch), because the panel is a new window in those paths. They do not repeat those checks in full.
+- Step 6 relies on macOS quitting the app when its last window closes. If the app keeps running with no window, record it.
+
+Result: ☐ pass ☐ fail. What you saw:
+
+## Part 5: log out (last)
 
 ### DESK-24.6: Log out with work (do this last)
 
