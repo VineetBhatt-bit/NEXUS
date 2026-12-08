@@ -75,6 +75,7 @@ struct StudioWindow: View {
     @EnvironmentObject var studio: Workspace
     /// Closed when the studio closes, so the session ends in one place (DESK-23).
     var answerPanel: AnswerPanelController?
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         let capturing = studio.capture.isMicrophoneActive
@@ -210,6 +211,15 @@ struct StudioWindow: View {
         }
         .tint(Color(red: 0.24, green: 0.46, blue: 0.40))
         .task { await studio.bootstrap() }
+        // The answer panel's buttons bring this window forward. The panel never takes focus,
+        // so the app is activated first.
+        .onAppear {
+            let open = openWindow
+            panel?.showStudio = {
+                NSApp.activate()
+                open(id: "studio")
+            }
+        }
         // Closing this window ends the session, after asking when it has work (DESK-23,
         // DESK-24), and closes the answer panel. Closing Settings or the panel does neither.
         .background(StudioCloseObserver(onClose: {
