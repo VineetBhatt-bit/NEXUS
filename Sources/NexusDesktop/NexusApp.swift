@@ -34,6 +34,7 @@ struct NexusApp: App {
                     .environmentObject(studio)
                     .padding(24)
             }
+            .background(NexusTheme.canvas)
             .frame(width: 540, height: 420)
         }
     }
@@ -83,20 +84,7 @@ struct StudioWindow: View {
 
         NavigationSplitView {
             VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 10) {
-                    Insignia()
-                        .frame(width: 30, height: 30)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text("NEXUS AI")
-                            .font(.system(size: 14, weight: .semibold))
-                        Text("Interview studio")
-                            .font(.system(size: 11))
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                .padding(.horizontal, 18)
-                .padding(.top, 14)
-                .padding(.bottom, 12)
+                sidebarBrand
 
                 Button {
                     studio.page = .models
@@ -105,7 +93,7 @@ struct StudioWindow: View {
                 }
                 .buttonStyle(.plain)
                 .help("Show the local models")
-                .padding(.horizontal, 14)
+                .padding(.horizontal, Self.sidebarInset)
                 .padding(.bottom, 8)
 
                 List(selection: Binding<Page?>(
@@ -121,7 +109,7 @@ struct StudioWindow: View {
             .navigationSplitViewColumnWidth(min: 185, ideal: 212, max: 255)
         } detail: {
             ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
+                VStack(alignment: .leading, spacing: 24) {
                     if studio.page != .dashboard {
                         PageHeader(page: studio.page)
                     }
@@ -142,23 +130,13 @@ struct StudioWindow: View {
                     }
 
                     if !studio.message.isEmpty {
-                        HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            Image(systemName: "info.circle")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                            Text(studio.message)
-                                .font(.callout)
-                                .foregroundStyle(.secondary)
-                                .textSelection(.enabled)
-                        }
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 10)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .wellBackground(cornerRadius: 10)
+                        messageStrip
                     }
                 }
                 .frame(maxWidth: 1080, alignment: .leading)
-                .padding(26)
+                // StudioRenderTests and the narrow-window checks assume 26 points each side.
+                .padding(.horizontal, 26)
+                .padding(.vertical, 24)
                 .frame(maxWidth: .infinity)
             }
             .background(NexusTheme.canvas)
@@ -230,6 +208,48 @@ struct StudioWindow: View {
                 .padding(.vertical, 2)
         }
     }
+
+    /// How far the mark and the model box sit from the sidebar's leading edge. The sidebar's
+    /// section headings start 14 points in (measured on the studio's screenshots), so the three
+    /// share one edge.
+    private static let sidebarInset: CGFloat = 14
+
+    /// The app mark, name and subtitle at the top of the sidebar, read as one element.
+    private var sidebarBrand: some View {
+        HStack(spacing: 10) {
+            Insignia()
+                .frame(width: 30, height: 30)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("NEXUS AI")
+                    .font(.system(size: 14, weight: .semibold))
+                Text("Interview studio")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .padding(.horizontal, Self.sidebarInset)
+        .padding(.vertical, 12)
+    }
+
+    /// App messages, including refusals, at the bottom of every page. Primary text on a card, so
+    /// a refusal or an error reads as clearly as the page above it.
+    private var messageStrip: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: "info.circle")
+                .font(.system(size: 12))
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            Text(studio.message)
+                .font(.callout)
+                .foregroundStyle(.primary)
+                .textSelection(.enabled)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .surfaceCard(cornerRadius: 12)
+    }
 }
 
 // MARK: - Sidebar status
@@ -239,15 +259,14 @@ struct SidebarStatusBar: View {
     @ObservedObject var studio: Workspace
 
     var body: some View {
-        let model = studio.models.first
-        HStack(spacing: 7) {
+        let modelName = studio.models.first?.name
+        // The dot and the spinner line up with the first line of text, also when it wraps.
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
             Circle()
-                .fill(model == nil ? NexusTheme.warning : NexusTheme.accent)
+                .fill(modelName == nil ? NexusTheme.warning : NexusTheme.accent)
                 .frame(width: 6, height: 6)
-            Text(model.map { model in
-                let short = model.name.components(separatedBy: ":").first ?? model.name
-                return short.count > 20 ? String(short.prefix(18)) + "…" : short
-            } ?? (studio.modelStatus.isEmpty ? "No model" : studio.modelStatus))
+                .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 3.5 }
+            Text(title(modelName: modelName))
                 .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(.secondary)
                 .lineLimit(2)
@@ -256,12 +275,22 @@ struct SidebarStatusBar: View {
             if studio.busy {
                 ProgressView()
                     .controlSize(.mini)
+                    .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 3.5 }
                     .help("An answer is being generated")
             }
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
         .wellBackground(cornerRadius: 8)
+    }
+
+    /// The model's name without its tag, shortened to fit; or why there is no model.
+    private func title(modelName: String?) -> String {
+        guard let modelName else {
+            return studio.modelStatus.isEmpty ? "No model" : studio.modelStatus
+        }
+        let short = modelName.components(separatedBy: ":").first ?? modelName
+        return short.count > 20 ? String(short.prefix(18)) + "…" : short
     }
 }
 
@@ -272,18 +301,35 @@ struct PageHeader: View {
     let page: Page
 
     var body: some View {
+        StudioPageTitle(page.rawValue) {
+            if !page.summary.isEmpty {
+                Text(page.summary)
+            }
+        }
+    }
+}
+
+/// The large title at the top of a page, read as a heading, and a secondary line under it. The
+/// Dashboard and every other page use it, so titles look the same and sit in the same place.
+struct StudioPageTitle<Subtitle: View>: View {
+    let title: String
+    let subtitle: Subtitle
+
+    init(_ title: String, @ViewBuilder subtitle: () -> Subtitle) {
+        self.title = title
+        self.subtitle = subtitle()
+    }
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(page.rawValue)
+            Text(title)
                 .font(.system(size: 26, weight: .bold))
                 .tracking(-0.3)
                 .accessibilityAddTraits(.isHeader)
-            if !page.summary.isEmpty {
-                Text(page.summary)
-                    .font(.system(size: 13))
-                    .foregroundStyle(.secondary)
-            }
+            subtitle
+                .font(.system(size: 13))
+                .foregroundStyle(.secondary)
         }
-        .padding(.bottom, 2)
     }
 }
 
