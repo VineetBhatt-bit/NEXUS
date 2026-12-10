@@ -56,11 +56,7 @@ struct SpokenQuestionCard: View {
             note("Suggested from the transcript, usually the interviewer's newest question. Edit it if it "
                  + "was misheard. It is saved with the answer when history is on.")
             if review.sentQuestion != review.question.trimmingCharacters(in: .whitespacesAndNewlines) {
-                iconRow("exclamationmark.triangle", tint: NexusTheme.warning) {
-                    Text(verbatim: "Will be sent as: " + review.sentQuestion)
-                        .font(.caption)
-                        .foregroundStyle(NexusTheme.warning)
-                }
+                WarningCallout("Will be sent as: " + review.sentQuestion)
             }
         }
     }
@@ -97,7 +93,8 @@ struct SpokenQuestionCard: View {
             .foregroundStyle(.secondary)
         let words = Text(verbatim: line.text)
             .font(.callout)
-            .foregroundStyle(leftOut ? .tertiary : .primary)
+            // Not greyed out: the words must stay readable, and the tag says they were left out.
+            .foregroundStyle(.primary)
         return HStack(alignment: .firstTextBaseline, spacing: 8) {
             Toggle(isOn: selection(for: line.id)) {
                 EmptyView()
@@ -214,19 +211,7 @@ struct SpokenQuestionCard: View {
     @ViewBuilder private var sharingWarnings: some View {
         let warnings = studio.spokenSharingWarnings
         if !warnings.isEmpty {
-            VStack(alignment: .leading, spacing: 6) {
-                ForEach(warnings, id: \.self) { text in
-                    Label(text, systemImage: "exclamationmark.triangle")
-                        .font(.callout)
-                        .foregroundStyle(NexusTheme.warning)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            .padding(12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(NexusTheme.warning.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(NexusTheme.warning.opacity(0.25), lineWidth: 1))
+            WarningCallout(warnings)
         }
     }
 
@@ -316,9 +301,10 @@ struct SpokenQuestionCard: View {
             .accessibilityAddTraits(.isHeader)
     }
 
+    /// Privacy-relevant guidance, so at callout size rather than caption size.
     private func note(_ text: String) -> some View {
         Text(text)
-            .font(.caption)
+            .font(.callout)
             .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: Self.readableWidth, alignment: .leading)
@@ -341,8 +327,8 @@ struct SpokenQuestionCard: View {
     /// A line's tag: "Question" in the accent colour, the others neutral. The words are the tag.
     private func tag(_ text: String, tint: Color? = nil) -> some View {
         Text(text)
-            .font(.system(size: 11, weight: tint == nil ? .regular : .semibold))
-            .foregroundStyle(tint.map { AnyShapeStyle($0) } ?? AnyShapeStyle(.secondary))
+            .font(.system(size: 11, weight: tint == nil ? .medium : .semibold))
+            .foregroundStyle(tint.map { AnyShapeStyle($0) } ?? AnyShapeStyle(.primary))
             .padding(.horizontal, 6)
             .padding(.vertical, 1)
             .pillBackground(tint: tint)

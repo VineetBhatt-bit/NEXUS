@@ -109,7 +109,7 @@ struct StudioWindow: View {
             .navigationSplitViewColumnWidth(min: 185, ideal: 212, max: 255)
         } detail: {
             ScrollView {
-                VStack(alignment: .leading, spacing: 24) {
+                VStack(alignment: .leading, spacing: NexusTheme.cardSpacing) {
                     if studio.page != .dashboard {
                         PageHeader(page: studio.page)
                     }
@@ -145,16 +145,8 @@ struct StudioWindow: View {
             .toolbar {
                 ToolbarItem(placement: .navigation) {
                     if studio.busy {
-                        HStack(spacing: 6) {
-                            AIThinkingDots()
-                            Text("Generating")
-                                .font(.system(size: 12, weight: .medium))
-                                .foregroundStyle(NexusTheme.accent)
-                        }
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 4)
-                        .pillBackground(tint: NexusTheme.accent)
-                        .transition(.opacity)
+                        GeneratingIndicator()
+                            .transition(.opacity)
                     }
                 }
                 // A status, not a button: on macOS 26 and later it stays out of the glass background

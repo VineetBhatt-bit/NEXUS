@@ -6,7 +6,7 @@ struct Dashboard: View {
     @EnvironmentObject var studio: Workspace
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 24) {
+        VStack(alignment: .leading, spacing: NexusTheme.cardSpacing) {
             header
             hero
             shortcuts
@@ -89,14 +89,9 @@ struct Dashboard: View {
                 .secondaryActionButton()
                 .transition(.opacity)
 
-                HStack(spacing: 6) {
-                    AIThinkingDots()
-                    Text("Generating")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(NexusTheme.accent)
-                }
-                .padding(.leading, 4)
-                .transition(.opacity)
+                GeneratingIndicator(inPill: false)
+                    .padding(.leading, 4)
+                    .transition(.opacity)
             }
         }
     }

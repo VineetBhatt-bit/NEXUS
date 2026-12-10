@@ -10,6 +10,9 @@ import SwiftUI
 /// and selection. Every token adapts to the appearance, and fills and borders get stronger when
 /// Increase Contrast is on.
 enum NexusTheme {
+    /// The space between a page's header, its cards and the message strip.
+    static let cardSpacing: CGFloat = 20
+
     /// The one accent, NEXUS green: positive states, selection, and the control tint. Dark enough in
     /// Light for 11-point text on a tinted pill.
     static let accent = adaptive(light: NSColor(red: 0.0, green: 0.44, blue: 0.28, alpha: 1),
@@ -112,6 +115,17 @@ extension View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         return background(NexusTheme.well, in: shape)
             .overlay(shape.strokeBorder(NexusTheme.hairline, lineWidth: 1))
+    }
+
+    /// The system focus ring colour as a border over a field drawn in a well, while it has
+    /// keyboard focus. The well's own background draws none.
+    func wellFocusRing(_ focused: Bool, cornerRadius: CGFloat = 8) -> some View {
+        overlay {
+            if focused {
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .strokeBorder(Color(nsColor: .keyboardFocusIndicatorColor), lineWidth: 2)
+            }
+        }
     }
 
     /// A small capsule behind status text, badges and chips. A tint colours it faintly.
@@ -370,5 +384,101 @@ struct CaptureIndicator: View {
                                                     lineWidth: 1))
             }
         }
+    }
+}
+
+// MARK: - Warnings
+
+/// Warnings in one faintly orange box: each a triangle and its words in primary text, then an
+/// optional action. The triangle and the words carry the meaning; the colour repeats it.
+/// Assistive apps hear "Warning:" before each, which the triangle says to the eye.
+struct WarningCallout<Action: View>: View {
+    let texts: [String]
+    @ViewBuilder var action: Action
+
+    init(_ text: String, @ViewBuilder action: () -> Action = { EmptyView() }) {
+        self.init([text], action: action)
+    }
+
+    init(_ texts: [String], @ViewBuilder action: () -> Action = { EmptyView() }) {
+        self.texts = texts
+        self.action = action()
+    }
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(Array(texts.enumerated()), id: \.offset) { _, text in
+                Label {
+                    Text(text)
+                        .foregroundStyle(.primary)
+                        .fixedSize(horizontal: false, vertical: true)
+                } icon: {
+                    Image(systemName: "exclamationmark.triangle")
+                        .foregroundStyle(NexusTheme.warning)
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Warning: " + text)
+            }
+            if Action.self != EmptyView.self {
+                action
+                    .padding(.leading, 28)
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(NexusTheme.warning.opacity(0.08), in: shape)
+        .overlay(shape.strokeBorder(NexusTheme.warning.opacity(0.3), lineWidth: 1))
+    }
+}
+
+// MARK: - Fields
+
+/// A text field in a well, like the studio's other inputs, as wide as its container allows, with
+/// the system focus ring colour as a border while it has keyboard focus.
+struct WellFieldStyle: ViewModifier {
+    @FocusState private var focused: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .textFieldStyle(.plain)
+            .focused($focused)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .wellBackground(cornerRadius: 8)
+            .wellFocusRing(focused)
+    }
+}
+
+// MARK: - Generating
+
+/// The thinking dots and words, "Generating" unless given others, in the accent colour, while an
+/// answer is generated. In a pill in the toolbar, the answer panel and the Response card's route
+/// badge; plain beside the Dashboard's Stop button.
+struct GeneratingIndicator: View {
+    var text = "Generating"
+    var inPill = true
+
+    var body: some View {
+        let label = HStack(spacing: 6) {
+            AIThinkingDots()
+            Text(verbatim: text)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(NexusTheme.accent)
+        }
+        Group {
+            if inPill {
+                label
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                    .pillBackground(tint: NexusTheme.accent)
+            } else {
+                label
+            }
+        }
+        // The dots are hidden from assistive apps, so other words need "Generating" said for them.
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(text == "Generating" ? text : "Generating, " + text)
     }
 }

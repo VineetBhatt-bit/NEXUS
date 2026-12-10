@@ -10,7 +10,7 @@ struct SettingsPanel: View {
     @State private var editKey = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: NexusTheme.cardSpacing) {
             switch page {
             case .models:
                 modelsPage
@@ -212,7 +212,7 @@ struct SettingsPanel: View {
     private func fieldRow<Field: View>(_ label: String, @ViewBuilder field: () -> Field) -> some View {
         HStack(spacing: 16) {
             Text(label)
-                .font(.callout.weight(.medium))
+                .font(.subheadline.weight(.medium))
                 .foregroundStyle(.secondary)
                 .frame(width: Self.fieldLabelWidth, alignment: .leading)
             field()
@@ -473,38 +473,6 @@ private struct Footnote: View {
     }
 }
 
-/// A warning in a faintly orange box: a triangle, the words in primary text, and an optional action.
-/// The triangle and the words carry the meaning; the colour repeats it.
-private struct WarningCallout<Action: View>: View {
-    let text: String
-    @ViewBuilder var action: Action
-
-    init(_ text: String, @ViewBuilder action: () -> Action = { EmptyView() }) {
-        self.text = text
-        self.action = action()
-    }
-
-    var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
-        VStack(alignment: .leading, spacing: 10) {
-            Label {
-                Text(text)
-                    .foregroundStyle(.primary)
-                    .fixedSize(horizontal: false, vertical: true)
-            } icon: {
-                Image(systemName: "exclamationmark.triangle")
-                    .foregroundStyle(NexusTheme.warning)
-            }
-            action
-                .padding(.leading, 28)
-        }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(NexusTheme.warning.opacity(0.08), in: shape)
-        .overlay(shape.strokeBorder(NexusTheme.warning.opacity(0.3), lineWidth: 1))
-    }
-}
-
 /// A label on the left and its value on the right in secondary text, read as one element.
 private struct SpreadLabeledContentStyle: LabeledContentStyle {
     func makeBody(configuration: Configuration) -> some View {
@@ -516,27 +484,5 @@ private struct SpreadLabeledContentStyle: LabeledContentStyle {
                 .textSelection(.enabled)
         }
         .accessibilityElement(children: .combine)
-    }
-}
-
-/// A text field in a well, like the studio's other inputs, as wide as the card allows, with the
-/// system focus ring colour as a border while it has keyboard focus.
-private struct WellFieldStyle: ViewModifier {
-    @FocusState private var focused: Bool
-
-    func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
-        content
-            .textFieldStyle(.plain)
-            .focused($focused)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 7)
-            .wellBackground(cornerRadius: 8)
-            .overlay {
-                if focused {
-                    shape.strokeBorder(Color(nsColor: .keyboardFocusIndicatorColor), lineWidth: 2)
-                }
-            }
     }
 }

@@ -73,17 +73,14 @@ struct ResponsePanel: View {
             Card("Response") {
                 responseHeader
 
+                // The route badge above shows the thinking dots, so no spinner here.
                 if studio.busy && studio.answer.isEmpty {
-                    HStack(spacing: 10) {
-                        ProgressView()
-                            .controlSize(.small)
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("Thinking through your request…")
-                                .font(.callout.weight(.medium))
-                            Text("Streaming tokens from \(studio.route.isEmpty ? "selected model" : studio.route)")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Thinking through your request…")
+                            .font(.callout.weight(.medium))
+                        Text("Streaming tokens from \(studio.route.isEmpty ? "selected model" : studio.route)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                     }
                     .padding(.vertical, 4)
                     .transition(.opacity)
@@ -129,22 +126,15 @@ struct ResponsePanel: View {
     private var routeBadge: some View {
         Group {
             if studio.busy {
-                HStack(spacing: 6) {
-                    AIThinkingDots()
-                    Text(studio.route.isEmpty ? "Selecting model…" : studio.route)
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(NexusTheme.accent)
-                }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 4)
-                .pillBackground(tint: NexusTheme.accent)
+                GeneratingIndicator(text: studio.route.isEmpty ? "Selecting model…" : studio.route)
             } else {
                 HStack(spacing: 6) {
                     Image(systemName: "checkmark.circle.fill")
                         .foregroundStyle(NexusTheme.accent)
                         .font(.caption)
+                    // The same size as the busy badge's words, so the badge does not jump.
                     Text(studio.route)
-                        .font(.system(size: 11, weight: .medium))
+                        .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(.secondary)
                 }
                 .padding(.horizontal, 10)
@@ -348,7 +338,7 @@ struct LivePanel: View {
     var body: some View {
         let capturing = capture.isMicrophoneActive || capture.isScreenActive || capture.isSystemAudioActive
 
-        VStack(alignment: .leading, spacing: 20) {
+        VStack(alignment: .leading, spacing: NexusTheme.cardSpacing) {
             captureCard(capturing: capturing)
 
             if let review = studio.spokenReview {
@@ -477,15 +467,9 @@ struct LivePanel: View {
                 Button {
                     studio.ask(studio.question, as: studio.mode, page: .live, image: capture.frozenJPEG)
                 } label: {
-                    HStack(spacing: 6) {
-                        if studio.busy && studio.runKind == .live {
-                            ProgressView()
-                                .controlSize(.small)
-                        } else {
-                            Image(systemName: "sparkles")
-                        }
-                        Text(studio.busy && studio.runKind == .live ? "Generating…" : "Generate answer")
-                    }
+                    // As on the Coding page: the toolbar shows that an answer is being generated.
+                    Label(studio.busy && studio.runKind == .live ? "Generating…" : "Generate answer",
+                          systemImage: "sparkles")
                 }
                 .primaryActionButton()
                 // While a spoken question waits for review, ⌘↩ answers it instead (DESK-R1).
@@ -750,15 +734,30 @@ struct LivePanel: View {
             .toggleStyle(.checkbox)
     }
 
+    /// Past this many characters the count warns that the question is long.
+    static let longQuestion = 2000
+
+    /// The count's words. Past `longQuestion` they say "long", so the orange is not the only cue.
+    static func characterCountText(_ count: Int) -> String {
+        count > longQuestion ? "\(count.formatted()) chars · long" : "\(count.formatted()) chars"
+    }
+
+    /// The same for assistive apps, in full words.
+    static func characterCountLabel(_ count: Int) -> String {
+        count > longQuestion ? "\(count.formatted()) characters, long" : "\(count.formatted()) characters"
+    }
+
     /// The question's length, at the end of the box's label. Plain text at the label's size, so the
-    /// box does not move when the count appears with the first character. Orange past 2,000.
+    /// box does not move when the count appears with the first character. Orange when it is long.
     @ViewBuilder private var characterCount: some View {
         let count = studio.question.count
         if count > 0 {
-            Text("\(count) chars")
+            Text(Self.characterCountText(count))
                 .font(.system(size: 11).monospacedDigit())
-                .foregroundStyle(count > 2000 ? NexusTheme.warning : .secondary)
+                .foregroundStyle(count > Self.longQuestion ? NexusTheme.warning : .secondary)
                 .contentTransition(.numericText())
+                .accessibilityLabel(Self.characterCountLabel(count))
+                .help(count > Self.longQuestion ? "A long question takes longer to answer." : "")
         }
     }
 }

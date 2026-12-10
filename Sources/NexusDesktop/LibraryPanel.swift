@@ -11,6 +11,7 @@ struct LibraryPanel: View {
     @State private var confirmProfile = false
     @State private var deleting: SessionEntry?
     @State private var search = ""
+    @FocusState private var searchFocused: Bool
 
     /// The value a metric shows before it has anything to measure.
     static let noSamples = "No samples"
@@ -52,17 +53,11 @@ struct LibraryPanel: View {
 
             HairlineDivider()
 
-            // The checkbox and the button it unlocks share a line; a narrow window stacks them.
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 16) {
-                    reviewedToggle
-                    Spacer(minLength: 16)
-                    saveProfileButton
-                }
-                VStack(alignment: .leading, spacing: 12) {
-                    reviewedToggle
-                    saveProfileButton
-                }
+            // The checkbox, then the button it unlocks under it, at the leading edge like every
+            // other card's main action.
+            VStack(alignment: .leading, spacing: 12) {
+                reviewedToggle
+                saveProfileButton
             }
         }
         .onChange(of: studio.profile) { _, _ in confirmProfile = false }
@@ -106,11 +101,26 @@ struct LibraryPanel: View {
 
     // MARK: Session history
 
+    /// What the history card says with no saved answers to show. It sends the user to Privacy
+    /// while saving is off, where saving is turned on, and while saved answers cannot be read,
+    /// where Privacy says why.
+    static func emptyHistoryText(saving: Bool, unreadable: Bool) -> String {
+        if unreadable {
+            return "Saved answers cannot be read on this Mac. Privacy says why."
+        }
+        return saving
+            ? "No saved answers yet."
+            : "Saved answers appear here when encrypted history is enabled in Privacy."
+    }
+
     private var historyPage: some View {
         Card("Saved sessions") {
-            if studio.history.isEmpty {
+            let unreadable = studio.vaultKeyMissing || studio.eraseIncomplete
+            if studio.history.isEmpty && studio.consentToSave && !unreadable {
+                EmptyState(icon: "clock.arrow.circlepath", text: Self.emptyHistoryText(saving: true, unreadable: false))
+            } else if studio.history.isEmpty {
                 EmptyState(icon: "clock.arrow.circlepath",
-                           text: "Saved answers appear here when encrypted history is enabled in Privacy.") {
+                           text: Self.emptyHistoryText(saving: studio.consentToSave, unreadable: unreadable)) {
                     Button("Open Privacy") { studio.page = .privacy }
                         .secondaryActionButton()
                         .controlSize(.small)
@@ -155,19 +165,29 @@ struct LibraryPanel: View {
                 .accessibilityHidden(true)
             TextField("Search questions or responses", text: $search)
                 .textFieldStyle(.plain)
+                .focused($searchFocused)
+                // Escape clears the search, as in other Mac search fields.
+                .onExitCommand {
+                    search = ""
+                }
             if !search.isEmpty {
                 Button {
                     search = ""
+                    // The button goes away with the text, so keyboard focus returns to the field.
+                    searchFocused = true
                 } label: {
                     Image(systemName: "xmark.circle.fill")
                         .foregroundStyle(.secondary)
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel("Clear search")
             }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .wellBackground(cornerRadius: 8)
+        // The same focus ring as the fields on API configuration.
+        .wellFocusRing(searchFocused)
     }
 
     private func historyRow(_ entry: SessionEntry) -> some View {
@@ -274,7 +294,7 @@ struct LibraryPanel: View {
     // MARK: Performance
 
     private var performancePage: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: NexusTheme.cardSpacing) {
             Card("This app run") {
                 MetricRow {
                     MetricTile(
@@ -418,8 +438,10 @@ private struct EmptyState<Action: View>: View {
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
-            action
-                .padding(.top, 4)
+            if Action.self != EmptyView.self {
+                action
+                    .padding(.top, 4)
+            }
         }
         .padding(.vertical, 16)
         .padding(.horizontal, 16)
@@ -446,10 +468,12 @@ private struct MetricRow<Content: View>: View {
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
+            // The tiles fill the row's height, so they are one height even when a name wraps.
             HStack(spacing: 12) {
                 content
             }
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 152), spacing: 12)], spacing: 12) {
+            .fixedSize(horizontal: false, vertical: true)
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 152), spacing: 12, alignment: .top)], spacing: 12) {
                 content
             }
         }
@@ -466,8 +490,8 @@ private struct MetricTile: View {
 
     var body: some View {
         let empty = value == LibraryPanel.noSamples
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 6) {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
                 if warning {
                     Circle()
                         .fill(NexusTheme.warning)
@@ -475,8 +499,12 @@ private struct MetricTile: View {
                         .accessibilityHidden(true)
                 }
                 SectionLabel(label)
-                    .lineLimit(1)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
             }
+            // At least 8 points, and more in a tile beside one whose name wraps, so the value sits
+            // at the tile's foot and values in a row line up.
+            Spacer(minLength: 8)
             Text(value)
                 .font(empty
                       ? .system(size: 15, weight: .medium)
@@ -488,7 +516,7 @@ private struct MetricTile: View {
                 .frame(height: 24, alignment: .bottomLeading)
         }
         .padding(14)
-        .frame(minWidth: 124, maxWidth: .infinity, alignment: .leading)
+        .frame(minWidth: 124, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .wellBackground(cornerRadius: 12)
         .accessibilityElement(children: .combine)
         .accessibilityValue(warning ? "warning" : "")
