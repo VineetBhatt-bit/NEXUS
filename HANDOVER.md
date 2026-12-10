@@ -7,7 +7,7 @@ This is the agent-independent continuity file. Any coding agent (Claude Code, Co
 | | |
 |---|---|
 | Last updated | 2026-12-10 |
-| Current phase | Phase 2 in progress: `Workspace` split complete, End-session confirmation, Liquid Glass UI, DESK-23 (window close ends the session), INFE-1 (local context window), DESK-24 (close and quit ask first, `40d85a1`; on-screen checks 1–5 and 7 pass, check 6 (logout) pending) DESK-R1 steps 1–7 (`ed8cc83`–`af9e8ff`; on-screen check 1 passes, checks 2–7 paused), from OpenAI Codex's reviewed work VERI-1, the packaging fixes, CRIT-1 and VERI-3 (`c5c582e`–`bd23483`), CRIT-2, DATA-9, DATA-8, TEST-1 and DESK-22 (`76da13b`–`a9521a0`), the 2026-12-04 cleanup (`8f60a22`–`f40c13a`), the floating answer panel (`ad98717`–`5103782`, with automated checks and the DESK-26 fix in `be35f06`–`5d93d96`; not checked on screen), and the studio redesign with its polish pass (`65f7cab`–`d96bee2`; not checked on screen), all on GitHub. Codex's two unreviewed batches are kept, reviewed, on the local branches `codex/unreviewed-2026-12-01` and `codex/unreviewed-2026-12-03`. Next: the owner's on-screen checks (the answer panel, DESK-R1, INFE-1, then DESK-24 check 6) |
+| Current phase | Phase 2 in progress: `Workspace` split complete, End-session confirmation, Liquid Glass UI, DESK-23 (window close ends the session), INFE-1 (local context window), DESK-24 (close and quit ask first, `40d85a1`; on-screen checks 1–5 and 7 pass, check 6 (logout) pending) DESK-R1 steps 1–7 (`ed8cc83`–`af9e8ff`; on-screen check 1 passes, checks 2–7 paused), from OpenAI Codex's reviewed work VERI-1, the packaging fixes, CRIT-1 and VERI-3 (`c5c582e`–`bd23483`), CRIT-2, DATA-9, DATA-8, TEST-1 and DESK-22 (`76da13b`–`a9521a0`), the 2026-12-04 cleanup (`8f60a22`–`f40c13a`), the floating answer panel (`ad98717`–`5103782`, with automated checks and the DESK-26 fix in `be35f06`–`5d93d96`; not checked on screen), and the studio redesign with its polish pass (`65f7cab`–`d96bee2`; not checked on screen), and the download page (`24374f3`, live at https://vineetbhatt-bit.github.io/NEXUS/), all on GitHub. Codex's two unreviewed batches are kept, reviewed, on the local branches `codex/unreviewed-2026-12-01` and `codex/unreviewed-2026-12-03`. Next: the owner's on-screen checks (the answer panel, DESK-R1, INFE-1, then DESK-24 check 6) |
 | Overall completion | ≈ 39 % (see [PROJECT_STATUS.md](PROJECT_STATUS.md)) |
 
 ## Current project status
@@ -23,7 +23,39 @@ This is the agent-independent continuity file. Any coding agent (Claude Code, Co
 
 Full findings: [PROJECT_AUDIT.md](PROJECT_AUDIT.md). That file is a snapshot of the Codex baseline and is not updated.
 
-## Last completed task: the polish pass and its review fixes (2026-12-10)
+## Last completed task: the download page (2026-12-10)
+
+Step 3 of the owner's plan. The owner approved publishing on GitHub Pages from a `gh-pages` branch ("yes, gh-pages branch") after being told that docs/BRANDING.md asks for a review with counsel before the mark is distributed. That review has not been done.
+
+**What it is.** One static page in `site/` (`24374f3`): `index.html`, `styles.css` (the app's colour tokens, Light, Dark and Increase Contrast), `mark.svg` and `.nojekyll`. It loads nothing from other sites and has no scripts, cookies, web fonts or analytics. It says plainly:
+- early development, about 39 % complete (±5), not releasable;
+- run on one Mac only (M4 Pro, 24 GB, macOS 27.3);
+- no signed or notarised build, and no development build published yet;
+- what each feature's checks are;
+- privacy and fair use, including "never hidden" and getting participants' permission;
+- how to build from source;
+- Apple's macOS 27 steps for opening a build that is not notarised, with Apple's warning;
+- the AGPL, and no affiliation with Apple, Ollama, Qwen or any interview platform.
+
+**How it was checked.**
+- Three Sonnet readers gathered about 130 cited facts and lists of claims the repository does not support.
+- A web-fetch agent read Apple's Gatekeeper guide (macOS 27) and GitHub's Pages docs. Branch publishing works only from `/` or `/docs`, hence the `gh-pages` branch.
+- Two Sonnet claim checkers, an Opus accessibility reviewer and a Sonnet fair-use reviewer made 160 checks, and a Sonnet skeptic retried each finding. 11 were upheld and fixed, 3 refuted, and all 7 nits addressed.
+- A script checked ids, links, headings and outside loads. The page inspector found no sideways overflow at 320 pixels. No screenshots were taken.
+
+**Where it is.**
+- `gh-pages` is `git subtree split --prefix site` of `main`. Its first commit is `ad68a93`, and its tree equals `main:site`.
+- GitHub turned Pages on by itself when the branch was pushed.
+- The live files were byte-identical to `site/` on 2026-12-10, served over HTTPS with no cookie headers.
+
+**To update it.** Change `site/` on `main`, commit and push. Then run `git push origin "$(git subtree split --prefix site main)":refs/heads/gh-pages`. The split is deterministic, so this push is a fast-forward. Keep the page's claims in step with PROJECT_STATUS.md, README.md and PRIVACY.md. When a development build is published (step 4), change the "Development builds" card.
+
+**Open.**
+- The owner mentioned Vercel. Nothing is set up there.
+- Vercel could serve the same folder: import the repository with Root Directory `site`, no build command. That needs the owner's own Vercel sign-in and their approval of Vercel's GitHub app.
+- A second host would give a second public URL for the same page.
+
+## The polish pass and its review fixes (2026-12-10)
 
 Step 2 of the plan the owner agreed after the redesign ("Yes, step 2", then "Yes, continue"): four agents polished the pages in parallel, then model-routed reviews checked the result, as the owner asked ("Divide Work to best suitable model for each task"). Opus reviewed design and accessibility, Sonnet regressions and documents, Haiku the coding conventions, and a Sonnet skeptic tried to refute each finding. At the owner's request, no screenshots were taken ("Stop Capturing Screen shots").
 
@@ -828,6 +860,7 @@ Everything on `main` up to the polish pass of 2026-12-10 is on GitHub (`origin/m
 
 | Commit | Summary |
 |---|---|
+| `24374f3` | Add a download page for NEXUS AI in site/ (also on the `gh-pages` branch as `ad68a93`) |
 | `d96bee2` | Describe the polish fixes in the design note and the checklist |
 | `ae5fe67` | Keep the answer panel's answer and question in view when it is small |
 | `ec3ddfc` | Fix the polish review's findings on the studio pages |
@@ -1005,7 +1038,11 @@ Fixed:
 3. **Owner checks on screen:** INFE-1 (Part 3 of the checklist), then DESK-24 check 6 (logout, Part 5) last. DESK-24 checks 1–5 and 7 and DESK-23 are done (see "DESK-24 on-screen checks 1–5 and 7").
 4. **Not checked on screen, and needing setup:** the DESK-22 alert (needs a profile saved under another vault key) and the longer cloud route label (needs a cloud endpoint and key).
 5. **Push only when the owner asks.** The owner asked on 2026-12-01 for verified commits to be pushed as separate contributions. Never force-push.
-6. **The owner's plan after the polish pass:** step 3, a download website in `site/` for GitHub Pages; step 4, a DMG on a GitHub Release, labelled an unsigned development build; step 5, the next roadmap milestones. Publishing either needs the owner's explicit OK first, and NEXUS AI stays free to use. Before the site goes live, the owner decides on the branding check in docs/BRANDING.md.
+6. **The owner's plan after the polish pass:**
+   - Step 3, the download page, is done and live at https://vineetbhatt-bit.github.io/NEXUS/. Vercel is not set up; see "The download page".
+   - Step 4 is next: a DMG on a GitHub Release, labelled an unsigned development build. Publishing it needs the owner's explicit OK first. Update the page's "Development builds" card afterwards.
+   - Step 5: the next roadmap milestones.
+   - NEXUS AI stays free to use. The branding review in docs/BRANDING.md has not been done.
 
 **Codex's branches.** Both are reviewed (see "Review of OpenAI Codex's unreviewed work (2026-12-03)"). Still on them, not taken: the spoken-question sheet (superseded), the capture hook and acceptance harness (a proposal until it can be built), the CI workflow (owner: not now), the universal build and SBOM, and the 2026-12-01 record. Keep both branches local (the owner confirmed this on 2026-12-04). They are not on GitHub; besides the main repository, `.claude/worktrees/codex-review/preserve` holds `9abbb8f` and the probe clones hold `629c605`. Codex returned before its stated limit date, so before it works again, agree with the owner which agent owns which files.
 
@@ -1049,3 +1086,4 @@ Fixed:
 | 2026-12-09 | Claude Code | At the owner's request ("Automate what's possible"), after the log showed no sign that PANEL.1's panel was ever opened, automated what can be checked of the answer panel without a person, in three approved steps: window tests (`be35f06`), accessibility tests of its text and buttons with the DESK-26 fix they found (`eae7c8f`, `5d93d96`), and this record. Steps 1 and 2 each had a mutation check, an independent review with rechecks, and the full suite (at the end 341 tests, 331 passed, 10 skipped, 0 failed); the record had a review. The three code commits are pushed. Rebuilt the app bundle from `b2076e7` for the Part 4 checks. Activation, clicks, other desktops, VoiceOver and a real relaunch still need the owner (PANEL.1–7). Codex's uncommitted row and test left untouched. |
 | 2026-12-10 | Claude Code | At the owner's request, restyled the studio and the answer panel in the visible design language of smog-ai.com, without anything that hides the app from capture (`65f7cab`, `3e457bf`), added opt-in on-screen screenshots (`4cd93d0`) and a design note (`e868d15`). An independent review and a recheck upheld 28 findings, all fixed. Full suite 346 tests, 334 passed, 12 skipped, 0 failed. Owner decision: NEXUS AI stays free to use. Not yet seen on screen by a person. Codex's uncommitted row and test left untouched. |
 | 2026-12-10 | Claude Code | Step 2 of the owner's plan: a multi-agent polish pass of every page (`b481cbd`–`43d4a09`) and its review fixes (`ec3ddfc`, `ae5fe67`, documents `d96bee2`), with model-routed reviews (Opus design, Sonnet regressions, Haiku conventions, Sonnet skeptics), and no screenshots, at the owner's request. New offscreen layout tests found one bug; 13 mutants caught. Full suite 354 tests, 342 passed, 12 skipped, 0 failed. Not seen on screen. Codex's uncommitted row and test left untouched. |
+| 2026-12-10 | Claude Code | Step 3 of the owner's plan: a download page in `site/` (`24374f3`), written from cited repository facts and checked by model-routed reviewers (160 checks, 11 upheld findings fixed). Published, with the owner's approval, on GitHub Pages from a `gh-pages` branch: https://vineetbhatt-bit.github.io/NEXUS/, live files byte-identical to `site/`. No screenshots. Vercel not set up. Codex's uncommitted row and test left untouched. |
