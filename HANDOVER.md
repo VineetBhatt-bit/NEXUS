@@ -6,7 +6,7 @@ This is the agent-independent continuity file. Any coding agent (Claude Code, Co
 
 | | |
 |---|---|
-| Last updated | 2026-12-09 |
+| Last updated | 2026-12-10 |
 | Current phase | Phase 2 in progress: `Workspace` split complete, End-session confirmation, Liquid Glass UI, DESK-23 (window close ends the session), INFE-1 (local context window), DESK-24 (close and quit ask first, `40d85a1`; on-screen checks 1–5 and 7 pass, check 6 (logout) pending) DESK-R1 steps 1–7 (`ed8cc83`–`af9e8ff`; on-screen check 1 passes, checks 2–7 paused), from OpenAI Codex's reviewed work VERI-1, the packaging fixes, CRIT-1 and VERI-3 (`c5c582e`–`bd23483`), CRIT-2, DATA-9, DATA-8, TEST-1 and DESK-22 (`76da13b`–`a9521a0`), the 2026-12-04 cleanup (`8f60a22`–`f40c13a`), and the floating answer panel (`ad98717`–`5103782`, with automated checks and the DESK-26 fix in `be35f06`–`5d93d96`; not checked on screen), all on GitHub. Codex's two unreviewed batches are kept, reviewed, on the local branches `codex/unreviewed-2026-12-01` and `codex/unreviewed-2026-12-03`. Next: the owner's on-screen checks (the answer panel, DESK-R1, INFE-1, then DESK-24 check 6) |
 | Overall completion | ≈ 39 % (see [PROJECT_STATUS.md](PROJECT_STATUS.md)) |
 
@@ -23,7 +23,25 @@ This is the agent-independent continuity file. Any coding agent (Claude Code, Co
 
 Full findings: [PROJECT_AUDIT.md](PROJECT_AUDIT.md). That file is a snapshot of the Codex baseline and is not updated.
 
-## Last completed task: automated checks of the answer panel (2026-12-09)
+## Last completed task: the studio and answer panel redesign (2026-12-09 to 2026-12-10)
+
+At the owner's request ("transform the UI similarly like Smog app"), the studio and the answer panel were restyled in the visible design language of smog-ai.com: light surfaces, hairline borders, small capitals for labels, solid dark buttons for the main action and one accent colour. Only the look was borrowed: no Smog name, logo, fonts or copy, and nothing that hides the app from capture. The owner decided on 2026-12-10 that NEXUS AI stays free to use, with no paid tiers.
+
+**Commits.**
+- `65f7cab` The studio. `DesignSystem.swift` replaces `GlassComponents.swift` (the glow, waveform field, glass orb and neon pills are gone): adaptive colour tokens, stronger fills and borders with Increase Contrast, card, well and pill surfaces, primary, secondary and chip button styles that stay readable when disabled, status pills and rows, and the app mark in the colours and shape of `assets/mark.svg`. A new window shell (sidebar header, page title with a one-line summary, toolbar capture status kept out of the button capsule on macOS 26+), a new Dashboard, and every page on the shared components. Capture is red wherever it is shown. Unit tests for the Live state's words and the capture button's label tone.
+- `3e457bf` The answer panel restyled to match; its text, buttons and behaviour are unchanged.
+- `4cd93d0` `StudioScreenshotTests` (opt-in, `NEXUS_RENDER_STUDIO=1` and `NEXUS_RENDER_DIRECTORY`): captures every page and the panel in Light and Dark with ScreenCaptureKit, only its own windows. It needs Screen Recording permission for the test runner.
+- `e868d15` `docs/DESIGN.md` (the design's tokens, components and rules) and the checklist updated for the new look.
+
+**Checks.**
+- An independent review (three reviewers, one adversarial verifier per finding) upheld 18 findings and a recheck 10 more, mostly contrast: disabled main buttons faded to about 1.3:1, accent, red and orange text below 4.5:1 in Light, mixed capture colours, a toolbar status that looked like a button, capture buttons that did not look disabled. All are fixed. The visible ones were checked in on-screen screenshots; the contrast values were calculated, not measured.
+- The panel's accessibility tests caught one regression during the work: a text-case modifier made assistive apps read the headings as "TRANSCRIPT" and "ANSWER". Fixed before any commit.
+- Full suite on `e868d15`: 346 tests, 334 passed, 12 skipped, 0 failed, in the working folder with OpenAI Codex's uncommitted test.
+- Not checked: the redesign in the running app on screen, by a person. A one-off full-screen capture made while finding out why window capture failed showed the owner's own screen; it was deleted at once and not used.
+
+**What it changed for the checklist.** No quoted text changed. The checklist now says the "Question" tag is green, the panel shows three animated dots while generating, the sidebar status is a box, and the panel's headings are drawn in capitals but read as written.
+
+## Automated checks of the answer panel (2026-12-09)
 
 The owner answered "All as expected" to PANEL.1 three times on 2026-12-08, but the macOS log and a window watcher found no sign that the panel was ever opened: twice no NEXUS AI process ran, and the third time no panel window or saved frame appeared. So no result was recorded and PANEL.1 stays open. The owner then asked to "Automate what's possible" and approved three steps: window tests, content and button tests, and this record. Steps 1 and 2 are done and pushed; this record is step 3.
 
@@ -669,6 +687,8 @@ Codex changed 24 tracked files and added 18 new ones without committing them (02
 
 ## Latest successful build
 
+2026-12-10: `bash scripts/swift.sh build` and `test` build `e868d15` in the working folder, which also holds OpenAI Codex's uncommitted test. The build was incremental and printed no warnings. The app bundle was not rebuilt for the redesign.
+
 2026-12-09 at 03:37: `./scripts/build-app.sh` built `dist/NEXUS AI.app` from `b2076e7`, with the DESK-26 fix. Its `SOURCE.txt` adds "with uncommitted changes": OpenAI Codex's uncommitted session-log row and test, neither of which is part of the app. It is signed ad hoc and passes `codesign --verify --strict`. The release build was incremental and printed no warnings. The app was not opened.
 
 2026-12-09: `bash scripts/swift.sh test` builds the code of `5d93d96` in the working folder, which also holds OpenAI Codex's uncommitted test. The build was incremental, so it reports warnings only for the files it rebuilt; it reported none. The app bundle was not rebuilt.
@@ -701,6 +721,8 @@ Earlier the same day:
 - **Not verified on screen yet:** visual appearance of the updated Liquid Glass UI in the running app window.
 
 ## Latest verified tests
+
+2026-12-10, `bash scripts/swift.sh test` in the working folder on `e868d15`, with OpenAI Codex's one uncommitted test: 346 tests, 334 passed, 12 skipped, 0 failed. The twelve skipped are the opt-in tests, now including the two screenshot tests. With `NEXUS_RENDER_STUDIO=1`, `StudioScreenshotTests` passed and captured 29 screenshots. The runner's Python tests were not rerun; the runner did not change.
 
 2026-12-09, `bash scripts/swift.sh test` in the working folder on `5d93d96`, which also holds OpenAI Codex's one uncommitted test: 341 tests, 331 passed, 10 skipped, 0 failed. The ten skipped are the opt-in tests, now including the panel's four on-screen tests. With `NEXUS_RENDER_STUDIO=1`, `AnswerPanelTests` and `ConcealmentPolicyTests` all passed (31 tests, at 02:16). The runner's Python tests were not rerun; the runner did not change.
 
@@ -751,10 +773,14 @@ Earlier on 2026-11-30, inside the terminal sandbox (`./scripts/swift.sh test --d
 
 ## Recent commits
 
-Everything on `main` up to the answer panel's automated checks of 2026-12-09 is on GitHub (`origin/main`).
+Everything on `main` up to the redesign of 2026-12-10 is on GitHub (`origin/main`).
 
 | Commit | Summary |
 |---|---|
+| `e868d15` | Describe the new design, and update the checklist for it |
+| `4cd93d0` | Add opt-in screenshots of the studio and the answer panel |
+| `3e457bf` | Restyle the answer panel to match the studio |
+| `65f7cab` | Restyle the studio in a calm, neutral design |
 | `5d93d96` | Say "still being heard" to assistive apps for an unfinished line |
 | `eae7c8f` | Read and press the answer panel through its accessibility tree |
 | `be35f06` | Test the answer panel's window behaviour on screen |
@@ -961,3 +987,4 @@ Fixed:
 | 2026-12-04 to 2026-12-06 | Claude Code | Guided the owner through DESK-24 on-screen checks 1–5 and 7 and compared each with the macOS log: all pass, with check 4's cases B–H and parts of checks 2, 5 and 7 owner-reported only. Recorded the results in the checklist (`904156a`, `614aee6`) and the findings (low-contrast confirm button, CPU while full screen on another Space, audio input restarts, the unobvious spoken-question step). No code changed. |
 | 2026-12-08 | Claude Code | Guided the owner through DESK-R1 on-screen check 1: pass; the owner then paused checks 2–7. At the owner's request, added a floating answer panel in five planned steps, declining a version hidden from screen capture (no-concealment rule): a source check that no window is hidden (`ad98717`), the panel window (`bb1922e`, 9 of 9 mutants) and its content (`5103782`, 14 of 15 mutants and one equivalent, although its message says 15), the last two each with an independent review, all three pushed, then the documents and Part 4 of the checklist. 23 panel tests pass with the opt-in ones; full suite 333 tests, 325 passed, 8 skipped, 0 failed. Not checked on screen yet. Codex's uncommitted row and test left untouched. |
 | 2026-12-09 | Claude Code | At the owner's request ("Automate what's possible"), after the log showed no sign that PANEL.1's panel was ever opened, automated what can be checked of the answer panel without a person, in three approved steps: window tests (`be35f06`), accessibility tests of its text and buttons with the DESK-26 fix they found (`eae7c8f`, `5d93d96`), and this record. Steps 1 and 2 each had a mutation check, an independent review with rechecks, and the full suite (at the end 341 tests, 331 passed, 10 skipped, 0 failed); the record had a review. The three code commits are pushed. Rebuilt the app bundle from `b2076e7` for the Part 4 checks. Activation, clicks, other desktops, VoiceOver and a real relaunch still need the owner (PANEL.1–7). Codex's uncommitted row and test left untouched. |
+| 2026-12-10 | Claude Code | At the owner's request, restyled the studio and the answer panel in the visible design language of smog-ai.com, without anything that hides the app from capture (`65f7cab`, `3e457bf`), added opt-in on-screen screenshots (`4cd93d0`) and a design note (`e868d15`). An independent review and a recheck upheld 28 findings, all fixed. Full suite 346 tests, 334 passed, 12 skipped, 0 failed. Owner decision: NEXUS AI stays free to use. Not yet seen on screen by a person. Codex's uncommitted row and test left untouched. |
