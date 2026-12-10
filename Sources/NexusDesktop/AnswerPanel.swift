@@ -175,11 +175,10 @@ struct AnswerPanelView: View {
                 CaptureIndicator(capture: capture)
                 Spacer(minLength: 0)
                 if state.answering {
-                    ProgressView()
-                        .controlSize(.small)
+                    AIThinkingDots()
                     Text("Generating")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(NexusTheme.accent)
                 }
             }
 
@@ -192,7 +191,7 @@ struct AnswerPanelView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     ForEach(state.lines) { line in
                         Text(verbatim: line.rendered)
-                            .font(.callout)
+                            .font(.system(size: 13))
                             .foregroundStyle(line.isFinal ? .primary : .secondary)
                             .lineLimit(3)
                             .fixedSize(horizontal: false, vertical: true)
@@ -209,13 +208,13 @@ struct AnswerPanelView: View {
                 }
             }
 
-            Divider()
+            HairlineDivider()
 
             HStack(spacing: 8) {
                 heading("Answer")
                 if !state.route.isEmpty {
                     Text(verbatim: state.route)
-                        .font(.caption)
+                        .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
@@ -224,19 +223,21 @@ struct AnswerPanelView: View {
                     Button(copied ? "Copied" : (state.unfinished ? "Copy partial answer" : "Copy answer")) {
                         copy(state.answer)
                     }
+                    .secondaryActionButton()
                     .controlSize(.small)
                 }
             }
             if state.answer.isEmpty && !state.answering {
                 Text("Live answers appear here. Review a spoken question in the studio to get one.")
-                    .font(.callout)
+                    .font(.system(size: 13))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
             } else {
                 ScrollView {
                     Text(verbatim: state.answer.isEmpty ? "Thinking…" : state.answer)
-                        .font(.callout)
+                        .font(.system(size: 14))
+                        .lineSpacing(2)
                         .foregroundStyle(state.answer.isEmpty ? .secondary : .primary)
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -244,29 +245,30 @@ struct AnswerPanelView: View {
                 if state.unfinished {
                     Text("This answer stopped before it finished. The studio says why.")
                         .font(.caption)
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(NexusTheme.warning)
                 }
             }
 
             HStack(spacing: 8) {
                 Button(state.reviewing ? "Show review" : "Review spoken question…", action: onReview)
+                    .primaryActionButton()
                     .disabled(!state.canReview)
                     .help(state.reviewing
                           ? "Show the open review in the studio. Nothing is sent."
                           : "Open a review of the newest spoken question in the studio. Nothing is sent.")
                 Button("Open studio", action: onOpenStudio)
+                    .secondaryActionButton()
                 Spacer(minLength: 0)
             }
             .controlSize(.small)
         }
-        .padding(14)
+        .padding(16)
         .frame(minWidth: 300, minHeight: 220, alignment: .topLeading)
     }
 
+    /// A section label, shown in capitals and read by assistive apps as written.
     private func heading(_ title: String) -> some View {
-        Text(title)
-            .font(.caption.weight(.semibold))
-            .foregroundStyle(.secondary)
+        SectionLabel(title)
             .accessibilityAddTraits(.isHeader)
     }
 

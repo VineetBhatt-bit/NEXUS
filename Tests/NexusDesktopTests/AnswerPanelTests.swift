@@ -749,8 +749,8 @@ final class AnswerPanelTests: WorkspaceTestCase {
 
     /// Renders the panel with a transcript and a Live answer, in light and dark. With
     /// NEXUS_RENDER_DIRECTORY set, it writes the images there for a person to look at. The image
-    /// is drawn in process, which leaves out glass effects, so the capture indicator's capsule
-    /// and its contrast can only be judged on screen.
+    /// is drawn in process, so it can differ from the window on screen; StudioScreenshotTests
+    /// captures the real window. Whether the text is readable is a person's judgement.
     func testOnScreenThePanelRendersInLightAndDark() async throws {
         try requireOnScreenOptIn()
         let workspace = makeWorkspace()
