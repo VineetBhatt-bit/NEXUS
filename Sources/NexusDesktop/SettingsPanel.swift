@@ -13,183 +13,13 @@ struct SettingsPanel: View {
         VStack(alignment: .leading, spacing: 16) {
             switch page {
             case .models:
-                Card("Local inference") {
-                    Text(studio.modelStatus)
-                        .foregroundStyle(.secondary)
-
-                    Picker("Preferred model", selection: $studio.config.localModel) {
-                        Text("Automatic routing").tag("")
-                        ForEach(studio.models) { model in
-                            Text(model.name).tag(model.name)
-                        }
-                    }
-
-                    Picker("Context window", selection: $studio.config.localContextTokens) {
-                        ForEach(InferenceConfiguration.localContextChoices, id: \.self) { tokens in
-                            Text("\(tokens.formatted()) tokens").tag(tokens)
-                        }
-                    }
-                    Picker("Answer length", selection: $studio.config.localOutputTokens) {
-                        ForEach(InferenceConfiguration.localOutputChoices, id: \.self) { tokens in
-                            Text("Up to \(tokens.formatted()) tokens").tag(tokens)
-                        }
-                    }
-                    let window = studio.config.localContextTokens
-                    let answerCap = min(studio.config.localOutputTokens, window / 2)
-                    Text("A larger window holds longer questions and attachments, but uses more memory and can "
-                         + "slow answers. Changing it reloads the model. An answer uses at most half the window"
-                         + (answerCap < studio.config.localOutputTokens
-                            ? ", so with this window answers stop at \(answerCap.formatted()) tokens." : "."))
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-
-                    if !studio.models.isEmpty {
-                        HairlineDivider()
-                    }
-
-                    ForEach(studio.models) { model in
-                        HStack(spacing: 10) {
-                            Label(model.name, systemImage: "cpu")
-                            Spacer()
-                            if studio.config.localModel == model.name {
-                                Text("Preferred")
-                                    .font(.system(size: 11, weight: .medium))
-                                    .padding(.horizontal, 7)
-                                    .padding(.vertical, 2)
-                                    .pillBackground(tint: NexusTheme.accent)
-                                    .foregroundStyle(NexusTheme.accent)
-                            }
-                            Text(ByteCountFormatter.string(fromByteCount: model.size, countStyle: .file))
-                                .font(.system(size: 11).monospacedDigit())
-                                .foregroundStyle(.secondary)
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 3)
-                                .pillBackground()
-                        }
-                    }
-
-                    Button {
-                        Task { await studio.refreshModels() }
-                    } label: {
-                        HStack(spacing: 6) {
-                            if studio.loadingModels {
-                                ProgressView().controlSize(.small)
-                            }
-                            Text("Refresh inventory")
-                        }
-                    }
-                    .secondaryActionButton()
-                    .disabled(studio.loadingModels)
-                }
-
+                modelsPage
             case .api:
-                Card("Cloud provider") {
-                    Text("Enter a compatible HTTPS Chat Completions endpoint. "
-                         + "Saving a provider does not enable cloud processing.")
-                        .foregroundStyle(.secondary)
-                    fieldLabel("Endpoint")
-                    TextField("Full HTTPS endpoint", text: $studio.config.cloudEndpoint)
-                        .textFieldStyle(.roundedBorder)
-                        .onChange(of: studio.config.cloudEndpoint) { _, _ in
-                            studio.config.cloudConsent = false
-                            studio.config.cloudContext = []
-                            key = ""
-                            editKey = false
-                        }
-                    fieldLabel("Model ID")
-                    TextField("Model ID", text: $studio.config.cloudModel)
-                        .textFieldStyle(.roundedBorder)
-                    Toggle("Update Keychain credential", isOn: $editKey)
-                    if editKey {
-                        fieldLabel("API key")
-                        SecureField("API key (leave empty to remove)", text: $key)
-                            .textFieldStyle(.roundedBorder)
-                    }
-                    Button("Save provider") {
-                        Task {
-                            await studio.saveProvider(key: key, changeKey: editKey)
-                            key = ""
-                            editKey = false
-                        }
-                    }
-                    .primaryActionButton()
-                }
-                CloudControls()
-
+                apiPage
             case .about:
-                Card("") {
-                    HStack(spacing: 16) {
-                        Insignia()
-                            .frame(width: 56, height: 56)
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("NEXUS AI")
-                                .font(.system(size: 22, weight: .bold))
-                            Text("Real-Time Multimodal Interview Intelligence Engine")
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    HairlineDivider()
-                    LabeledContent("Development version", value: "1.0.0")
-                    LabeledContent("Founder and project owner", value: "Vineet Bhatt")
-                    Text("Copyright (c) 2026 Vineet Bhatt")
-                        .font(.callout)
-                    Text("Development build. Licensed under the GNU Affero General Public License, version 3 only. "
-                         + "Product naming awaits owner approval.")
-                        .foregroundStyle(.secondary)
-                }
-
+                aboutPage
             default:
-                Card("Local data") {
-                    if studio.eraseIncomplete {
-                        Label(
-                            "Saved data was erased: its encryption key was destroyed, so the remaining files "
-                                + "cannot be read on this Mac. Some files could not be deleted. Choose Delete again "
-                                + "to remove them.",
-                            systemImage: "exclamationmark.triangle"
-                        )
-                        .foregroundStyle(NexusTheme.warning)
-                    } else if studio.vaultKeyMissing {
-                        Label(
-                            "Saved history cannot be read because its encryption key is missing from the login "
-                                + "keychain (item “dev.vineetbhatt.nexusai”, account “vault-key-v1”). No new key was "
-                                + "created, so your encrypted data is unchanged on disk. Restore the Keychain item and "
-                                + "choose Check again, or delete the unreadable history below.",
-                            systemImage: "exclamationmark.triangle"
-                        )
-                        .foregroundStyle(NexusTheme.warning)
-                        Button("Check again") { Task { await studio.reload() } }
-                            .secondaryActionButton()
-                    }
-
-                    Toggle("Save completed answers in encrypted history", isOn: $studio.consentToSave)
-
-                    Text("Saved history stays on this Mac. It is excluded from Time Machine, so it is not restored "
-                         + "from a backup or moved to a new Mac. An answer to a spoken question is saved under the "
-                         + "question you reviewed, with masked text still masked; the transcript is not saved.")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-
-                    Picker("Keep history for", selection: $studio.retention) {
-                        ForEach([1, 7, 30, 90], id: \.self) { Text("\($0) days").tag($0) }
-                    }
-                    .onChange(of: studio.retention) { _, _ in
-                        if studio.consentToSave || !studio.history.isEmpty {
-                            Task { await studio.reload() }
-                        }
-                    }
-
-                    Text("Capture stays in memory. Ending a session clears live text, images, code, "
-                         + "conversation context and cloud consent. Closing the studio window or quitting "
-                         + "also ends the session, after asking when it has work.")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-
-                    Button("Delete all saved sessions and profile…", role: .destructive) {
-                        confirmErase = true
-                    }
-                    .secondaryActionButton()
-                }
-                CloudControls()
+                privacyPage
             }
         }
         .alert("Delete all local sessions and profile?", isPresented: $confirmErase) {
@@ -210,12 +40,278 @@ struct SettingsPanel: View {
         }
     }
 
-    /// A field's name above it, in the same style as the studio's other field labels.
-    private func fieldLabel(_ text: String) -> some View {
-        Text(text)
-            .font(.subheadline.weight(.medium))
-            .foregroundStyle(.secondary)
-            .padding(.bottom, -6)
+    // MARK: Models
+
+    private var modelsPage: some View {
+        Card("Local inference") {
+            inventory
+
+            SettingsRows {
+                SettingRow("Preferred model") {
+                    Picker("Preferred model", selection: $studio.config.localModel) {
+                        Text("Automatic routing").tag("")
+                        ForEach(studio.models) { model in
+                            Text(model.name).tag(model.name)
+                        }
+                    }
+                    .labelsHidden()
+                }
+                HairlineDivider()
+                SettingRow("Context window") {
+                    Picker("Context window", selection: $studio.config.localContextTokens) {
+                        ForEach(InferenceConfiguration.localContextChoices, id: \.self) { tokens in
+                            Text("\(tokens.formatted()) tokens").tag(tokens)
+                        }
+                    }
+                    .labelsHidden()
+                }
+                HairlineDivider()
+                SettingRow("Answer length") {
+                    Picker("Answer length", selection: $studio.config.localOutputTokens) {
+                        ForEach(InferenceConfiguration.localOutputChoices, id: \.self) { tokens in
+                            Text("Up to \(tokens.formatted()) tokens").tag(tokens)
+                        }
+                    }
+                    .labelsHidden()
+                }
+            }
+            .padding(.top, 4)
+
+            let window = studio.config.localContextTokens
+            let answerCap = min(studio.config.localOutputTokens, window / 2)
+            Footnote("A larger window holds longer questions and attachments, but uses more memory and can "
+                     + "slow answers. Changing it reloads the model. An answer uses at most half the window"
+                     + (answerCap < studio.config.localOutputTokens
+                        ? ", so with this window answers stop at \(answerCap.formatted()) tokens." : "."))
+        }
+    }
+
+    /// What Ollama serves: the inventory status with its refresh button, then one row per model.
+    /// With no model the box holds only the status, which says why and what to do.
+    private var inventory: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 12) {
+                HStack(spacing: 8) {
+                    Circle()
+                        .fill(studio.models.isEmpty ? NexusTheme.warning : NexusTheme.accent)
+                        .frame(width: 6, height: 6)
+                        .accessibilityHidden(true)
+                    Text(studio.modelStatus)
+                        .font(.callout)
+                        .foregroundStyle(studio.models.isEmpty ? .primary : .secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 12)
+                Button {
+                    Task { await studio.refreshModels() }
+                } label: {
+                    HStack(spacing: 6) {
+                        if studio.loadingModels {
+                            ProgressView().controlSize(.mini)
+                        }
+                        Text("Refresh inventory")
+                    }
+                }
+                .secondaryActionButton()
+                .controlSize(.small)
+                .disabled(studio.loadingModels)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+
+            ForEach(studio.models) { model in
+                HairlineDivider()
+                HStack(spacing: 10) {
+                    Image(systemName: "cpu")
+                        .font(.system(size: 13))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 16)
+                        .accessibilityHidden(true)
+                    Text(model.name)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Spacer(minLength: 12)
+                    if studio.config.localModel == model.name {
+                        Text("Preferred")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(NexusTheme.accent)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 2)
+                            .pillBackground(tint: NexusTheme.accent)
+                    }
+                    Text(ByteCountFormatter.string(fromByteCount: model.size, countStyle: .file))
+                        .font(.callout.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                // One element, read as "qwen3-coder:30b, Preferred, 18.56 GB".
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .wellBackground(cornerRadius: 10)
+    }
+
+    // MARK: API configuration
+
+    @ViewBuilder
+    private var apiPage: some View {
+        Card("Cloud provider") {
+            Text("Enter a compatible HTTPS Chat Completions endpoint. "
+                 + "Saving a provider does not enable cloud processing.")
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            // Labels in one column, fields filling the rest; the checkbox and the button line up
+            // with the fields.
+            VStack(alignment: .leading, spacing: 12) {
+                fieldRow("Endpoint") {
+                    TextField("Full HTTPS endpoint", text: $studio.config.cloudEndpoint)
+                        .modifier(WellFieldStyle())
+                        .onChange(of: studio.config.cloudEndpoint) { _, _ in
+                            studio.config.cloudConsent = false
+                            studio.config.cloudContext = []
+                            key = ""
+                            editKey = false
+                        }
+                }
+                fieldRow("Model ID") {
+                    TextField("Model ID", text: $studio.config.cloudModel)
+                        .modifier(WellFieldStyle())
+                }
+                Toggle("Update Keychain credential", isOn: $editKey)
+                    .padding(.leading, Self.fieldInset)
+                if editKey {
+                    fieldRow("API key") {
+                        SecureField("API key (leave empty to remove)", text: $key)
+                            .modifier(WellFieldStyle())
+                    }
+                }
+                Button("Save provider") {
+                    Task {
+                        await studio.saveProvider(key: key, changeKey: editKey)
+                        key = ""
+                        editKey = false
+                    }
+                }
+                .primaryActionButton()
+                .padding(.leading, Self.fieldInset)
+                .padding(.top, 4)
+            }
+        }
+        CloudControls()
+    }
+
+    /// The width of the field-name column on API configuration.
+    private static let fieldLabelWidth: CGFloat = 72
+    /// Where the fields start: the name column and the gap after it.
+    private static let fieldInset: CGFloat = fieldLabelWidth + 16
+
+    /// A field's name beside it, in the same quiet style as the studio's other field labels.
+    private func fieldRow<Field: View>(_ label: String, @ViewBuilder field: () -> Field) -> some View {
+        HStack(spacing: 16) {
+            Text(label)
+                .font(.callout.weight(.medium))
+                .foregroundStyle(.secondary)
+                .frame(width: Self.fieldLabelWidth, alignment: .leading)
+            field()
+        }
+    }
+
+    // MARK: About
+
+    private var aboutPage: some View {
+        Card("") {
+            HStack(spacing: 16) {
+                Insignia()
+                    .frame(width: 56, height: 56)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("NEXUS AI")
+                        .font(.system(size: 22, weight: .bold))
+                        .accessibilityAddTraits(.isHeader)
+                    Text("Real-Time Multimodal Interview Intelligence Engine")
+                        .foregroundStyle(.secondary)
+                }
+            }
+            HairlineDivider()
+            SettingsRows {
+                LabeledContent("Development version", value: "1.0.0")
+                HairlineDivider()
+                LabeledContent("Founder and project owner", value: "Vineet Bhatt")
+            }
+            .labeledContentStyle(SpreadLabeledContentStyle())
+            HairlineDivider()
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Copyright (c) 2026 Vineet Bhatt")
+                    .font(.callout)
+                Text("Development build. Licensed under the GNU Affero General Public License, version 3 only. "
+                     + "Product naming awaits owner approval.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    // MARK: Privacy
+
+    @ViewBuilder
+    private var privacyPage: some View {
+        Card("Local data") {
+            if studio.eraseIncomplete {
+                WarningCallout(
+                    "Saved data was erased: its encryption key was destroyed, so the remaining files "
+                        + "cannot be read on this Mac. Some files could not be deleted. Choose Delete again "
+                        + "to remove them."
+                )
+            } else if studio.vaultKeyMissing {
+                WarningCallout(
+                    "Saved history cannot be read because its encryption key is missing from the login "
+                        + "keychain (item “dev.vineetbhatt.nexusai”, account “vault-key-v1”). No new key was "
+                        + "created, so your encrypted data is unchanged on disk. Restore the Keychain item and "
+                        + "choose Check again, or delete the unreadable history below."
+                ) {
+                    Button("Check again") { Task { await studio.reload() } }
+                        .secondaryActionButton()
+                        .controlSize(.small)
+                }
+            }
+
+            SettingsRows {
+                ToggleRow(
+                    "Save completed answers in encrypted history",
+                    isOn: $studio.consentToSave,
+                    detail: "Saved history stays on this Mac. It is excluded from Time Machine, so it is not "
+                        + "restored from a backup or moved to a new Mac. An answer to a spoken question is saved "
+                        + "under the question you reviewed, with masked text still masked; the transcript is not "
+                        + "saved."
+                )
+                HairlineDivider()
+                SettingRow("Keep history for") {
+                    Picker("Keep history for", selection: $studio.retention) {
+                        ForEach([1, 7, 30, 90], id: \.self) { Text("\($0) days").tag($0) }
+                    }
+                    .labelsHidden()
+                    .onChange(of: studio.retention) { _, _ in
+                        if studio.consentToSave || !studio.history.isEmpty {
+                            Task { await studio.reload() }
+                        }
+                    }
+                }
+                HairlineDivider()
+                Footnote("Capture stays in memory. Ending a session clears live text, images, code, "
+                         + "conversation context and cloud consent. Closing the studio window or quitting "
+                         + "also ends the session, after asking when it has work.",
+                         icon: "info.circle")
+                HairlineDivider()
+                Button("Delete all saved sessions and profile…", role: .destructive) {
+                    confirmErase = true
+                }
+                .secondaryActionButton()
+            }
+        }
+        CloudControls()
     }
 }
 
@@ -224,41 +320,223 @@ struct CloudControls: View {
 
     var body: some View {
         Card("Inference permissions") {
-            Picker("Route", selection: $studio.config.mode) {
-                ForEach(InferenceMode.allCases) { Text($0.rawValue).tag($0) }
-            }
-            .pickerStyle(.segmented)
+            SettingsRows {
+                SettingRow(
+                    "Route",
+                    detail: studio.config.mode == .local
+                        ? "Questions go to Ollama on this Mac."
+                        : "Hybrid tries local inference first. Cloud providers may retain inputs under their own "
+                            + "policies."
+                ) {
+                    Picker("Route", selection: $studio.config.mode) {
+                        ForEach(InferenceMode.allCases) { Text($0.rawValue).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                }
 
-            if studio.config.mode != .local {
-                let dest = URL(string: studio.config.cloudEndpoint)?.host ?? "an unconfigured endpoint"
-                Toggle("Allow sending my question to \(dest) this session", isOn: $studio.config.cloudConsent)
-                    .disabled(studio.config.cloudEndpoint.isEmpty)
-                Text("Hybrid tries local inference first. Cloud providers may retain inputs under their own policies.")
-                    .foregroundStyle(.secondary)
-                    .font(.callout)
+                if studio.config.mode != .local {
+                    HairlineDivider()
+                    VStack(alignment: .leading, spacing: 10) {
+                        let dest = URL(string: studio.config.cloudEndpoint)?.host ?? "an unconfigured endpoint"
+                        Toggle("Allow sending my question to \(dest) this session", isOn: $studio.config.cloudConsent)
+                            .disabled(studio.config.cloudEndpoint.isEmpty)
 
-                ForEach(ContextSource.allCases) { source in
-                    let binding = Binding(
-                        get: { studio.config.cloudContext.contains(source) },
-                        set: { value in
-                            if value {
-                                studio.config.cloudContext.insert(source)
-                            } else {
-                                studio.config.cloudContext.remove(source)
+                        // What a cloud request may carry. Each switch needs the consent above, so the
+                        // group sits under it.
+                        VStack(alignment: .leading, spacing: 8) {
+                            ForEach(ContextSource.allCases) { source in
+                                let binding = Binding(
+                                    get: { studio.config.cloudContext.contains(source) },
+                                    set: { value in
+                                        if value {
+                                            studio.config.cloudContext.insert(source)
+                                        } else {
+                                            studio.config.cloudContext.remove(source)
+                                        }
+                                    }
+                                )
+                                Toggle("Allow \(label(source)) in cloud requests", isOn: binding)
+                                    .disabled(!studio.config.cloudConsent)
                             }
                         }
-                    )
-                    Toggle("Allow \(label(source)) in cloud requests", isOn: binding)
-                        .disabled(!studio.config.cloudConsent)
+                        .padding(.leading, ToggleRow.labelInset)
+                    }
                 }
-            } else {
-                Text("Questions go to Ollama on this Mac.")
-                    .foregroundStyle(.secondary)
             }
         }
     }
 
     func label(_ source: ContextSource) -> String {
         source.sharingLabel
+    }
+}
+
+// MARK: - Rows
+
+/// Rows of a settings group, 12 points apart. Put a `HairlineDivider` between rows.
+private struct SettingsRows<Content: View>: View {
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            content
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// One setting: its name, and an optional explanation under it, on the left; its control on the
+/// right at its natural size. The text wraps, so the row also fits the narrow Settings window.
+private struct SettingRow<Control: View>: View {
+    let title: String
+    var detail: String?
+    @ViewBuilder var control: Control
+
+    init(_ title: String, detail: String? = nil, @ViewBuilder control: () -> Control) {
+        self.title = title
+        self.detail = detail
+        self.control = control()
+    }
+
+    var body: some View {
+        HStack(alignment: detail == nil ? .center : .top, spacing: 16) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .accessibilityHidden(true)
+                if let detail {
+                    Text(detail)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            // The control carries the same name as its accessibility label.
+            control
+                .fixedSize()
+        }
+    }
+}
+
+/// A checkbox with an explanation under its title, indented to line up with the title's text.
+private struct ToggleRow: View {
+    /// How far a checkbox's title sits from the checkbox's leading edge.
+    static let labelInset: CGFloat = 20
+
+    let title: String
+    @Binding var isOn: Bool
+    let detail: String
+
+    init(_ title: String, isOn: Binding<Bool>, detail: String) {
+        self.title = title
+        self._isOn = isOn
+        self.detail = detail
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Toggle(title, isOn: $isOn)
+            Text(detail)
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.leading, Self.labelInset)
+        }
+    }
+}
+
+/// Quiet explanatory text under a group, with an optional symbol.
+private struct Footnote: View {
+    let text: String
+    var icon: String?
+
+    init(_ text: String, icon: String? = nil) {
+        self.text = text
+        self.icon = icon
+    }
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            if let icon {
+                Image(systemName: icon)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .frame(width: 14)
+                    .accessibilityHidden(true)
+            }
+            Text(text)
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+/// A warning in a faintly orange box: a triangle, the words in primary text, and an optional action.
+/// The triangle and the words carry the meaning; the colour repeats it.
+private struct WarningCallout<Action: View>: View {
+    let text: String
+    @ViewBuilder var action: Action
+
+    init(_ text: String, @ViewBuilder action: () -> Action = { EmptyView() }) {
+        self.text = text
+        self.action = action()
+    }
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        VStack(alignment: .leading, spacing: 10) {
+            Label {
+                Text(text)
+                    .foregroundStyle(.primary)
+                    .fixedSize(horizontal: false, vertical: true)
+            } icon: {
+                Image(systemName: "exclamationmark.triangle")
+                    .foregroundStyle(NexusTheme.warning)
+            }
+            action
+                .padding(.leading, 28)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(NexusTheme.warning.opacity(0.08), in: shape)
+        .overlay(shape.strokeBorder(NexusTheme.warning.opacity(0.3), lineWidth: 1))
+    }
+}
+
+/// A label on the left and its value on the right in secondary text, read as one element.
+private struct SpreadLabeledContentStyle: LabeledContentStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 16) {
+            configuration.label
+            Spacer(minLength: 12)
+            configuration.content
+                .foregroundStyle(.secondary)
+                .textSelection(.enabled)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// A text field in a well, like the studio's other inputs, as wide as the card allows, with the
+/// system focus ring colour as a border while it has keyboard focus.
+private struct WellFieldStyle: ViewModifier {
+    @FocusState private var focused: Bool
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+        content
+            .textFieldStyle(.plain)
+            .focused($focused)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .wellBackground(cornerRadius: 8)
+            .overlay {
+                if focused {
+                    shape.strokeBorder(Color(nsColor: .keyboardFocusIndicatorColor), lineWidth: 2)
+                }
+            }
     }
 }
