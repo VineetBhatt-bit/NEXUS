@@ -57,6 +57,36 @@ final class AnswerPanelTests: WorkspaceTestCase {
                       "The panel does not host the answer panel's SwiftUI content")
     }
 
+    /// A frame saved before the panel's least height grew comes back at least that big, with the
+    /// same top-left corner, and the grown frame is saved. AppKit does this when it restores the
+    /// frame (seen on macOS 27); a review on 2026-12-10 expected it not to. Offscreen: the panel is
+    /// never shown.
+    func testASavedFrameSmallerThanTheLeastSizeComesBackGrown() throws {
+        let controller = makeControllerWithItsOwnFrameName()
+        let panel = controller.prepare(for: makeWorkspace())
+        // As a build whose least height was 220 points could have saved it.
+        let old = panel.frameRect(forContentRect: NSRect(x: 200, y: 300, width: 300, height: 220))
+        panel.setFrame(old, display: false)
+        XCTAssertEqual(panel.contentRect(forFrameRect: panel.frame).height, 220, accuracy: 0.5,
+                       "The setup did not make the panel smaller than its least size")
+        panel.saveFrame(usingName: controller.savedFrameName)
+        panel.setFrame(panel.frameRect(forContentRect: NSRect(x: 0, y: 0, width: 500, height: 600)), display: false)
+
+        controller.restoreFrame(of: panel)
+        let content = panel.contentRect(forFrameRect: panel.frame)
+        XCTAssertEqual(content.size, NSSize(width: 300, height: AnswerPanelView.minimumHeight))
+        XCTAssertEqual(content.minX, 200, accuracy: 0.5, "The panel moved sideways")
+        XCTAssertEqual(content.maxY, 520, accuracy: 0.5, "The panel's top edge moved")
+        XCTAssertEqual(panel.frameAutosaveName, controller.savedFrameName)
+
+        // A second controller under the same name stands in for a relaunch.
+        let relaunched = AnswerPanelController(savedFrameName: controller.savedFrameName)
+        let reopened = relaunched.prepare(for: makeWorkspace())
+        XCTAssertTrue(reopened.setFrameUsingName(controller.savedFrameName))
+        XCTAssertEqual(reopened.contentRect(forFrameRect: reopened.frame).height, AnswerPanelView.minimumHeight,
+                       accuracy: 0.5, "The grown frame was not saved")
+    }
+
     // MARK: Closing
 
     /// A window that is never shown, and is kept after closing so the test can inspect it.
@@ -188,6 +218,51 @@ final class AnswerPanelTests: WorkspaceTestCase {
             "Microphone: I would use a heap",
         ])
         XCTAssertFalse(shown.last?.isFinal ?? true, "An unfinished line is shown as it is heard")
+    }
+
+    /// A unit test of the words only. That they are drawn after the grey line is an on-screen
+    /// check (PANEL.3).
+    func testAnUnfinishedLineIsTaggedInWordsNotOnlyInGrey() {
+        let workspace = makeWorkspace()
+        hear(workspace, "How would you design a cache?")
+        hear(workspace, "I would use a heap", from: TranscriptLine.microphone, final: false)
+        XCTAssertEqual(state(workspace).lines.map(AnswerPanelView.stateTag(for:)), [nil, "still being heard"])
+    }
+
+    /// The line given the most room is the one the studio's review would take as the question:
+    /// from system audio, where the interviewer's question comes from, even while the user's own
+    /// answer is newer, and a question rather than a later remark.
+    func testTheQuestionLineIsTheOneTheStudiosReviewWouldChoose() {
+        let workspace = makeWorkspace()
+        XCTAssertNil(AnswerPanelView.questionLine(in: state(workspace).lines))
+        hear(workspace, "I would start with the API.", from: TranscriptLine.microphone)
+        XCTAssertEqual(AnswerPanelView.questionLine(in: state(workspace).lines)?.text, "I would start with the API.",
+                       "With no system audio, the newest line is the question line")
+        hear(workspace, "How would you design a URL shortener?")
+        hear(workspace, "Take your time.")
+        hear(workspace, "I would use a hash", from: TranscriptLine.microphone, final: false)
+        XCTAssertEqual(AnswerPanelView.questionLine(in: state(workspace).lines)?.text,
+                       "How would you design a URL shortener?")
+    }
+
+    /// A compact panel keeps the question in view while the user answers in several lines. Found
+    /// 2026-12-10 in review: it showed only the newest two lines, so two lines of the user's
+    /// answer pushed the question out.
+    func testACompactPanelShowsTheQuestionLineAndTheNewestLine() {
+        let workspace = makeWorkspace()
+        hear(workspace, "How would you design a URL shortener?")
+        hear(workspace, "Okay, so first.", from: TranscriptLine.microphone)
+        hear(workspace, "I would use a hash", from: TranscriptLine.microphone, final: false)
+        let lines = state(workspace).lines
+        XCTAssertEqual(AnswerPanelView.shownLines(lines, compact: true).map(\.text),
+                       ["How would you design a URL shortener?", "I would use a hash"])
+        XCTAssertEqual(AnswerPanelView.shownLines(lines, compact: false).map(\.text), lines.map(\.text))
+
+        // When the question line is the newest, the line before it shows too.
+        hear(workspace, "And how would you count the visits?")
+        XCTAssertEqual(AnswerPanelView.shownLines(state(workspace).lines, compact: true).map(\.text),
+                       ["I would use a hash", "And how would you count the visits?"])
+        XCTAssertEqual(AnswerPanelView.shownLines([], compact: true), [])
     }
 
     func testThePanelShowsLiveAnswersOnly() async {
@@ -557,6 +632,129 @@ final class AnswerPanelTests: WorkspaceTestCase {
         XCTAssertEqual(selectable.count, 2, "The transcript lines lost SwiftUI's text-selection view")
     }
 
+    /// The action bar's background reaches this far above its top button: 12 points of padding
+    /// and a 1-point hairline.
+    private static let actionBarReach: CGFloat = 13
+    /// The panel's margin around its content.
+    private static let margin: CGFloat = 16
+
+    /// Two lines of the transcript's 12-point text: each is a little over 14 points.
+    private static let twoLinesOfTranscript: CGFloat = 28
+
+    private static let longLine = "How would you design a rate limiter for an API that serves many clients at once?"
+    /// The four lines the crowded panel shows: two of the interviewer's, then two of the user's
+    /// answer, the newest still being heard.
+    private static let allLines = [2, 3].map { "System audio: \($0). " + longLine }
+        + ["Microphone: 1. " + longLine, "Microphone: " + longLine + ", still being heard"]
+    /// The two a compact panel shows: the question line and the newest line.
+    private static let compactLines = [allLines[1], allLines[3]]
+
+    /// The panel at its fullest: three long questions and two long lines of the user's answer,
+    /// the newest still being heard, and a cancelled answer with its unfinished note, offscreen
+    /// with its accessibility tree turned on.
+    private func hostCrowdedPanel() async throws -> NSView {
+        let engine = makeHeldEngine()
+        let workspace = makeWorkspace(engine: engine)
+        for number in 1...3 {
+            hear(workspace, "\(number). " + Self.longLine)
+        }
+        hear(workspace, "1. " + Self.longLine, from: TranscriptLine.microphone)
+        hear(workspace, Self.longLine, from: TranscriptLine.microphone, final: false)
+        workspace.ask("What is a queue?", as: .technical, page: .live)
+        try await waitUntil { await engine.isHolding() }
+        workspace.cancelAnswer()
+        await engine.releaseAll()
+        await finish(workspace)
+        XCTAssertTrue(state(workspace).unfinished, "The setup did not leave an unfinished answer")
+        return try hostAccessiblePanel(workspace, controller: AnswerPanelController())
+    }
+
+    /// Makes the panel 300 points wide, where the action bar's buttons sit one above the other,
+    /// and `height` tall. Then checks, from the frames the accessibility tree gives, that the
+    /// panel reads `lines`, that its newest system-audio line, the one most likely to hold the
+    /// question, is at least `questionLineHeight` tall and the answer at least `answerHeight`, and
+    /// that the status, the answer's heading, the answer and its unfinished note all lie above the
+    /// action bar, the note by the panel's margin. Nothing is drawn on screen or captured.
+    private func assertTheAnswerStaysAboveTheButtons(in view: NSView, height: CGFloat, lines: [String],
+                                                     questionLineHeight: CGFloat = 0, answerHeight: CGFloat,
+                                                     file: StaticString = #filePath,
+                                                     line: UInt = #line) async throws {
+        let panel = try XCTUnwrap(view.window, file: file, line: line)
+        panel.setContentSize(NSSize(width: 300, height: height))
+        try await waitUntil({
+            let read = self.readPanel(view).map(\.text).filter {
+                $0.hasPrefix("System audio:") || $0.hasPrefix("Microphone:")
+            }
+            return read == lines
+        }, file: file, line: line)
+
+        let elements = accessibilityElements(of: view)
+        func frame(_ role: String, _ text: String? = nil) throws -> NSRect {
+            let match = elements.first { $0.element.role == role && (text == nil || $0.element.text == text) }
+            let object = try XCTUnwrap(match?.object, "No \(role) \(text ?? "")", file: file, line: line)
+            return try XCTUnwrap(object.accessibilityFrame?(), "No frame for \(role) \(text ?? "")",
+                                 file: file, line: line)
+        }
+        // Screen coordinates: y grows upwards.
+        let content = panel.convertToScreen(view.convert(view.bounds, to: nil))
+        let review = try frame(Self.button, "Review spoken question…")
+        let studio = try frame(Self.button, "Open studio")
+        let barTop = max(review.maxY, studio.maxY) + Self.actionBarReach
+        let status = try frame(Self.staticText, "Capture off")
+        let heading = try frame(Self.heading, "Answer")
+        let note = try frame(Self.staticText, "This answer stopped before it finished. The studio says why.")
+        let answer = try frame(NSAccessibility.Role.scrollArea.rawValue)
+        let questionText = try XCTUnwrap(lines.last { $0.hasPrefix("System audio:") }, file: file, line: line)
+        let question = try frame(Self.staticText, questionText)
+        let report = "At \(height) points: content \(content), status \(status), question line \(question), "
+            + "heading \(heading), answer \(answer), note \(note), review \(review), studio \(studio)"
+
+        XCTAssertLessThanOrEqual(status.maxY, content.maxY + 0.5, "The status is above the window. " + report,
+                                 file: file, line: line)
+        XCTAssertGreaterThanOrEqual(min(review.minY, studio.minY), content.minY - 0.5,
+                                    "A button is below the window. " + report, file: file, line: line)
+        XCTAssertGreaterThanOrEqual(heading.minY, barTop - 0.5, "The answer's heading is under the bar. " + report,
+                                    file: file, line: line)
+        XCTAssertGreaterThanOrEqual(answer.minY, barTop - 0.5, "The answer is under the bar. " + report,
+                                    file: file, line: line)
+        XCTAssertGreaterThanOrEqual(question.height, questionLineHeight - 0.5,
+                                    "The question line is shorter than it should be. " + report, file: file, line: line)
+        XCTAssertGreaterThanOrEqual(answer.height, answerHeight - 0.5,
+                                    "The answer is shorter than its least height. " + report, file: file, line: line)
+        XCTAssertGreaterThanOrEqual(note.minY, barTop + Self.margin - 0.5,
+                                    "The unfinished note is under the bar or its margin. " + report,
+                                    file: file, line: line)
+    }
+
+    /// At the least size the window allows, a compact panel reads only the question line and the
+    /// newest line, gives the question two lines of text although the user's own speech is newer,
+    /// and keeps the answer, about two lines at least, above the buttons. Found 2026-12-10 in review:
+    /// at the old least height, 220 points, the answer lay under the buttons; at 340, this test
+    /// found the unfinished note 2 points under them.
+    func testAtItsLeastSizeThePanelKeepsTheAnswerAboveTheButtons() async throws {
+        let view = try await hostCrowdedPanel()
+        let panel = try XCTUnwrap(view.window)
+        XCTAssertEqual(panel.contentMinSize, NSSize(width: 300, height: AnswerPanelView.minimumHeight))
+        try await assertTheAnswerStaysAboveTheButtons(in: view, height: AnswerPanelView.minimumHeight,
+                                                      lines: Self.compactLines,
+                                                      questionLineHeight: Self.twoLinesOfTranscript, answerHeight: 44)
+    }
+
+    /// Either side of the height where all four lines come back, and above it, the answer stays
+    /// above the buttons, and with all four lines it keeps about three lines: the lines give up
+    /// height before the answer does. Found 2026-12-10 in review: the answer's least height had
+    /// dropped to about two lines in the full layout too.
+    func testFromTheCompactBoundaryUpThePanelKeepsTheAnswerAboveTheButtons() async throws {
+        let view = try await hostCrowdedPanel()
+        let boundary = AnswerPanelView.compactHeight
+        try await assertTheAnswerStaysAboveTheButtons(in: view, height: boundary - 1,
+                                                      lines: Self.compactLines, answerHeight: 44)
+        for height in [boundary, boundary + 20, boundary + 100] {
+            try await assertTheAnswerStaysAboveTheButtons(in: view, height: height, lines: Self.allLines,
+                                                          answerHeight: 64)
+        }
+    }
+
     // MARK: Wiring
 
     private var root: URL {
@@ -692,7 +890,8 @@ final class AnswerPanelTests: WorkspaceTestCase {
         }
         // Centred across and low: Stage Manager pushes windows out of the strip it keeps at one side.
         let visible = try XCTUnwrap(panel.screen).visibleFrame
-        let moved = NSRect(x: visible.midX - 210, y: visible.minY + 60, width: 420, height: 380)
+        // Taller than the panel's least size with its title bar, so macOS takes it as given.
+        let moved = NSRect(x: visible.midX - 210, y: visible.minY + 60, width: 420, height: 460)
         panel.setFrame(moved, display: true)
         assertFrame(panel.frame, equals: moved, "macOS did not take the test's frame")
         // Wait until the new size is saved. The saved text is "x y width height", then the screen.

@@ -64,12 +64,20 @@ final class AnswerPanelController {
     func show(for workspace: Workspace) {
         let panel = prepare(for: workspace)
         if panel.frameAutosaveName.isEmpty {
-            if !panel.setFrameUsingName(savedFrameName) {
-                panel.center()
-            }
-            panel.setFrameAutosaveName(savedFrameName)
+            restoreFrame(of: panel)
         }
         panel.orderFront(nil)
+    }
+
+    /// Puts `panel` where the user last left it, or centres it on first use, and saves its frame
+    /// under `savedFrameName` from then on. A frame saved by an older build can be smaller than
+    /// the least size the panel now allows; restoring it, AppKit grows it to that size and keeps
+    /// its top edge (seen on macOS 27; `AnswerPanelTests` checks it).
+    func restoreFrame(of panel: NSPanel) {
+        if !panel.setFrameUsingName(savedFrameName) {
+            panel.center()
+        }
+        panel.setFrameAutosaveName(savedFrameName)
     }
 
     /// Closes the panel. Closing it never asks and never ends the session.
@@ -114,7 +122,7 @@ final class AnswerPanelController {
         // Never reopened by macOS at launch, before the studio exists (DESK-24).
         panel.isRestorable = false
         panel.isReleasedWhenClosed = false
-        panel.contentMinSize = NSSize(width: 300, height: 220)
+        panel.contentMinSize = NSSize(width: 300, height: AnswerPanelView.minimumHeight)
         panel.contentView = NSHostingView(rootView: rootView)
         return panel
     }
@@ -164,10 +172,11 @@ struct AnswerPanelState: Equatable {
 ///
 /// Top to bottom: the capture state, the newest transcript lines in a well, the answer (the
 /// largest text, which takes the remaining height and scrolls), and the actions in a bar pinned
-/// to the bottom. When the panel is made small, the answer gives up height first, down to about
-/// three lines; then the transcript lines shorten, the newest last. Whatever still does not fit
-/// lies under the action bar, so the buttons stay in the window. The accessibility tree keeps the
-/// order `AnswerPanelTests` reads.
+/// to the bottom. The answer keeps at least about three lines. Below `compactHeight` the panel is
+/// compact: the transcript shows two lines, the question line in up to two lines of text and the
+/// newest other line in one, and the answer keeps at least about two lines, so everything stays
+/// above the action bar down to `minimumHeight`, the least the window allows. The accessibility
+/// tree keeps the order `AnswerPanelTests` reads.
 struct AnswerPanelView: View {
     @EnvironmentObject var studio: Workspace
     @ObservedObject var capture: CaptureController
@@ -177,21 +186,43 @@ struct AnswerPanelView: View {
 
     /// The outer margin, and the gap between the panel's sections.
     private static let margin: CGFloat = 16
-    /// The least height the answer keeps when the panel is made small, about three lines.
+    /// The least height the answer keeps when the transcript is long: about three lines.
     private static let answerMinHeight: CGFloat = 64
+    /// The same in a compact panel: about two lines.
+    private static let compactAnswerMinHeight: CGFloat = 44
+    /// The least height of the panel's content. At this height and 300 points wide, where the
+    /// action bar's buttons sit one above the other, the compact layout fits with its margins at
+    /// its fullest: status, two long transcript lines, and the answer with its unfinished note.
+    static let minimumHeight: CGFloat = 375
+    /// Below this height the panel is compact. At it, the full layout fits at its fullest: four
+    /// long transcript lines and the answer at its least height with its unfinished note.
+    static let compactHeight: CGFloat = 420
+    /// Whether a panel `height` points tall is compact.
+    static func isCompact(height: CGFloat) -> Bool {
+        height < compactHeight
+    }
     /// The height of the answer's heading row: the copy chip with its symbol is 27 points tall.
     private static let answerHeaderHeight: CGFloat = 28
 
     var body: some View {
         let state = AnswerPanelState(studio: studio, capture: capture)
+        GeometryReader { proxy in
+            content(state, compact: Self.isCompact(height: proxy.size.height))
+        }
+        .frame(minWidth: 300, maxWidth: .infinity, minHeight: Self.minimumHeight, maxHeight: .infinity,
+               alignment: .topLeading)
+        .background(NexusTheme.surface)
+    }
+
+    private func content(_ state: AnswerPanelState, compact: Bool) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: Self.margin) {
                 statusRow(state)
                 // Offered space before the answer, so its lines keep their full height unless the
                 // answer would get less than its least height.
-                transcriptSection(state)
+                transcriptSection(state, compact: compact)
                     .layoutPriority(1)
-                answerSection(state)
+                answerSection(state, compact: compact)
             }
             .padding(Self.margin)
             // Takes the proposed height even when its content needs more, so the action bar below
@@ -200,8 +231,7 @@ struct AnswerPanelView: View {
 
             actionBar(state)
         }
-        .frame(minWidth: 300, maxWidth: .infinity, minHeight: 220, maxHeight: .infinity, alignment: .topLeading)
-        .background(NexusTheme.surface)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
     // MARK: Status
@@ -212,24 +242,41 @@ struct AnswerPanelView: View {
             CaptureIndicator(capture: capture)
             Spacer(minLength: 0)
             if state.answering {
-                HStack(spacing: 6) {
-                    AIThinkingDots()
-                    Text("Generating")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(NexusTheme.accent)
-                }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 4)
-                .pillBackground(tint: NexusTheme.accent)
+                GeneratingIndicator()
             }
         }
     }
 
     // MARK: Transcript
 
-    /// The newest lines, oldest first, in a well, so they read as context for the answer below.
-    private func transcriptSection(_ state: AnswerPanelState) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+    /// Of `lines`, the one most likely to hold the interviewer's question, chosen as the studio's
+    /// spoken-question review chooses it: the newest system-audio line that sounds like a question,
+    /// else the newest system-audio line, else the newest line that sounds like one, else the
+    /// newest. While the user answers, their own speech is the newest line.
+    static func questionLine(in lines: [TranscriptLine]) -> TranscriptLine? {
+        let id = SpokenQuestionReview.detectedAnchor(in: lines)
+        return lines.first { $0.id == id }
+    }
+
+    /// The lines the panel shows, oldest first: all of `lines`, or in a compact panel two of them,
+    /// the question line and the newest line, or the newest two when the question line is the
+    /// newest. So the question stays in view while the user answers in several lines.
+    static func shownLines(_ lines: [TranscriptLine], compact: Bool) -> [TranscriptLine] {
+        guard compact, let question = questionLine(in: lines), let newest = lines.last else {
+            return lines
+        }
+        if question.id == newest.id {
+            return Array(lines.suffix(2))
+        }
+        return lines.filter { $0.id == question.id || $0.id == newest.id }
+    }
+
+    /// The newest lines, oldest first, in a well, so they read as context for the answer below. A
+    /// compact panel shows two: the question line in up to two lines of text, the other in one.
+    private func transcriptSection(_ state: AnswerPanelState, compact: Bool) -> some View {
+        let shown = Self.shownLines(state.lines, compact: compact)
+        let question = Self.questionLine(in: state.lines)
+        return VStack(alignment: .leading, spacing: 8) {
             heading("Transcript")
             VStack(alignment: .leading, spacing: 4) {
                 if state.lines.isEmpty {
@@ -237,10 +284,11 @@ struct AnswerPanelView: View {
                         .font(.system(size: 12))
                         .foregroundStyle(.secondary)
                 } else {
-                    ForEach(state.lines) { line in
-                        transcriptLine(line)
-                            // The newest line, most likely the question, is the last to shorten.
-                            .layoutPriority(line.id == state.lines.last?.id ? 1 : 0)
+                    ForEach(shown) { line in
+                        let isQuestion = line.id == question?.id
+                        transcriptLine(line, maxLines: compact ? (isQuestion ? 2 : 1) : 3)
+                            // The question line is the last to shorten.
+                            .layoutPriority(isQuestion ? 1 : 0)
                     }
                 }
             }
@@ -250,27 +298,47 @@ struct AnswerPanelView: View {
         }
     }
 
+    /// The words after a line that is still being heard, so its grey is not the only cue; nil once
+    /// the line is final.
+    static func stateTag(for line: TranscriptLine) -> String? {
+        line.isFinal ? nil : "still being heard"
+    }
+
+    /// The line's words, then, while it is still being heard, " · " and `stateTag` in smaller
+    /// italics in the same text, so the tag wraps with the words instead of narrowing them.
+    private func lineText(_ line: TranscriptLine) -> Text {
+        let words = Text(verbatim: line.rendered)
+        guard let tag = Self.stateTag(for: line) else {
+            return words
+        }
+        return words + Text(verbatim: " · ") + Text(tag).font(.system(size: 11).italic())
+    }
+
     /// One line, grey while it is still being heard. It is not fixed to its full height, so it
-    /// shortens, with an ellipsis, only when the panel is too small for every line.
-    private func transcriptLine(_ line: TranscriptLine) -> some View {
-        Text(verbatim: line.rendered)
+    /// shortens only when the panel is too small for every line. A line too long to fit loses
+    /// words from its middle, finished or not, so its source, its start, its newest words and its
+    /// tag stay in view. Holding the pointer over a line shows all of it.
+    private func transcriptLine(_ line: TranscriptLine, maxLines: Int) -> some View {
+        lineText(line)
             .font(.system(size: 12))
             .foregroundStyle(line.isFinal ? .primary : .secondary)
-            .lineLimit(3)
+            .lineLimit(maxLines)
+            .truncationMode(.middle)
             .textSelection(.enabled)
+            .help(Text(verbatim: line.rendered))
             // Selectable text drops an accessibility label, so assistive apps get this plain text
             // instead, which says whether the line is finished. They lose the selectable view's
             // text features, such as selecting within the line. The line keeps that view, so
             // selecting with the mouse should still work; not yet checked on screen.
             .accessibilityRepresentation {
-                Text(verbatim: line.isFinal ? line.rendered : line.rendered + ", still being heard")
+                Text(verbatim: Self.stateTag(for: line).map { line.rendered + ", " + $0 } ?? line.rendered)
             }
     }
 
     // MARK: Answer
 
     /// The answer's heading, its route and copy action, then the answer itself.
-    private func answerSection(_ state: AnswerPanelState) -> some View {
+    private func answerSection(_ state: AnswerPanelState, compact: Bool) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
                 heading("Answer")
@@ -290,13 +358,13 @@ struct AnswerPanelView: View {
             // At least as tall as the copy chip, so the answer does not move when the chip appears.
             .frame(minHeight: Self.answerHeaderHeight)
 
-            answerBody(state)
+            answerBody(state, compact: compact)
         }
         .frame(maxHeight: .infinity, alignment: .top)
     }
 
     @ViewBuilder
-    private func answerBody(_ state: AnswerPanelState) -> some View {
+    private func answerBody(_ state: AnswerPanelState, compact: Bool) -> some View {
         if state.answer.isEmpty && !state.answering {
             Text("Live answers appear here. Review a spoken question in the studio to get one.")
                 .font(.system(size: 13))
@@ -312,7 +380,7 @@ struct AnswerPanelView: View {
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .frame(minHeight: Self.answerMinHeight, maxHeight: .infinity)
+            .frame(minHeight: compact ? Self.compactAnswerMinHeight : Self.answerMinHeight, maxHeight: .infinity)
             if state.unfinished {
                 unfinishedNote
             }
