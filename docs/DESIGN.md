@@ -32,12 +32,16 @@ The app mark (`Insignia`) uses the colours and shape of the owner's `assets/mark
 - `SecondaryActionButtonStyle` (`secondaryActionButton()`): every other button. A destructive role turns its text red.
 - `ChipButtonStyle`: suggestions and copy actions inside a card.
 - `StatusPill`, `StatusRow`, `CaptureIndicator`: state with a coloured dot and words. Colour is never the only cue.
+- `GeneratingIndicator`: the thinking dots and "Generating" (or other words, such as the Response card's route) in the accent colour, the shared indicator for an answer being generated. In a pill in the toolbar, the answer panel and the Response card, plain beside the Dashboard's Stop button. Assistive apps hear "Generating" before other words. Two other cues stay: the sidebar's small spinner beside the model's status, and the word "Generating" in the Live page's state pill.
+- `WarningCallout`: warnings in a faintly orange box, each with a triangle and its words in primary text, and an optional action under them. Warnings shown together share one box. Assistive apps hear "Warning:" before each.
+- `WellFieldStyle`: a text field in a well, as wide as its container. `wellFocusRing(_:)` draws the system focus ring colour around it, or around any other field drawn in a well, while it has keyboard focus.
 - `surfaceCard()`, `wellBackground()`, `pillBackground(tint:)`, `HairlineDivider`.
 
 ## Rules
 
 - Words carry the meaning; colour repeats it.
-- One main action per group.
+- One main action per group, at the leading edge of its card.
+- The page header, the cards and the message strip are `NexusTheme.cardSpacing` (20 points) apart.
 - No decorative animation. The thinking dots and the streaming caret stop when Reduce Motion is on.
 - Check every change in Light and Dark: `NEXUS_RENDER_STUDIO=1 NEXUS_RENDER_DIRECTORY=<folder> bash scripts/swift.sh test --filter StudioScreenshotTests` captures every page and the answer panel in both appearances. It needs Screen Recording permission for the test runner and captures only the test's own windows.
 - Keep the accessibility tests passing: `AnswerPanelTests` reads the panel's accessibility tree.

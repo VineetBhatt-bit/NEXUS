@@ -2,7 +2,7 @@
 
 These are the checks that only a person at the Mac can do in the running app. Automated tests cannot cover them fully: they need real clicks, menus, macOS permission prompts, speech and VoiceOver. Part 4 says which of its expectations tests cover. They cover DESK-24 (closing and quitting ask first), DESK-23 (closing the studio ends the session), DESK-R1 (the spoken-question review card), INFE-1 (the local context window) and PANEL (the floating answer panel).
 
-Parts 1 to 3 and 5 were written on 2026-12-04 against commit `236420a`, and Part 4 on 2026-12-08 against `5103782` and extended on 2026-12-09 against `5d93d96`. Every button title, menu item, alert and message they quote was checked against the code at its commit. The studio and the answer panel were restyled on 2026-12-09; the descriptions of colours and shapes below were updated for that, and no quoted text changed. macOS's own prompts and system menu items (Quit, Hide, Log Out, the sharing picker, permission dialogs) are not part of the code, so their wording is macOS's. Record each result in the line under the check, and copy the results into HANDOVER.md.
+Parts 1 to 3 and 5 were written on 2026-12-04 against commit `236420a`, and Part 4 on 2026-12-08 against `5103782` and extended on 2026-12-09 against `5d93d96`. Every button title, menu item, alert and message they quote was checked against the code at its commit. The studio and the answer panel were restyled on 2026-12-09; the descriptions of colours and shapes below were updated for that, and no quoted text changed. On 2026-12-10, `ec3ddfc` turned the review card's "Will be sent as" line into a warning box (DESK-R1.2) and `ae5fe67` changed the answer panel's transcript (PANEL.3); those two checks were updated, and their quoted text checked against those commits. macOS's own prompts and system menu items (Quit, Hide, Log Out, the sharing picker, permission dialogs) are not part of the code, so their wording is macOS's. Record each result in the line under the check, and copy the results into HANDOVER.md.
 
 ## Before you start
 
@@ -254,7 +254,7 @@ Expected:
 - Step 3: the line disappears from the transcript box, and the byte count goes down.
 - Step 4: the line appears in the transcript box in time order, and the byte count goes up.
 - Step 5: the question line's checkbox is greyed out and stays ticked.
-- Step 6: the transcript box does not change. If the filter changes your question, an orange line 'Will be sent as: …' appears under the box; otherwise none appears.
+- Step 6: the transcript box does not change. If the filter changes your question, a warning 'Will be sent as: …', with a triangle in a faintly orange box, appears under the 'Question to answer' box; otherwise none appears.
 - Step 7: the chosen line gets the green 'Question' tag and a greyed-out, ticked checkbox, and its 'Use as question' link disappears.
 - Step 7: the 'Question to answer' box now holds that line's text, replacing your edit from step 6. The line is in the transcript box.
 - Step 7: the old question line keeps its tick, loses its tag, gains a 'Use as question' link, and its checkbox works again.
@@ -598,17 +598,18 @@ Result: ☐ pass ☐ fail. What you saw:
 
 ## Part 4: the floating answer panel (PANEL)
 
-The answer panel is a small window that shows the capture indicator, the newest four transcript lines and the Live page's answer, above other apps and on every Space. It sends nothing. These checks were written on 2026-12-08 against commit `5103782`, and PANEL.7 was added on 2026-12-09 against `5d93d96`. Every string they quote from the app was checked against the code at `5d93d96`; none of them changed after `5103782`. Use a bundle built from `5d93d96` or later: earlier bundles lack the fix PANEL.7 checks. Its `Contents/Resources/SOURCE.txt` names the commit.
+The answer panel is a small window that shows the capture indicator, the newest four transcript lines (two of them when the panel is under 420 points tall) and the Live page's answer, above other apps and on every Space. It sends nothing. These checks were written on 2026-12-08 against commit `5103782`, and PANEL.7 was added on 2026-12-09 against `5d93d96`. Every string they quote from the app was checked against the code at `5d93d96`, and none of them changed after `5103782`, except in PANEL.3: on 2026-12-10, `ae5fe67` added the words "· still being heard" after a line still being heard, and a compact layout, which PANEL.3 steps 5, 10 and 11 describe; PANEL.3 was checked against `ae5fe67`. Use a bundle built from `ae5fe67` or later for PANEL.3, and from `5d93d96` or later for the other checks: earlier bundles lack the fix PANEL.7 checks. Its `Contents/Resources/SOURCE.txt` names the commit.
 
 Tests cover part of this, and none of them is a person looking at the screen:
 
 - Mocked tests, offscreen, cover the panel's settings, content and closing rules.
 - Offscreen tests read and press the panel through its accessibility tree, in process, with no assistive app involved. They check the text and buttons of PANEL.1 step 2, in order; that pressing "Open studio" calls the panel's studio action (a stand-in in the tests), opens no review and leaves the studio's page unchanged; that the review button does nothing while greyed out and opens a review when enabled; and that an unfinished line is given to assistive apps with ", still being heard". This last one found a bug, fixed in `5d93d96`.
+- Offscreen tests read where the tree's elements sit at the panel's least size, 300 x 375 points, and at heights either side of 420 points, with long questions, two long lines of the user's answer and a stopped answer: the status, the answer's heading, the answer and its note stay above the buttons, and when compact the question line stays in view, two lines of text tall. Another restores a frame saved smaller than the least size and finds it grown to that size. The first found a layout bug on 2026-12-10: a stopped answer's note lay under the buttons. It was fixed before commit.
 - Four opt-in tests in `AnswerPanelTests` (`NEXUS_RENDER_STUDIO=1`) put the panel on screen, and `StudioScreenshotTests` (also opt-in) captures the panel's window and every studio page in Light and Dark for a person to look at. On first use it opens at its default size, centred across the screen, at the floating level, and does not become the key window. A frame set in code comes back after closing, and with a second controller standing in for a relaunch. The window server reports the panel as capturable, and it renders in light and dark.
 - The tests cannot see whether NEXUS AI becomes the active app: in the test runner, which keeps its default activation policy, `NSApp.activate` left it inactive.
 - Not tested: whether the studio really comes forward, real clicks and drags, other desktops and full-screen apps, screenshots, recordings and shares made by the user, NEXUS AI's own screen text, VoiceOver, and a real relaunch.
 
-Nothing below has been seen on screen yet. Checks 1, 2, 5 and 6 need no model. Checks 3 and 7 need capture: check 3 as in DESK-R1 check 1, check 7 the microphone only. Check 4 loads `qwen3-coder:30b` (about 18 GB).
+Nothing below has been seen on screen yet. Checks 1, 2, 5 and 6 need no model. Checks 3 and 7 need capture: check 3 as in DESK-R1 check 1 and then the microphone, check 7 the microphone only. Check 4 loads `qwen3-coder:30b` (about 18 GB).
 
 ### PANEL.1: Open the panel; it floats without taking focus
 
@@ -676,15 +677,19 @@ Steps:
 7. Click a window of another app so that NEXUS AI is not in front. Click the panel's "Review spoken question…".
 8. In the studio's "Spoken question" card, add a word to "Question to answer".
 9. Click a window of another app again, then the panel's button, which now reads "Show review".
+10. In the studio, click "Start mic". After the clips end, say two sentences into the microphone with a pause between them, for example "I would start with the API." and "Then I would store the links in a database."
+11. While you speak the second sentence, drag the panel's bottom edge up until it stops.
 
 Expected:
 
 - Step 2: the button is greyed out, because consent is off and nothing has been heard.
 - Step 3: the panel's indicator changes to "Capturing".
-- Step 5: lines appear in the panel as "System audio: …", oldest at the top, newest at the bottom, at most four. A line still being heard is grey and turns to normal text once it is final. The lines match the studio's "Live transcript" box.
+- Step 5: lines appear in the panel as "System audio: …", oldest at the top, newest at the bottom, at most four. A line still being heard is grey, with "· still being heard" in small italics after its words, and turns to normal text without those words once it is final. A line too long to fit loses words from its middle, shown as "…", so its source, its start and its newest words stay in view. The lines match the studio's "Live transcript" box.
 - Step 6: the button is no longer greyed out. Its tooltip reads "Open a review of the newest spoken question in the studio. Nothing is sent."
 - Step 7: the studio comes to the front on the Live session page, with the "Spoken question" card as described in DESK-R1 check 1. Nothing is sent: no Response card appears and the panel shows no "Generating". The panel's button now reads "Show review".
 - Step 9: the studio comes to the front with the same card. Your added word is still there. Nothing is sent.
+- Step 10: your sentences appear as "Microphone: …" lines below the clips' lines, the one you are speaking grey with "· still being heard" at its end. On a grey line too long to fit, "· still being heard" stays in view at its end.
+- Step 11: the panel stops at its least size and, under 420 points tall, shows two lines: the newest "System audio: …" line that sounds like a question, from the second clip, in up to two lines of text, and below it your newest "Microphone: …" line in one. The question stays although you have spoken twice since. It is the line the studio's review takes as the question. A line too long to fit loses words from its middle, shown as "…". The answer area stays above the buttons. Holding the pointer over a line shows all of it, if macOS shows tooltips for the panel while NEXUS AI is not the active app.
 
 Notes:
 
