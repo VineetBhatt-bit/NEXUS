@@ -8,18 +8,36 @@ import NexusVerification
 
 // MARK: - Prompt Editor
 
-struct PromptEditor: View {
+/// A labelled text box. An optional accessory sits at the trailing end of the label's line, such as
+/// a character count, so it neither moves the box nor the controls above it when it appears.
+struct PromptEditor<Accessory: View>: View {
     let label: String
     @Binding var text: String
-    var mono = false
-    var height: CGFloat = 88
+    var mono: Bool
+    var height: CGFloat
+    let accessory: Accessory
+
+    init(label: String, text: Binding<String>, mono: Bool = false, height: CGFloat = 88,
+         @ViewBuilder accessory: () -> Accessory) {
+        self.label = label
+        self._text = text
+        self.mono = mono
+        self.height = height
+        self.accessory = accessory()
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             if !label.isEmpty {
-                Text(label)
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(.secondary)
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(label)
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(.secondary)
+                    if Accessory.self != EmptyView.self {
+                        Spacer(minLength: 8)
+                        accessory
+                    }
+                }
             }
             TextEditor(text: $text)
                 .font(mono ? .system(.body, design: .monospaced) : .body)
@@ -29,6 +47,14 @@ struct PromptEditor: View {
                 .frame(height: height)
                 .wellBackground(cornerRadius: 10)
                 .accessibilityLabel(label)
+        }
+    }
+}
+
+extension PromptEditor where Accessory == EmptyView {
+    init(label: String, text: Binding<String>, mono: Bool = false, height: CGFloat = 88) {
+        self.init(label: label, text: text, mono: mono, height: height) {
+            EmptyView()
         }
     }
 }
@@ -51,7 +77,7 @@ struct ResponsePanel: View {
                     HStack(spacing: 10) {
                         ProgressView()
                             .controlSize(.small)
-                        VStack(alignment: .leading, spacing: 3) {
+                        VStack(alignment: .leading, spacing: 4) {
                             Text("Thinking through your request…")
                                 .font(.callout.weight(.medium))
                             Text("Streaming tokens from \(studio.route.isEmpty ? "selected model" : studio.route)")
@@ -59,7 +85,7 @@ struct ResponsePanel: View {
                                 .foregroundStyle(.secondary)
                         }
                     }
-                    .padding(.vertical, 6)
+                    .padding(.vertical, 4)
                     .transition(.opacity)
                 }
 
@@ -70,16 +96,14 @@ struct ResponsePanel: View {
                 if !studio.busy && !studio.answer.isEmpty && !followUps.isEmpty, let onFollowUp {
                     HairlineDivider()
                         .padding(.top, 4)
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 8) {
-                            ForEach(followUps, id: \.0) { title, prompt in
-                                Button {
-                                    onFollowUp(prompt)
-                                } label: {
-                                    Label(title, systemImage: "sparkles")
-                                }
-                                .buttonStyle(ChipButtonStyle())
+                    SessionWrapLayout(spacing: 8, rowSpacing: 8) {
+                        ForEach(followUps, id: \.0) { title, prompt in
+                            Button {
+                                onFollowUp(prompt)
+                            } label: {
+                                Label(title, systemImage: "sparkles")
                             }
+                            .buttonStyle(ChipButtonStyle())
                         }
                     }
                 }
@@ -92,7 +116,7 @@ struct ResponsePanel: View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 8) {
                 routeBadge
-                Spacer()
+                Spacer(minLength: 12)
                 telemetryAndActions
             }
             VStack(alignment: .leading, spacing: 8) {
@@ -115,7 +139,7 @@ struct ResponsePanel: View {
                 .padding(.vertical, 4)
                 .pillBackground(tint: NexusTheme.accent)
             } else {
-                HStack(spacing: 5) {
+                HStack(spacing: 6) {
                     Image(systemName: "checkmark.circle.fill")
                         .foregroundStyle(NexusTheme.accent)
                         .font(.caption)
@@ -188,9 +212,12 @@ struct FormattedAnswer: View {
         VStack(alignment: .leading, spacing: 10) {
             ForEach(Array(blocks.enumerated()), id: \.offset) { index, part in
                 if index % 2 == 0 {
-                    if !part.trimmingCharacters(in: .newlines).isEmpty || (streaming && index == blocks.indices.last) {
+                    // The blank lines around a code fence would add empty lines on top of the
+                    // stack's spacing, so they are trimmed.
+                    let prose = part.trimmingCharacters(in: .newlines)
+                    if !prose.isEmpty || (streaming && index == blocks.indices.last) {
                         HStack(alignment: .bottom, spacing: 0) {
-                            Text(verbatim: part)
+                            Text(verbatim: prose)
                                 .textSelection(.enabled)
                                 .fixedSize(horizontal: false, vertical: true)
                             if streaming && index == blocks.indices.last {
@@ -212,7 +239,11 @@ struct FormattedAnswer: View {
     static func highlight(_ code: String) -> AttributedString {
         var result = AttributedString(code)
         guard code.utf8.count < 50_000 else { return result }
-        let keywords = #/\b(func|def|fn|let|var|class|struct|SELECT|FROM|WHERE|if|else|return|for|while|import|int|public|static|const|function|try|case|switch|enum|package)\b/#
+        // A multi-line literal ignores its whitespace, so the line break does not change the pattern.
+        let keywords = #/
+            \b(func|def|fn|let|var|class|struct|SELECT|FROM|WHERE|if|else|return|for|while|import|int|public|static
+            |const|function|try|case|switch|enum|package)\b
+            /#
         for match in code.matches(of: keywords) {
             if let range = Range(match.range, in: result) {
                 result[range].foregroundColor = .teal
@@ -248,17 +279,11 @@ struct CodeBlock: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                if let lang = language, !lang.isEmpty {
-                    Text(lang.lowercased())
-                        .font(.system(size: 11, weight: .medium, design: .monospaced))
-                        .foregroundStyle(.secondary)
-                } else {
-                    Text("code")
-                        .font(.system(size: 10, weight: .medium, design: .monospaced))
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
+            HStack(spacing: 8) {
+                Text(language.flatMap { $0.isEmpty ? nil : $0.lowercased() } ?? "code")
+                    .font(.system(size: 11, weight: .medium, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 8)
                 Button {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(code, forType: .string)
@@ -268,17 +293,20 @@ struct CodeBlock: View {
                         withAnimation { copied = false }
                     }
                 } label: {
-                    Label(copied ? "Copied!" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc")
+                    // "Copied", as on the Response card's own copy button.
+                    Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc")
                 }
                 .buttonStyle(ChipButtonStyle())
             }
             .padding(.horizontal, 12)
-            .padding(.vertical, 7)
+            .padding(.vertical, 8)
 
             HairlineDivider()
 
             ScrollView(.horizontal, showsIndicators: false) {
-                Text(FormattedAnswer.highlight(code))
+                // The line break before the closing fence is not shown as an empty last line;
+                // "Copy" still copies the code as it came.
+                Text(FormattedAnswer.highlight(shownCode))
                     .font(.system(.callout, design: .monospaced))
                     .textSelection(.enabled)
                     .padding(12)
@@ -286,6 +314,14 @@ struct CodeBlock: View {
             }
         }
         .wellBackground(cornerRadius: 10)
+    }
+
+    private var shownCode: String {
+        var text = code
+        while text.hasSuffix("\n") {
+            text.removeLast()
+        }
+        return text
     }
 }
 
@@ -312,120 +348,14 @@ struct LivePanel: View {
     var body: some View {
         let capturing = capture.isMicrophoneActive || capture.isScreenActive || capture.isSystemAudioActive
 
-        VStack(alignment: .leading, spacing: 18) {
-            Card("Capture controls") {
-                ViewThatFits(in: .horizontal) {
-                    HStack(alignment: .top, spacing: 14) {
-                        consentAndLocaleControls
-                        Spacer(minLength: 10)
-                        liveStatePill(capturing: capturing)
-                    }
-                    VStack(alignment: .leading, spacing: 12) {
-                        liveStatePill(capturing: capturing)
-                        consentAndLocaleControls
-                    }
-                }
-
-                HairlineDivider()
-
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 10) {
-                        captureActionButtons
-                        Spacer()
-                        Meter(level: capture.audioLevel)
-                    }
-                    VStack(alignment: .leading, spacing: 10) {
-                        captureActionButtons
-                        Meter(level: capture.audioLevel)
-                    }
-                }
-                .disabled(!studio.authorized)
-
-                DisclosureGroup("macOS capture permissions") {
-                    VStack(alignment: .leading, spacing: 7) {
-                        permissionRow("Microphone", state: access.microphone, pane: "Microphone")
-                        permissionRow("Speech recognition", state: access.speech, pane: "SpeechRecognition")
-                        permissionRow("Screen recording", state: access.screen, pane: "ScreenCapture")
-                    }.padding(.top, 6)
-                }
-                .onChange(of: scenePhase) { _, value in if value == .active { access = .current() } }
-                .onChange(of: capture.status) { _, _ in access = .current() }
-
-                if !capture.status.isEmpty {
-                    HStack(spacing: 6) {
-                        Image(systemName: "info.circle")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                        Text(capture.status)
-                            .foregroundStyle(.secondary)
-                            .font(.callout)
-                    }
-                }
-
-                if !capture.transcript.isEmpty || capture.isScreenActive {
-                    HairlineDivider()
-                    captureContextGrid
-                }
-            }
+        VStack(alignment: .leading, spacing: 20) {
+            captureCard(capturing: capturing)
 
             if let review = studio.spokenReview {
                 SpokenQuestionCard(capture: capture, review: review)
             }
 
-            Card("Question") {
-                ViewThatFits(in: .horizontal) {
-                    HStack {
-                        modePicker
-                        Spacer()
-                        contextAndCountStrip
-                    }
-                    VStack(alignment: .leading, spacing: 8) {
-                        modePicker
-                        contextAndCountStrip
-                    }
-                }
-
-                PromptEditor(label: "What would you like to work through?", text: $studio.question)
-
-                if studio.question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 8) {
-                            ForEach(starterPrompts, id: \.0) { title, prompt in
-                                Button {
-                                    studio.question = prompt
-                                } label: {
-                                    Label(title, systemImage: "wand.and.stars")
-                                }
-                                .buttonStyle(ChipButtonStyle())
-                            }
-                        }
-                    }
-                }
-
-                HStack(spacing: 12) {
-                    Button {
-                        studio.ask(studio.question, as: studio.mode, page: .live, image: capture.frozenJPEG)
-                    } label: {
-                        HStack(spacing: 6) {
-                            if studio.busy && studio.runKind == .live {
-                                ProgressView().controlSize(.small)
-                            } else {
-                                Image(systemName: "sparkles")
-                            }
-                            Text(studio.busy && studio.runKind == .live ? "Generating…" : "Generate answer")
-                        }
-                    }
-                    .primaryActionButton()
-                    // While a spoken question waits for review, ⌘↩ answers it instead (DESK-R1).
-                    .keyboardShortcut(studio.returnAnswersSpokenReview ? nil : .generateShortcut)
-                    .disabled(studio.busy || studio.question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-
-                    Text(studio.config.mode.rawValue + " inference"
-                         + (studio.returnAnswersSpokenReview ? " · ⌘↩ answers the spoken question" : " · ⌘↩"))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
+            questionCard
 
             ResponsePanel(origin: .live, followUps: followUps) { prompt in
                 studio.ask(prompt, as: studio.mode, page: .live, image: capture.frozenJPEG)
@@ -433,26 +363,169 @@ struct LivePanel: View {
         }
     }
 
-    private func permissionRow(_ title: String, state: String, pane: String) -> some View {
-        HStack {
-            Text(title)
-            Spacer()
-            Text(state).foregroundStyle(.secondary)
-            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_" + pane) {
-                Link("Settings", destination: url).accessibilityLabel("Open " + title + " settings")
+    // MARK: Capture
+
+    /// The page's state beside the card's title; consent and speech settings; then the capture buttons
+    /// with their status right under them, the permissions, and what has been captured.
+    private func captureCard(capturing: Bool) -> some View {
+        // The title is drawn here rather than by Card, so the state pill shares its line at every
+        // window width instead of sitting alone above the consent switch in a narrow window.
+        Card("") {
+            HStack(alignment: .center, spacing: 12) {
+                Text("Capture controls")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(.primary)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 12)
+                liveStatePill(capturing: capturing)
             }
-        }.font(.callout)
+
+            consentAndLocaleControls
+
+            HairlineDivider()
+
+            VStack(alignment: .leading, spacing: 12) {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) {
+                        captureActionButtons
+                        Spacer(minLength: 12)
+                        Meter(level: capture.audioLevel)
+                    }
+                    VStack(alignment: .leading, spacing: 12) {
+                        captureActionButtons
+                        Meter(level: capture.audioLevel)
+                    }
+                }
+                .disabled(!studio.authorized)
+
+                if !capture.status.isEmpty {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Image(systemName: "info.circle")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .accessibilityHidden(true)
+                        Text(capture.status)
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+
+            DisclosureGroup {
+                VStack(alignment: .leading, spacing: 8) {
+                    permissionRow("Microphone", state: access.microphone, pane: "Microphone")
+                    permissionRow("Speech recognition", state: access.speech, pane: "SpeechRecognition")
+                    permissionRow("Screen recording", state: access.screen, pane: "ScreenCapture")
+                }
+                .padding(.top, 8)
+            } label: {
+                Text("macOS capture permissions")
+                    .font(.callout)
+            }
+            .onChange(of: scenePhase) { _, value in
+                if value == .active {
+                    access = .current()
+                }
+            }
+            .onChange(of: capture.status) { _, _ in
+                access = .current()
+            }
+
+            if !capture.transcript.isEmpty || capture.isScreenActive {
+                HairlineDivider()
+                captureContextGrid
+            }
+        }
+    }
+
+    // MARK: Question
+
+    private var questionCard: some View {
+        Card("Question") {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) {
+                    modePicker
+                    Spacer(minLength: 12)
+                    profileToggle
+                }
+                VStack(alignment: .leading, spacing: 8) {
+                    modePicker
+                    profileToggle
+                }
+            }
+
+            PromptEditor(label: "What would you like to work through?", text: $studio.question) {
+                characterCount
+            }
+
+            if studio.question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                // Wraps in a narrow window, so no suggestion is hidden past the card's edge.
+                SessionWrapLayout(spacing: 8, rowSpacing: 8) {
+                    ForEach(starterPrompts, id: \.0) { title, prompt in
+                        Button {
+                            studio.question = prompt
+                        } label: {
+                            Label(title, systemImage: "wand.and.stars")
+                        }
+                        .buttonStyle(ChipButtonStyle())
+                    }
+                }
+            }
+
+            SessionWrapLayout(spacing: 12, rowSpacing: 8) {
+                Button {
+                    studio.ask(studio.question, as: studio.mode, page: .live, image: capture.frozenJPEG)
+                } label: {
+                    HStack(spacing: 6) {
+                        if studio.busy && studio.runKind == .live {
+                            ProgressView()
+                                .controlSize(.small)
+                        } else {
+                            Image(systemName: "sparkles")
+                        }
+                        Text(studio.busy && studio.runKind == .live ? "Generating…" : "Generate answer")
+                    }
+                }
+                .primaryActionButton()
+                // While a spoken question waits for review, ⌘↩ answers it instead (DESK-R1).
+                .keyboardShortcut(studio.returnAnswersSpokenReview ? nil : .generateShortcut)
+                .disabled(studio.busy || studio.question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+
+                Text(studio.config.mode.rawValue + " inference"
+                     + (studio.returnAnswersSpokenReview ? " · ⌘↩ answers the spoken question" : " · ⌘↩"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.top, 4)
+        }
+    }
+
+    private func permissionRow(_ title: String, state: String, pane: String) -> some View {
+        HStack(spacing: 12) {
+            Text(title)
+            Spacer(minLength: 12)
+            Text(state)
+                .foregroundStyle(.secondary)
+            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_" + pane) {
+                Link("Settings", destination: url)
+                    .accessibilityLabel("Open " + title + " settings")
+            }
+        }
+        .font(.callout)
     }
 
     private var consentAndLocaleControls: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 12) {
             Toggle("I have consent to capture this session and use live assistance.", isOn: $studio.authorized)
                 .onChange(of: studio.authorized) { _, allowed in
-                    if !allowed { capture.stopAll() }
+                    if !allowed {
+                        capture.stopAll()
+                    }
                 }
 
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: 16) {
+                HStack(spacing: 20) {
                     speechPicker
                     Toggle("Include system audio", isOn: $studio.includeSystemAudio)
                         .disabled(capture.isScreenActive || capture.isScreenPending)
@@ -501,11 +574,13 @@ struct LivePanel: View {
             Text("English").tag(CaptureLanguage.english)
             Text("Hindi").tag(CaptureLanguage.hindi)
         }
-        .frame(maxWidth: 215)
+        // Its own width, so its label lines up with the consent switch above instead of floating
+        // in the middle of a wider frame.
+        .fixedSize()
     }
 
     private var captureActionButtons: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 8) {
             CaptureButton(
                 label: capture.isMicrophonePending
                     ? "Cancel mic request"
@@ -543,11 +618,12 @@ struct LivePanel: View {
     /// one alone takes the whole width.
     @ViewBuilder private var captureContextGrid: some View {
         if !capture.transcript.isEmpty && capture.isScreenActive {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), spacing: 14)], alignment: .leading, spacing: 14) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), spacing: 16, alignment: .top)],
+                      alignment: .leading, spacing: 16) {
                 captureContext
             }
         } else {
-            VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 16) {
                 captureContext
             }
         }
@@ -556,12 +632,12 @@ struct LivePanel: View {
     @ViewBuilder private var captureContext: some View {
         if !capture.transcript.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
-                HStack {
+                HStack(spacing: 12) {
                     Text("Live transcript")
                         .font(.subheadline.weight(.medium))
                         .foregroundStyle(.secondary)
                         .accessibilityAddTraits(.isHeader)
-                    Spacer()
+                    Spacer(minLength: 12)
                     // Reviewing sends nothing, so it is allowed while an answer runs (DESK-R1).
                     Button(studio.spokenReview == nil ? "Review spoken question…" : "Review again…") {
                         studio.reviewSpokenQuestion()
@@ -578,7 +654,7 @@ struct LivePanel: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .frame(maxHeight: 130)
-                .padding(10)
+                .padding(12)
                 .wellBackground(cornerRadius: 10)
             }
         }
@@ -603,12 +679,12 @@ struct LivePanel: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .frame(maxHeight: 140)
-                .padding(10)
+                .padding(12)
                 .wellBackground(cornerRadius: 10)
 
-                HStack(spacing: 10) {
+                toggleAndButton {
                     Toggle("Attach this OCR text", isOn: $studio.useOCR)
-                    Spacer()
+                } button: {
                     Button("Freeze image for review") {
                         studio.useImage = false
                         capture.freezeImage()
@@ -625,9 +701,9 @@ struct LivePanel: View {
                         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                         .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
                             .strokeBorder(NexusTheme.hairline))
-                    HStack {
+                    toggleAndButton {
                         Toggle("Attach reviewed image", isOn: $studio.useImage)
-                        Spacer()
+                    } button: {
                         Button("Discard image") {
                             studio.useImage = false
                             capture.discardImage()
@@ -640,29 +716,49 @@ struct LivePanel: View {
         }
     }
 
+    /// A switch with its button at the far end of the line, or the button under the switch when the
+    /// column is too narrow for both, so neither label is squeezed onto two lines.
+    private func toggleAndButton<Switch: View, Action: View>(
+        @ViewBuilder _ makeSwitch: () -> Switch,
+        @ViewBuilder button makeButton: () -> Action
+    ) -> some View {
+        let toggle = makeSwitch()
+        let button = makeButton()
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) {
+                toggle
+                Spacer(minLength: 12)
+                button
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                toggle
+                button
+            }
+        }
+    }
+
     private var modePicker: some View {
         Picker("Interview mode", selection: $studio.mode) {
             ForEach(InterviewMode.allCases) { Text($0.rawValue).tag($0) }
         }
-        .frame(maxWidth: 260)
+        .frame(maxWidth: 260, alignment: .leading)
     }
 
-    private var contextAndCountStrip: some View {
-        HStack(spacing: 8) {
-            Toggle("Include confirmed profile", isOn: $studio.useProfile)
-                .disabled(studio.sessionProfile.isEmpty)
-                .toggleStyle(.checkbox)
+    private var profileToggle: some View {
+        Toggle("Include confirmed profile", isOn: $studio.useProfile)
+            .disabled(studio.sessionProfile.isEmpty)
+            .toggleStyle(.checkbox)
+    }
 
-            let count = studio.question.count
-            if count > 0 {
-                Text("\(count) chars")
-                    .font(.system(size: 11).monospacedDigit())
-                    .foregroundStyle(count > 2000 ? NexusTheme.warning : .secondary)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .pillBackground()
-                    .contentTransition(.numericText())
-            }
+    /// The question's length, at the end of the box's label. Plain text at the label's size, so the
+    /// box does not move when the count appears with the first character. Orange past 2,000.
+    @ViewBuilder private var characterCount: some View {
+        let count = studio.question.count
+        if count > 0 {
+            Text("\(count) chars")
+                .font(.system(size: 11).monospacedDigit())
+                .foregroundStyle(count > 2000 ? NexusTheme.warning : .secondary)
+                .contentTransition(.numericText())
         }
     }
 }
@@ -720,19 +816,81 @@ struct Meter: View {
             ForEach(samples.indices, id: \.self) { i in
                 Capsule()
                     .fill(NexusTheme.accent.opacity(0.35 + 0.65 * samples[i]))
-                    .frame(width: 2.5, height: 3 + 20 * samples[i])
+                    .frame(width: 2.5, height: 3 + 17 * samples[i])
             }
         }
-        .padding(.horizontal, 8)
+        // A fixed height, so the pill matches the capture buttons and does not grow while bars rise.
+        .frame(height: 22)
+        .padding(.horizontal, 10)
         .padding(.vertical, 4)
         .pillBackground()
-        .frame(height: 30)
         .onChange(of: level) { _, value in
             samples.removeFirst()
             samples.append(max(0, min(1, value)))
         }
         .accessibilityLabel("Audio level")
         .accessibilityValue("\(Int(level * 100)) percent")
+    }
+}
+
+// MARK: - Wrapping row
+
+/// Lays its subviews out left to right and starts a new row when the next one does not fit, so a
+/// row of buttons, chips or tags wraps in a narrow window instead of being cut off or squeezed onto
+/// two lines. Each subview gets its ideal width, or the whole row if it is wider (text then wraps),
+/// and is centred vertically in its row.
+struct SessionWrapLayout: Layout {
+    var spacing: CGFloat = 8
+    var rowSpacing: CGFloat = 8
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        arrange(subviews, width: proposal.width ?? .infinity).size
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        // The width offered, not the bounds: the bounds are the measured width, and arranging in them
+        // again could wrap a full row differently by a rounding error.
+        let frames = arrange(subviews, width: proposal.width ?? bounds.width).frames
+        for (subview, frame) in zip(subviews, frames) {
+            let origin = CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY)
+            subview.place(at: origin, proposal: ProposedViewSize(frame.size))
+        }
+    }
+
+    private func arrange(_ subviews: Subviews, width: CGFloat) -> (frames: [CGRect], size: CGSize) {
+        var rows: [[(index: Int, size: CGSize)]] = [[]]
+        var rowWidths: [CGFloat] = [0]
+        for index in subviews.indices {
+            var size = subviews[index].sizeThatFits(.unspecified)
+            if size.width > width {
+                size = subviews[index].sizeThatFits(ProposedViewSize(width: width, height: nil))
+            }
+            let last = rows.count - 1
+            let rowIsEmpty = rows[last].isEmpty
+            let needed = rowIsEmpty ? size.width : rowWidths[last] + spacing + size.width
+            if needed > width && !rowIsEmpty {
+                rows.append([(index: index, size: size)])
+                rowWidths.append(size.width)
+            } else {
+                rows[last].append((index: index, size: size))
+                rowWidths[last] = needed
+            }
+        }
+
+        var frames = Array(repeating: CGRect.zero, count: subviews.count)
+        var top: CGFloat = 0
+        for row in rows where !row.isEmpty {
+            let height = row.map { $0.size.height }.max() ?? 0
+            var left: CGFloat = 0
+            for item in row {
+                let origin = CGPoint(x: left, y: top + (height - item.size.height) / 2)
+                frames[item.index] = CGRect(origin: origin, size: item.size)
+                left += item.size.width + spacing
+            }
+            top += height + rowSpacing
+        }
+        let widest = rowWidths.max() ?? 0
+        return (frames, CGSize(width: widest, height: max(0, top - rowSpacing)))
     }
 }
 
@@ -744,9 +902,9 @@ struct MockPanel: View {
     var body: some View {
         Card("Practice round") {
             ViewThatFits(in: .horizontal) {
-                HStack {
+                HStack(spacing: 12) {
                     trackPicker
-                    Spacer()
+                    Spacer(minLength: 12)
                     questionBadge
                 }
                 VStack(alignment: .leading, spacing: 8) {
@@ -755,16 +913,23 @@ struct MockPanel: View {
                 }
             }
 
-            Text(studio.mockQuestion)
-                .font(.title2.weight(.medium))
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(16)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .wellBackground(cornerRadius: 12)
+            // The interviewer's question sits on the card, not in a well, so it does not look like a
+            // second text field above the one for the response.
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                Image(systemName: "quote.opening")
+                    .font(.title3)
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+                Text(studio.mockQuestion)
+                    .font(.title2.weight(.medium))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.vertical, 4)
+            .frame(maxWidth: .infinity, alignment: .leading)
 
             PromptEditor(label: "Your response", text: $studio.candidate, height: 116)
 
-            HStack(spacing: 10) {
+            HStack(spacing: 12) {
                 Button {
                     let prompt = "Give feedback on my answer, suggest a clearer speaking point and ask a "
                         + "follow-up.\n"
@@ -791,7 +956,7 @@ struct MockPanel: View {
             Card("Practice report") {
                 ForEach(studio.mockReviews) { review in
                     DisclosureGroup(review.question) {
-                        VStack(alignment: .leading, spacing: 8) {
+                        VStack(alignment: .leading, spacing: 12) {
                             Text(review.response)
                                 .italic()
                                 .foregroundStyle(.secondary)
@@ -802,6 +967,7 @@ struct MockPanel: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .wellBackground(cornerRadius: 10)
                         .textSelection(.enabled)
+                        .padding(.top, 8)
                     }
                 }
             }
@@ -814,7 +980,7 @@ struct MockPanel: View {
                 Text($0.rawValue).tag($0)
             }
         }
-        .frame(maxWidth: 260)
+        .frame(maxWidth: 260, alignment: .leading)
         .disabled(studio.busy)
     }
 
@@ -839,7 +1005,7 @@ struct CodingPanel: View {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 12) {
                     languagePicker
-                    Spacer()
+                    Spacer(minLength: 12)
                     exerciseMenu
                 }
                 VStack(alignment: .leading, spacing: 8) {
@@ -882,7 +1048,7 @@ struct CodingPanel: View {
 
             ForEach($studio.caseRows) { $row in
                 ViewThatFits(in: .horizontal) {
-                    HStack(alignment: .bottom, spacing: 10) {
+                    HStack(alignment: .bottom, spacing: 12) {
                         PromptEditor(label: "Standard input", text: $row.input, mono: true, height: 42)
                         PromptEditor(label: "Expected output", text: $row.expected, mono: true, height: 42)
                         removeCaseButton(id: row.id)
@@ -895,17 +1061,15 @@ struct CodingPanel: View {
                 }
             }
 
-            HStack(spacing: 10) {
-                Button("Add test case") {
-                    studio.caseRows.append(CaseRow())
-                }
-                .secondaryActionButton()
-                .disabled(studio.caseRows.count >= 8)
-
+            // The main action first, as in the other cards.
+            HStack(spacing: 12) {
                 if studio.checking {
-                    ProgressView().controlSize(.small)
-                    Button("Cancel tests") { studio.cancelCheck() }
-                        .secondaryActionButton()
+                    ProgressView()
+                        .controlSize(.small)
+                    Button("Cancel tests") {
+                        studio.cancelCheck()
+                    }
+                    .secondaryActionButton()
                 } else {
                     Button {
                         studio.verify()
@@ -915,15 +1079,31 @@ struct CodingPanel: View {
                     .primaryActionButton()
                     .disabled(studio.draftCode.isEmpty)
                 }
+
+                Button("Add test case") {
+                    studio.caseRows.append(CaseRow())
+                }
+                .secondaryActionButton()
+                .disabled(studio.caseRows.count >= 8)
             }
 
             if let report = studio.report {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(report.summary)
-                        .bold()
-                    Text(report.details)
-                        .font(.system(.callout, design: .monospaced))
-                        .textSelection(.enabled)
+                let symbol = Self.reportSymbol(report.status)
+                VStack(alignment: .leading, spacing: 8) {
+                    // The summary says the outcome; the symbol and its colour only repeat it.
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Image(systemName: symbol.name)
+                            .foregroundStyle(symbol.tint)
+                            .accessibilityHidden(true)
+                        Text(report.summary)
+                            .bold()
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    if !report.details.isEmpty {
+                        Text(report.details)
+                            .font(.system(.callout, design: .monospaced))
+                            .textSelection(.enabled)
+                    }
                 }
                 .padding(12)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -948,7 +1128,21 @@ struct CodingPanel: View {
         Picker("Language", selection: $studio.language) {
             ForEach(CodingLanguage.allCases) { Text($0.displayName).tag($0) }
         }
-        .frame(maxWidth: 230)
+        .fixedSize()
+    }
+
+    /// A symbol for a check's outcome: green for passed, orange for a failure or a check that could
+    /// not run, grey when cancelled. Failures are not red, which the studio keeps for capture and for
+    /// destructive buttons. The report's summary always says the outcome in words.
+    private static func reportSymbol(_ status: VerificationStatus) -> (name: String, tint: Color) {
+        switch status {
+        case .tested:
+            return ("checkmark.circle.fill", NexusTheme.accent)
+        case .cancelled:
+            return ("minus.circle", Color.secondary)
+        case .unavailable, .invalidInput, .compileFailed, .runtimeFailed, .wrongAnswer, .limitExceeded:
+            return ("exclamationmark.triangle.fill", NexusTheme.warning)
+        }
     }
 
     private var exerciseMenu: some View {
@@ -964,7 +1158,7 @@ struct CodingPanel: View {
                 }
             }
         }
-        .frame(maxWidth: 220)
+        .fixedSize()
     }
 
     @ViewBuilder
@@ -977,7 +1171,7 @@ struct CodingPanel: View {
                     .foregroundStyle(.secondary)
             }
             .buttonStyle(.plain)
-            .padding(.bottom, 10)
+            .padding(.bottom, 12)
             .accessibilityLabel("Remove test case")
         }
     }

@@ -11,6 +11,9 @@ struct SpokenQuestionCard: View {
     @ObservedObject var capture: CaptureController
     let review: SpokenQuestionReview
 
+    /// Small print wider than this is hard to read on a wide window, so notes stop here.
+    private static let readableWidth: CGFloat = 640
+
     var body: some View {
         Card("Spoken question") {
             header
@@ -30,7 +33,7 @@ struct SpokenQuestionCard: View {
     private var header: some View {
         let newer = review.newerSpeech(in: capture.lines)
         let frozen = review.frozenAt.formatted(date: .omitted, time: .standard)
-        return HStack(alignment: .firstTextBaseline, spacing: 10) {
+        return HStack(alignment: .firstTextBaseline, spacing: 12) {
             Text("Frozen at \(frozen). Speech after this is not included.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
@@ -41,48 +44,60 @@ struct SpokenQuestionCard: View {
                 }
                 .secondaryActionButton()
                 .controlSize(.small)
+                .fixedSize()
                 .help("Freeze the transcript again. Your edits to this review are replaced.")
             }
         }
     }
 
     private var questionEditor: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 8) {
             PromptEditor(label: "Question to answer", text: questionBinding, height: 60)
-            Text("Suggested from the transcript, usually the interviewer's newest question. Edit it if it "
+            note("Suggested from the transcript, usually the interviewer's newest question. Edit it if it "
                  + "was misheard. It is saved with the answer when history is on.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
             if review.sentQuestion != review.question.trimmingCharacters(in: .whitespacesAndNewlines) {
-                Text(verbatim: "Will be sent as: " + review.sentQuestion)
-                    .font(.caption)
-                    .foregroundStyle(NexusTheme.warning)
+                iconRow("exclamationmark.triangle", tint: NexusTheme.warning) {
+                    Text(verbatim: "Will be sent as: " + review.sentQuestion)
+                        .font(.caption)
+                        .foregroundStyle(NexusTheme.warning)
+                }
             }
         }
     }
 
     private var linesList: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Tick the lines to send as the transcript")
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(.secondary)
-            note("The question line is always sent as transcribed; editing the question does not change it. "
-                 + "To leave it out, use another line as the question and untick it, or discard the review.")
+        VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 4) {
+                sectionLabel("Tick the lines to send as the transcript")
+                note("The question line is always sent as transcribed; editing the question does not change it. "
+                     + "To leave it out, use another line as the question and untick it, or discard the review.")
+            }
+            // A bordered box, so a list taller than the box reads as scrolled rather than cut off.
             ScrollView {
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: 8) {
                     ForEach(review.lines) { line in
                         lineRow(line)
                     }
                 }
+                .padding(12)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .frame(maxHeight: 180)
+            .wellBackground(cornerRadius: 10)
         }
     }
 
+    /// One heard line: its checkbox, the source and the words, which wrap under the source in a
+    /// narrow window, and any tags on a line of their own under the words.
     private func lineRow(_ line: TranscriptLine) -> some View {
         let isQuestion = line.id == review.anchor
         let leftOut = review.leftOutToFit.contains(line.id)
+        let source = Text(line.source)
+            .font(.caption.weight(.medium))
+            .foregroundStyle(.secondary)
+        let words = Text(verbatim: line.text)
+            .font(.callout)
+            .foregroundStyle(leftOut ? .tertiary : .primary)
         return HStack(alignment: .firstTextBaseline, spacing: 8) {
             Toggle(isOn: selection(for: line.id)) {
                 EmptyView()
@@ -92,35 +107,32 @@ struct SpokenQuestionCard: View {
             .disabled(isQuestion)
             .accessibilityLabel((isQuestion ? "Question line, always sent: " : "Send ") + line.rendered)
             .accessibilityValue(leftOut ? "left out to fit" : (line.isFinal ? "" : "still being transcribed"))
-            Text(line.source)
-                .font(.caption.weight(.medium))
-                .foregroundStyle(.secondary)
-            Text(verbatim: line.text)
-                .font(.callout)
-                .foregroundStyle(leftOut ? .tertiary : .primary)
-                .textSelection(.enabled)
-            if isQuestion {
-                Text("Question")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(NexusTheme.accent)
+            VStack(alignment: .leading, spacing: 4) {
+                (source + Text(verbatim: "  ") + words)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                if isQuestion || !line.isFinal || leftOut {
+                    HStack(spacing: 8) {
+                        if isQuestion {
+                            tag("Question", tint: NexusTheme.accent)
+                        }
+                        if !line.isFinal {
+                            tag("still being transcribed")
+                        }
+                        if leftOut {
+                            tag("left out to fit")
+                        }
+                    }
+                }
             }
-            if !line.isFinal {
-                Text("still being transcribed")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-            }
-            if leftOut {
-                Text("left out to fit")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-            }
-            Spacer(minLength: 4)
+            Spacer(minLength: 8)
             if !isQuestion {
                 Button("Use as question") {
                     studio.spokenReview?.useAsQuestion(line.id)
                 }
                 .buttonStyle(.link)
-                .font(.caption)
+                .font(.caption.weight(.medium))
+                .fixedSize()
                 .accessibilityLabel("Use as question: " + line.text)
             }
         }
@@ -129,10 +141,8 @@ struct SpokenQuestionCard: View {
     private var excerptPreview: some View {
         let size = review.excerpt.utf8.count.formatted()
         let limit = TranscriptExcerpt.byteLimit.formatted()
-        return VStack(alignment: .leading, spacing: 6) {
-            Text("Will be sent as the transcript (\(size) of \(limit) bytes)")
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(.secondary)
+        return VStack(alignment: .leading, spacing: 8) {
+            sectionLabel("Will be sent as the transcript (\(size) of \(limit) bytes)")
             ScrollView {
                 Text(verbatim: review.excerpt)
                     .font(.system(.caption, design: .monospaced))
@@ -140,31 +150,43 @@ struct SpokenQuestionCard: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             .frame(maxHeight: 140)
-            .padding(10)
+            .padding(12)
             .wellBackground(cornerRadius: 10)
-            if review.hasMaskedText {
-                note("[redacted] replaces text the filter matched.")
+            if review.hasMaskedText || !review.leftOutToFit.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    if review.hasMaskedText {
+                        note("[redacted] replaces text the filter matched.")
+                    }
+                    if !review.leftOutToFit.isEmpty {
+                        note("Older ticked lines were left out to fit.")
+                    }
+                }
             }
-            if !review.leftOutToFit.isEmpty {
-                note("Older ticked lines were left out to fit.")
+            // What the filter cannot hide, and what a small local window shortens (DESK-R1).
+            VStack(alignment: .leading, spacing: 8) {
+                iconRow("eye.slash") {
+                    note("The filter hides sk- keys, GitHub tokens and AWS key IDs, values written after "
+                         + "\u{201C}password:\u{201D}, \u{201C}secret=\u{201D} or \u{201C}api_key:\u{201D}, email "
+                         + "addresses, and the word after \u{201C}Bearer\u{201D}. It does not hide secrets said "
+                         + "aloud, names or spoken numbers: untick lines you do not want to send.")
+                }
+                iconRow("scissors") {
+                    note("If the local window is too small, earlier turns, OCR text and the profile are shortened "
+                         + "first, then the oldest lines are dropped, and the answer's label says "
+                         + "\u{201C}transcript shortened\u{201D}.")
+                }
             }
-            note("The filter hides sk- keys, GitHub tokens and AWS key IDs, values written after "
-                 + "\u{201C}password:\u{201D}, \u{201C}secret=\u{201D} or \u{201C}api_key:\u{201D}, email "
-                 + "addresses, and the word after \u{201C}Bearer\u{201D}. It does not hide secrets said aloud, "
-                 + "names or spoken numbers: untick lines you do not want to send.")
-            note("If the local window is too small, earlier turns, OCR text and the profile are shortened "
-                 + "first, then the oldest lines are dropped, and the answer's label says "
-                 + "\u{201C}transcript shortened\u{201D}.")
+            .padding(.top, 4)
         }
     }
 
+    /// The other sources the answer sends, as a group of its own under a divider.
     @ViewBuilder private var alsoSent: some View {
         let notes = attachmentNotes
         if imageData != nil || !notes.isEmpty {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Also sent")
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(.secondary)
+            HairlineDivider()
+            VStack(alignment: .leading, spacing: 8) {
+                sectionLabel("Also sent")
                 if let data = imageData, let image = NSImage(data: data) {
                     HStack(spacing: 8) {
                         Image(nsImage: image)
@@ -172,13 +194,18 @@ struct SpokenQuestionCard: View {
                             .scaledToFit()
                             .frame(maxHeight: 56)
                             .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .strokeBorder(NexusTheme.hairline))
                         Text("The reviewed image")
                             .font(.callout)
                     }
                 }
                 ForEach(notes, id: \.self) { text in
-                    Text(text)
-                        .font(.callout)
+                    iconRow("paperclip") {
+                        Text(text)
+                            .font(.callout)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
             }
         }
@@ -187,18 +214,25 @@ struct SpokenQuestionCard: View {
     @ViewBuilder private var sharingWarnings: some View {
         let warnings = studio.spokenSharingWarnings
         if !warnings.isEmpty {
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 6) {
                 ForEach(warnings, id: \.self) { text in
                     Label(text, systemImage: "exclamationmark.triangle")
                         .font(.callout)
                         .foregroundStyle(NexusTheme.warning)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(NexusTheme.warning.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(NexusTheme.warning.opacity(0.25), lineWidth: 1))
         }
     }
 
+    /// The buttons, then the status; the status moves under the buttons when the row is too narrow.
     private var actions: some View {
-        HStack(spacing: 12) {
+        SessionWrapLayout(spacing: 12, rowSpacing: 8) {
             Button {
                 studio.answerSpokenQuestion()
             } label: {
@@ -217,6 +251,7 @@ struct SpokenQuestionCard: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
+        .padding(.top, 4)
     }
 
     // MARK: Helpers
@@ -273,10 +308,45 @@ struct SpokenQuestionCard: View {
         )
     }
 
+    /// The label over a part of the card, in the same style as a text field's label, read as a heading.
+    private func sectionLabel(_ text: String) -> some View {
+        Text(text)
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(.secondary)
+            .accessibilityAddTraits(.isHeader)
+    }
+
     private func note(_ text: String) -> some View {
         Text(text)
             .font(.caption)
             .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: Self.readableWidth, alignment: .leading)
+    }
+
+    /// A small symbol before a line of text. The symbol only repeats what the words say, so assistive
+    /// apps skip it.
+    private func iconRow<Content: View>(_ symbol: String, tint: Color? = nil,
+                                        @ViewBuilder content: () -> Content) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: symbol)
+                .font(.caption)
+                .foregroundStyle(tint.map { AnyShapeStyle($0) } ?? AnyShapeStyle(.secondary))
+                .frame(width: 16)
+                .accessibilityHidden(true)
+            content()
+        }
+    }
+
+    /// A line's tag: "Question" in the accent colour, the others neutral. The words are the tag.
+    private func tag(_ text: String, tint: Color? = nil) -> some View {
+        Text(text)
+            .font(.system(size: 11, weight: tint == nil ? .regular : .semibold))
+            .foregroundStyle(tint.map { AnyShapeStyle($0) } ?? AnyShapeStyle(.secondary))
+            .padding(.horizontal, 6)
+            .padding(.vertical, 1)
+            .pillBackground(tint: tint)
+            .fixedSize()
     }
 }
 
