@@ -1,0 +1,357 @@
+<!doctype html>
+<!-- Copyright (c) 2026 Vineet Bhatt. Licensed under the GNU AGPL, version 3 only. -->
+<!-- Every claim on this page comes from the repository's own records (PROJECT_STATUS.md, README.md,
+     PRIVACY.md and docs/). Update it when they change. It loads nothing from other sites. -->
+<html lang="en-GB">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light dark">
+    <meta name="description" content="NEXUS AI is a free, open-source macOS app in early development for practising technical interviews with a local AI model.">
+    <title>NEXUS AI: free, open-source interview practice for macOS</title>
+    <link rel="icon" href="mark.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+    <a class="skip-link" href="#main">Skip to content</a>
+
+    <header class="site-header">
+        <div class="wrap">
+            <a class="brand" href="./">
+                <img src="mark.svg" alt="" width="30" height="30">
+                <span>NEXUS AI</span>
+            </a>
+            <nav class="site-nav" aria-label="Page sections">
+                <ul>
+                    <li><a href="#features">What it does</a></li>
+                    <li><a href="#privacy">Privacy</a></li>
+                    <li><a href="#status">Status</a></li>
+                    <li><a href="#get">Get it</a></li>
+                    <li><a href="https://github.com/VineetBhatt-bit/NEXUS">Source</a></li>
+                </ul>
+            </nav>
+        </div>
+    </header>
+
+    <main id="main">
+        <section aria-labelledby="title">
+            <div class="wrap">
+                <p class="eyebrow">Free and open source · macOS 14 or newer on Apple Silicon</p>
+                <h1 id="title">Practise technical interviews with a local AI on your Mac.</h1>
+                <p class="lede">
+                    NEXUS AI answers your questions with a model that runs on your Mac through Ollama, which you
+                    install yourself with a chat model. It can transcribe speech on the device and, once you set up a
+                    local Docker virtual machine, run code checks in isolated containers. It is free, licensed under
+                    the AGPL, and in early development.
+                </p>
+                <div class="actions">
+                    <a class="button button-primary" href="#get">How to get it</a>
+                    <a class="button button-secondary" href="https://github.com/VineetBhatt-bit/NEXUS">Source on GitHub</a>
+                </div>
+                <div class="note note-warning" role="note">
+                    <span class="note-icon" aria-hidden="true">!</span>
+                    <p>
+                        <strong>Early development.</strong> NEXUS AI is not ready for general use. There is no signed
+                        or notarised build yet, and most of the app has not been checked in the running app.
+                        Read <a href="#status">what has been checked</a> before you try it.
+                    </p>
+                </div>
+            </div>
+        </section>
+
+        <section id="features" aria-labelledby="features-title">
+            <div class="wrap">
+                <h2 id="features-title">What it does</h2>
+                <p class="section-intro">
+                    A studio window with twelve pages, for practice in twelve interview modes, from algorithms and
+                    system design to behavioural and HR questions. Each feature below says how far it has been checked.
+                </p>
+                <ul class="grid" role="list">
+                    <li class="card">
+                        <h3>Live session</h3>
+                        <p>
+                            Type a question and get an answer streamed from the model on your Mac. With your consent,
+                            it can also transcribe your microphone or a window's audio on the device, in English or
+                            Hindi, and read text from a part of the screen you choose. Speech needs Apple's on-device
+                            language files. In Hindi, a question without "?" or a question word may not be found.
+                        </p>
+                        <span class="status">Typed answers checked with a real model · capture seen working only briefly</span>
+                    </li>
+                    <li class="card">
+                        <h3>Spoken-question review</h3>
+                        <p>
+                            Nothing you say is sent on its own. A spoken question is frozen for you to review: edit the
+                            question, choose which transcript lines go with it, and see the exact text before you ask.
+                        </p>
+                        <span class="status">1 of 7 on-screen checks passed</span>
+                    </li>
+                    <li class="card">
+                        <h3>Coding workspace</h3>
+                        <p>
+                            Generate a solution, edit it, and run your own test cases in a container with no network.
+                            Nine languages: C, C++, Python, Java, JavaScript, TypeScript, Rust, Go and SQL. It needs a
+                            one-time setup you do yourself: a dedicated Colima virtual machine with no shared folders,
+                            and a runner image built from the source. Passing cases are evidence, not proof that a
+                            solution is correct.
+                        </p>
+                        <span class="status">Containers checked in tests · not yet from the app</span>
+                    </li>
+                    <li class="card">
+                        <h3>Mock studio</h3>
+                        <p>
+                            Answer a practice question for your track and get feedback and a follow-up question from
+                            the model. The question bank is tiny for now: 18 questions in all, shared between related
+                            tracks.
+                        </p>
+                        <span class="status">Not yet checked in the app</span>
+                    </li>
+                    <li class="card">
+                        <h3>Answer panel</h3>
+                        <p>
+                            A small window that floats above other apps with the newest transcript lines and the Live
+                            answer. It is an ordinary window: the app does nothing to hide it from screen sharing or
+                            recording.
+                        </p>
+                        <span class="status">Automated tests only · not checked by hand</span>
+                    </li>
+                    <li class="card">
+                        <h3>Knowledge base and history</h3>
+                        <p>
+                            Keep facts from your resume that you have reviewed, and, if you turn it on, an encrypted
+                            history of your answers on this Mac.
+                        </p>
+                        <span class="status">Tested with mocks</span>
+                    </li>
+                </ul>
+            </div>
+        </section>
+
+        <section id="privacy" aria-labelledby="privacy-title">
+            <div class="wrap">
+                <h2 id="privacy-title">Privacy and fair use</h2>
+                <p class="section-intro">How the app treats your data, as the code and the project's records describe it.</p>
+                <ul class="checklist" role="list">
+                    <li>
+                        <strong>Local by default.</strong>
+                        <span>
+                            Answers come from Ollama on your Mac. A cloud provider, an OpenAI-compatible HTTPS endpoint
+                            you set up yourself, is used only after you switch it on for the session, and receives only
+                            the sources you allow. A provider can keep what it receives. The cloud path has only been
+                            tested with mocks; no real provider has been called.
+                        </span>
+                    </li>
+                    <li>
+                        <strong>Capture only when you start it.</strong>
+                        <span>
+                            Capture is off when the app opens. It starts only from a button, after you tick a consent
+                            box, and macOS manages the permissions.
+                        </span>
+                    </li>
+                    <li>
+                        <strong>Speech and screen text read on the Mac.</strong>
+                        <span>
+                            Speech recognition and screen text reading use Apple's on-device frameworks. Known secret
+                            formats in screen text, such as API tokens, are masked before use, and so are email
+                            addresses, card numbers and phone numbers in the forms it recognises. Lines that look like a
+                            problem's input or output keep emails and phone numbers. Masking misses some things, so
+                            check what you attach.
+                        </span>
+                    </li>
+                    <li>
+                        <strong>Encrypted history, off by default.</strong>
+                        <span>
+                            Saving answers is off until you turn it on. Saved answers and your profile are encrypted
+                            with a key kept in your login Keychain; each record's ID and time are not encrypted.
+                            Erasing destroys the key and deletes the files on this Mac, and the app tells you if a file
+                            could not be deleted. Earlier Time Machine backups can hold both the key and an older copy
+                            of the data, and erasing cannot reach them.
+                        </span>
+                    </li>
+                    <li>
+                        <strong>Never hidden.</strong>
+                        <span>
+                            NEXUS AI has no feature that hides it from screen sharing or recording, evades proctoring
+                            or conceals help from an interviewer. Use it only where help is allowed, and get the other
+                            participants' permission before you use it in a live interview.
+                        </span>
+                    </li>
+                    <li>
+                        <strong>No tracking.</strong>
+                        <span>
+                            The app has no analytics or third-party telemetry service built in. This page's files set
+                            no cookies, run no scripts and load nothing from other sites; the host may keep ordinary
+                            server logs.
+                        </span>
+                    </li>
+                </ul>
+                <p class="muted">
+                    Details and known limits: <a href="https://github.com/VineetBhatt-bit/NEXUS/blob/main/PRIVACY.md">PRIVACY.md</a>
+                    and <a href="https://github.com/VineetBhatt-bit/NEXUS/blob/main/docs/CAPTURE.md">docs/CAPTURE.md</a>.
+                </p>
+            </div>
+        </section>
+
+        <section id="status" aria-labelledby="status-title">
+            <div class="wrap">
+                <h2 id="status-title">What has been checked</h2>
+                <p class="section-intro">
+                    The project rates itself about 39 % complete, a judgement with a margin of about 5 points either
+                    way, and not yet releasable. It has run on one Mac only: an Apple M4 Pro with 24 GB of memory, on
+                    macOS 27.3.
+                </p>
+                <div class="table-wrap">
+                    <table>
+                        <caption>What has been checked so far, from the project's own records on 10 December 2026</caption>
+                        <thead>
+                            <tr>
+                                <th scope="col">Part</th>
+                                <th scope="col">Checked so far</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <th scope="row">Typed answers from a local model</th>
+                                <td>Checked live with Ollama and qwen3-coder:30b on 3 December 2026.</td>
+                            </tr>
+                            <tr>
+                                <th scope="row">Code checks in containers</th>
+                                <td>Passed once, on 3 December 2026, in the opt-in live tests: one example in each of the nine languages, plus generated edge cases. Not yet run from the app's Coding page.</td>
+                            </tr>
+                            <tr>
+                                <th scope="row">Microphone transcription</th>
+                                <td>Seen working on screen once, as reported by the owner. Accuracy has not been measured.</td>
+                            </tr>
+                            <tr>
+                                <th scope="row">Screen text reading</th>
+                                <td>Tested on generated images only; not yet checked in the app.</td>
+                            </tr>
+                            <tr>
+                                <th scope="row">Spoken-question review</th>
+                                <td>The first of seven on-screen checks passed.</td>
+                            </tr>
+                            <tr>
+                                <th scope="row">Answer panel</th>
+                                <td>Automated tests only, four of them on screen, last run before the latest changes. The owner's checks by hand, such as over a full-screen app, have not been done.</td>
+                            </tr>
+                            <tr>
+                                <th scope="row">Cloud providers</th>
+                                <td>Tested with mocks only.</td>
+                            </tr>
+                            <tr>
+                                <th scope="row">Signed and notarised build</th>
+                                <td>None. The project has no Apple Developer ID yet.</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+                <p class="muted">
+                    Full details: <a href="https://github.com/VineetBhatt-bit/NEXUS/blob/main/PROJECT_STATUS.md">PROJECT_STATUS.md</a>.
+                </p>
+            </div>
+        </section>
+
+        <section id="get" aria-labelledby="get-title">
+            <div class="wrap">
+                <h2 id="get-title">Get it</h2>
+                <p class="section-intro">
+                    For now, the dependable way is to build it from source. No development build has been published
+                    yet.
+                </p>
+                <div class="steps">
+                    <div class="card">
+                        <h3>What you need</h3>
+                        <ul>
+                            <li>A Mac with Apple Silicon and macOS 14 or newer. Versions before macOS 27 have not been tried.</li>
+                            <li>
+                                <a href="https://ollama.com">Ollama</a> with a chat model installed. The project was
+                                tested with qwen3-coder:30b, which takes about 19 GB of memory and made a 24 GB Mac
+                                swap heavily. Smaller models have not been measured.
+                            </li>
+                            <li>
+                                For code checks only: Docker, a dedicated Colima virtual machine and the project's
+                                runner image. See <a href="https://github.com/VineetBhatt-bit/NEXUS/blob/main/docs/VERIFICATION.md">docs/VERIFICATION.md</a>.
+                            </li>
+                        </ul>
+                    </div>
+                    <div class="card">
+                        <h3>Build from source</h3>
+                        <p>Install Xcode, then run:</p>
+<pre><code>git clone https://github.com/VineetBhatt-bit/NEXUS.git
+cd NEXUS
+./scripts/build-app.sh release
+open "dist/NEXUS AI.app"</code></pre>
+                        <p class="muted">
+                            <code>./scripts/swift.sh test</code> runs the test suite first, if you want to.
+                            The build is signed ad hoc, for use on your own Mac.
+                        </p>
+                    </div>
+                    <div class="card">
+                        <h3>Development builds</h3>
+                        <p>
+                            If a development build is published, it will be on the
+                            <a href="https://github.com/VineetBhatt-bit/NEXUS/releases">GitHub Releases page</a>
+                            as a disk image with a SHA-256 checksum file, signed ad hoc and not notarised. Before
+                            opening it, check it in the folder where you saved both files:
+                        </p>
+<pre><code>shasum -a 256 -c NEXUS-AI-*.dmg.sha256</code></pre>
+                        <p>
+                            These builds are not notarised, so macOS blocks them the first time. On macOS 27, Apple's
+                            steps are: try to open the app, then in System Settings → Privacy &amp; Security, under
+                            Security, click Open, then Open Anyway, and enter your password.
+                            <a href="https://support.apple.com/guide/mac-help/open-a-mac-app-from-an-unknown-developer-mh40616/mac">Apple's guide</a>
+                            warns that overriding these settings is a common way for a Mac to get malware.
+                            Building from source avoids that step.
+                        </p>
+                    </div>
+                </div>
+                <details>
+                    <summary>Your first session</summary>
+                    <ol>
+                        <li>Start Ollama with a chat model installed. In NEXUS AI, open Models and refresh the list.</li>
+                        <li>Open Live session, type a question and choose Generate answer. Typed practice works with capture off.</li>
+                        <li>To save answers between launches, turn on encrypted history in Privacy.</li>
+                    </ol>
+                </details>
+            </div>
+        </section>
+
+        <section id="source" aria-labelledby="source-title">
+            <div class="wrap">
+                <h2 id="source-title">Licence and source</h2>
+                <p class="section-intro">
+                    NEXUS AI is free software under the GNU Affero General Public License, version 3 only. It is free to
+                    use, with no paid tiers. Copyright © 2026 Vineet Bhatt.
+                </p>
+                <ul class="checklist" role="list">
+                    <li>
+                        <strong>Source code</strong>
+                        <span><a href="https://github.com/VineetBhatt-bit/NEXUS">github.com/VineetBhatt-bit/NEXUS</a></span>
+                    </li>
+                    <li>
+                        <strong>Licence and notices</strong>
+                        <span>
+                            <a href="https://github.com/VineetBhatt-bit/NEXUS/blob/main/LICENSE">LICENSE</a> and
+                            <a href="https://github.com/VineetBhatt-bit/NEXUS/blob/main/THIRD_PARTY_LICENSES.md">third-party licences</a>
+                        </span>
+                    </li>
+                    <li>
+                        <strong>Reporting a security problem</strong>
+                        <span><a href="https://github.com/VineetBhatt-bit/NEXUS/blob/main/SECURITY.md">SECURITY.md</a></span>
+                    </li>
+                </ul>
+                <p class="muted">
+                    NEXUS AI is not affiliated with or endorsed by Apple, Ollama, Qwen or any interview platform.
+                    Other product names belong to their owners.
+                </p>
+            </div>
+        </section>
+    </main>
+
+    <footer class="site-footer">
+        <div class="wrap">
+            <p>© 2026 Vineet Bhatt · AGPL-3.0-only · <a href="https://github.com/VineetBhatt-bit/NEXUS">Source on GitHub</a></p>
+            <p>This page's files use no cookies, scripts or trackers; the host may keep ordinary server logs.</p>
+        </div>
+    </footer>
+</body>
+</html>
