@@ -1,0 +1,374 @@
+// Copyright (c) 2026 Vineet Bhatt
+import AppKit
+import NexusCapture
+import SwiftUI
+
+// MARK: - Colour tokens
+
+/// The studio's colours. Calm and neutral: a light canvas with white cards in Light, graphite in
+/// Dark, hairline borders, solid "ink" for the main action, and one green accent for positive states
+/// and selection. Every token adapts to the appearance, and fills and borders get stronger when
+/// Increase Contrast is on.
+enum NexusTheme {
+    /// The one accent, NEXUS green: positive states, selection, and the control tint. Dark enough in
+    /// Light for 11-point text on a tinted pill.
+    static let accent = adaptive(light: NSColor(red: 0.0, green: 0.44, blue: 0.28, alpha: 1),
+                                 dark: NSColor(red: 0.32, green: 0.83, blue: 0.57, alpha: 1))
+    /// The page behind the cards.
+    static let canvas = adaptive(light: NSColor(red: 0.969, green: 0.969, blue: 0.973, alpha: 1),
+                                 dark: NSColor(red: 0.078, green: 0.082, blue: 0.090, alpha: 1))
+    /// Cards, panels and other raised surfaces.
+    static let surface = adaptive(light: NSColor.white,
+                                  dark: NSColor(red: 0.125, green: 0.129, blue: 0.141, alpha: 1))
+    /// A quiet fill for secondary buttons, chips, text fields and wells.
+    static let well = adaptive(light: NSColor(white: 0, alpha: 0.045), dark: NSColor(white: 1, alpha: 0.07),
+                               highContrastLight: NSColor(white: 0, alpha: 0.08),
+                               highContrastDark: NSColor(white: 1, alpha: 0.12))
+    /// The same fill, a step stronger, for a pressed control or a disabled main action.
+    static let wellStrong = adaptive(light: NSColor(white: 0, alpha: 0.09), dark: NSColor(white: 1, alpha: 0.13),
+                                     highContrastLight: NSColor(white: 0, alpha: 0.15),
+                                     highContrastDark: NSColor(white: 1, alpha: 0.2))
+    /// Borders and dividers.
+    static let hairline = adaptive(light: NSColor(white: 0, alpha: 0.09), dark: NSColor(white: 1, alpha: 0.10),
+                                   highContrastLight: NSColor(white: 0, alpha: 0.45),
+                                   highContrastDark: NSColor(white: 1, alpha: 0.5))
+    /// The fill of the main action: near-black in Light, near-white in Dark.
+    static let ink = adaptive(light: NSColor(red: 0.086, green: 0.090, blue: 0.098, alpha: 1),
+                              dark: NSColor(red: 0.945, green: 0.949, blue: 0.957, alpha: 1))
+    /// Text and symbols on `ink`.
+    static let onInk = adaptive(light: NSColor.white,
+                                dark: NSColor(red: 0.078, green: 0.082, blue: 0.090, alpha: 1))
+    /// Red for capture and for destructive actions, dark enough in Light for text on a red-tinted pill.
+    static let danger = adaptive(light: NSColor(red: 0.70, green: 0.10, blue: 0.10, alpha: 1),
+                                 dark: NSColor(red: 1.0, green: 0.42, blue: 0.38, alpha: 1))
+    /// Orange for warnings, dark enough in Light for text on a white card or a well.
+    static let warning = adaptive(light: NSColor(red: 0.62, green: 0.32, blue: 0.0, alpha: 1),
+                                  dark: NSColor(red: 1.0, green: 0.70, blue: 0.30, alpha: 1))
+    /// A soft shadow under cards in Light; none in Dark, where borders separate surfaces.
+    static let shadow = adaptive(light: NSColor(white: 0, alpha: 0.05), dark: NSColor(white: 0, alpha: 0))
+    /// The app mark's tile and stroke, as in the owner's `assets/mark.svg` (#142b28, #b5edaa).
+    static let brandTile = Color(red: 20 / 255, green: 43 / 255, blue: 40 / 255)
+    static let brandStroke = Color(red: 181 / 255, green: 237 / 255, blue: 170 / 255)
+
+    private static func adaptive(light: NSColor, dark: NSColor, highContrastLight: NSColor? = nil,
+                                 highContrastDark: NSColor? = nil) -> Color {
+        Color(nsColor: NSColor(name: nil) { appearance in
+            let names: [NSAppearance.Name] = [.aqua, .darkAqua, .accessibilityHighContrastAqua,
+                                              .accessibilityHighContrastDarkAqua]
+            switch appearance.bestMatch(from: names) {
+            case .accessibilityHighContrastDarkAqua:
+                return highContrastDark ?? dark
+            case .accessibilityHighContrastAqua:
+                return highContrastLight ?? light
+            case .darkAqua:
+                return dark
+            default:
+                return light
+            }
+        })
+    }
+}
+
+// MARK: - App mark
+
+/// The owner's mark from `assets/mark.svg`, drawn to fill its frame.
+struct Insignia: View {
+    var body: some View {
+        Canvas { context, size in
+            let width = size.width
+            let height = size.height
+            let tile = Path(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: width * 0.23,
+                            style: .continuous)
+            context.fill(tile, with: .color(NexusTheme.brandTile))
+            var path = Path()
+            path.move(to: CGPoint(x: width * 0.209, y: height * 0.720))
+            path.addLine(to: CGPoint(x: width * 0.388, y: height * 0.275))
+            path.addLine(to: CGPoint(x: width * 0.612, y: height * 0.720))
+            path.addLine(to: CGPoint(x: width * 0.791, y: height * 0.275))
+            let stroke = StrokeStyle(lineWidth: width * 0.076, lineCap: .round, lineJoin: .round)
+            context.stroke(path, with: .color(NexusTheme.brandStroke), style: stroke)
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+// MARK: - Surfaces
+
+extension View {
+    /// A raised card: the surface colour, a hairline border and, in Light, a soft shadow under the
+    /// card only, not under its text.
+    func surfaceCard(cornerRadius: CGFloat = 14) -> some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        return background {
+            shape
+                .fill(NexusTheme.surface)
+                .shadow(color: NexusTheme.shadow, radius: 3, x: 0, y: 1)
+        }
+        .overlay(shape.strokeBorder(NexusTheme.hairline, lineWidth: 1))
+    }
+
+    /// A sunken area inside a card, for text fields, transcripts, code and quoted text.
+    func wellBackground(cornerRadius: CGFloat = 10) -> some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        return background(NexusTheme.well, in: shape)
+            .overlay(shape.strokeBorder(NexusTheme.hairline, lineWidth: 1))
+    }
+
+    /// A small capsule behind status text, badges and chips. A tint colours it faintly.
+    func pillBackground(tint: Color? = nil) -> some View {
+        background(tint.map { $0.opacity(0.12) } ?? NexusTheme.well, in: Capsule())
+            .overlay(Capsule().strokeBorder(tint.map { $0.opacity(0.28) } ?? NexusTheme.hairline, lineWidth: 1))
+    }
+
+    /// The main action in a group: solid ink.
+    func primaryActionButton() -> some View {
+        buttonStyle(PrimaryActionButtonStyle())
+    }
+
+    /// Any other button: a quiet fill with a hairline border.
+    func secondaryActionButton() -> some View {
+        buttonStyle(SecondaryActionButtonStyle())
+    }
+
+    /// Soft edge under the toolbar while content scrolls, on macOS 26 and later.
+    @ViewBuilder
+    func softTopScrollEdge() -> some View {
+        if #available(macOS 26.0, *) {
+            self.scrollEdgeEffectStyle(.soft, for: .top)
+        } else {
+            self
+        }
+    }
+}
+
+/// A card with an optional title. The title is a heading for assistive apps.
+struct Card<Content: View>: View {
+    let title: String
+    @ViewBuilder var content: Content
+
+    init(_ title: String, @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.content = content()
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            if !title.isEmpty {
+                Text(title)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(.primary)
+                    .accessibilityAddTraits(.isHeader)
+            }
+            content
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .surfaceCard()
+    }
+}
+
+/// A small label in capitals: the eyebrow over a hero, a metric's name, or a section of the answer
+/// panel. Field labels inside cards stay in sentence case. Assistive apps get the text as written:
+/// a capitalised word can be spelled out letter by letter.
+struct SectionLabel: View {
+    let text: String
+    var tint: Color?
+
+    init(_ text: String, tint: Color? = nil) {
+        self.text = text
+        self.tint = tint
+    }
+
+    var body: some View {
+        Text(verbatim: text.uppercased())
+            .font(.system(size: 11, weight: .semibold))
+            .tracking(0.6)
+            .foregroundStyle(tint ?? .secondary)
+            .accessibilityLabel(text)
+    }
+}
+
+/// A one-point line in the hairline colour.
+struct HairlineDivider: View {
+    var body: some View {
+        Rectangle()
+            .fill(NexusTheme.hairline)
+            .frame(height: 1)
+            .accessibilityHidden(true)
+    }
+}
+
+// MARK: - Buttons
+
+/// Solid ink with inverted text. While disabled it turns into a neutral fill with secondary text,
+/// so its label stays readable. Small controls get a smaller size.
+struct PrimaryActionButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.controlSize) private var controlSize
+
+    func makeBody(configuration: Configuration) -> some View {
+        let small = controlSize == .small || controlSize == .mini
+        let shape = RoundedRectangle(cornerRadius: small ? 7 : 9, style: .continuous)
+        let fill = isEnabled ? NexusTheme.ink.opacity(configuration.isPressed ? 0.78 : 1) : NexusTheme.wellStrong
+        return configuration.label
+            .font(.system(size: small ? 12 : 13, weight: .semibold))
+            .foregroundStyle(isEnabled ? AnyShapeStyle(NexusTheme.onInk) : AnyShapeStyle(.secondary))
+            .padding(.horizontal, small ? 10 : 14)
+            .padding(.vertical, small ? 5 : 7)
+            .background(fill, in: shape)
+            .contentShape(shape)
+    }
+}
+
+/// A quiet fill with a hairline border. A destructive role turns the text red.
+struct SecondaryActionButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.controlSize) private var controlSize
+
+    func makeBody(configuration: Configuration) -> some View {
+        let small = controlSize == .small || controlSize == .mini
+        let shape = RoundedRectangle(cornerRadius: small ? 7 : 9, style: .continuous)
+        return configuration.label
+            .font(.system(size: small ? 12 : 13, weight: .medium))
+            .foregroundStyle(labelStyle(role: configuration.role))
+            .padding(.horizontal, small ? 10 : 13)
+            .padding(.vertical, small ? 5 : 7)
+            .background(configuration.isPressed ? NexusTheme.wellStrong : NexusTheme.well, in: shape)
+            .overlay(shape.strokeBorder(NexusTheme.hairline, lineWidth: 1))
+            .contentShape(shape)
+    }
+
+    private func labelStyle(role: ButtonRole?) -> AnyShapeStyle {
+        if !isEnabled {
+            return AnyShapeStyle(.secondary)
+        }
+        return role == .destructive ? AnyShapeStyle(NexusTheme.danger) : AnyShapeStyle(.primary)
+    }
+}
+
+/// A compact suggestion or copy chip: a capsule with primary text, secondary while disabled.
+struct ChipButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 12, weight: .medium))
+            .foregroundStyle(isEnabled ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(configuration.isPressed ? NexusTheme.wellStrong : NexusTheme.well, in: Capsule())
+            .overlay(Capsule().strokeBorder(NexusTheme.hairline, lineWidth: 1))
+            .contentShape(Capsule())
+    }
+}
+
+// MARK: - Status
+
+/// Three dots that step while an answer is generated. Still when Reduce Motion is on.
+struct AIThinkingDots: View {
+    var tint: Color = NexusTheme.accent
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 0.16, paused: reduceMotion)) { context in
+            let step = reduceMotion ? 0 : Int(context.date.timeIntervalSinceReferenceDate / 0.32) % 3
+            HStack(spacing: 3) {
+                ForEach(0..<3, id: \.self) { index in
+                    Circle()
+                        .fill(tint)
+                        .frame(width: 4.5, height: 4.5)
+                        .opacity(step == index ? 1 : 0.3)
+                        .animation(.easeInOut(duration: 0.25), value: step)
+                }
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// A coloured dot and a short status text in a pill.
+struct StatusPill: View {
+    let text: String
+    var dot: Color = .secondary
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Circle()
+                .fill(dot)
+                .frame(width: 6, height: 6)
+                .accessibilityHidden(true)
+            Text(text)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .truncationMode(.middle)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 4)
+        .pillBackground()
+    }
+}
+
+/// One line of a status list: a symbol, a label, and a value with a coloured dot.
+struct StatusRow: View {
+    let icon: String
+    let label: String
+    let value: String
+    var dot: Color = .secondary
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: icon)
+                .font(.system(size: 13, weight: .regular))
+                .foregroundStyle(.secondary)
+                .frame(width: 20)
+                .accessibilityHidden(true)
+            Text(label)
+            Spacer(minLength: 12)
+            HStack(spacing: 6) {
+                Circle()
+                    .fill(dot)
+                    .frame(width: 6, height: 6)
+                Text(value)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+        }
+        .padding(.vertical, 2)
+        // One element, read as "Inference, No compatible model in Ollama."
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Whether anything is being captured: a red dot and "Capturing", or "Capture off". In the toolbar
+/// it draws no pill of its own; on macOS 26 and later the toolbar also leaves it out of the glass
+/// background it shares between neighbouring items, so it does not read as a button.
+struct CaptureIndicator: View {
+    @ObservedObject var capture: CaptureController
+    var inToolbar = false
+
+    var body: some View {
+        let active = capture.isMicrophoneActive || capture.isScreenActive || capture.isSystemAudioActive
+        HStack(spacing: 6) {
+            Circle()
+                .fill(active ? NexusTheme.danger : Color.secondary.opacity(0.6))
+                .frame(width: 7, height: 7)
+                .accessibilityHidden(true)
+            Text(active ? "Capturing" : "Capture off")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(active ? NexusTheme.danger : .secondary)
+        }
+        .padding(.horizontal, inToolbar ? 4 : 10)
+        .padding(.vertical, 4)
+        .background {
+            if !inToolbar {
+                Capsule()
+                    .fill(active ? NexusTheme.danger.opacity(0.12) : NexusTheme.well)
+                    .overlay(Capsule().strokeBorder(active ? NexusTheme.danger.opacity(0.28) : NexusTheme.hairline,
+                                                    lineWidth: 1))
+            }
+        }
+    }
+}

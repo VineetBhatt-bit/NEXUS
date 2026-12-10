@@ -12,12 +12,12 @@ struct SpokenQuestionCard: View {
     let review: SpokenQuestionReview
 
     var body: some View {
-        Card("Spoken question", glow: NexusTheme.violet) {
+        Card("Spoken question") {
             header
             questionEditor
-            GlassDivider()
+            HairlineDivider()
             linesList
-            GlassDivider()
+            HairlineDivider()
             excerptPreview
             alsoSent
             sharingWarnings
@@ -39,7 +39,7 @@ struct SpokenQuestionCard: View {
                 Button("Review newer speech (\(newer))") {
                     studio.reviewSpokenQuestion()
                 }
-                .glassSecondaryButton()
+                .secondaryActionButton()
                 .controlSize(.small)
                 .help("Freeze the transcript again. Your edits to this review are replaced.")
             }
@@ -56,7 +56,7 @@ struct SpokenQuestionCard: View {
             if review.sentQuestion != review.question.trimmingCharacters(in: .whitespacesAndNewlines) {
                 Text(verbatim: "Will be sent as: " + review.sentQuestion)
                     .font(.caption)
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(NexusTheme.warning)
             }
         }
     }
@@ -102,7 +102,7 @@ struct SpokenQuestionCard: View {
             if isQuestion {
                 Text("Question")
                     .font(.caption2.weight(.semibold))
-                    .foregroundStyle(NexusTheme.violet)
+                    .foregroundStyle(NexusTheme.accent)
             }
             if !line.isFinal {
                 Text("still being transcribed")
@@ -140,9 +140,8 @@ struct SpokenQuestionCard: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             .frame(maxHeight: 140)
-            .padding(8)
-            .background(.background.opacity(0.45), in: RoundedRectangle(cornerRadius: 10))
-            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.white.opacity(0.12)))
+            .padding(10)
+            .wellBackground(cornerRadius: 10)
             if review.hasMaskedText {
                 note("[redacted] replaces text the filter matched.")
             }
@@ -172,7 +171,7 @@ struct SpokenQuestionCard: View {
                             .resizable()
                             .scaledToFit()
                             .frame(maxHeight: 56)
-                            .clipShape(RoundedRectangle(cornerRadius: 6))
+                            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                         Text("The reviewed image")
                             .font(.callout)
                     }
@@ -192,7 +191,7 @@ struct SpokenQuestionCard: View {
                 ForEach(warnings, id: \.self) { text in
                     Label(text, systemImage: "exclamationmark.triangle")
                         .font(.callout)
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(NexusTheme.warning)
                 }
             }
         }
@@ -205,14 +204,14 @@ struct SpokenQuestionCard: View {
             } label: {
                 Label(review.answeredAt == nil ? "Answer spoken question" : "Answer again", systemImage: "waveform")
             }
-            .glassProminentButton()
+            .primaryActionButton()
             .keyboardShortcut(studio.returnAnswersSpokenReview ? .generateShortcut : nil)
             .disabled(studio.busy || !studio.authorized || !review.canSend)
 
             Button("Discard") {
                 studio.discardSpokenReview()
             }
-            .glassSecondaryButton()
+            .secondaryActionButton()
 
             Text(status)
                 .font(.caption)

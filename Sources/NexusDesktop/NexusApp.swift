@@ -78,29 +78,24 @@ struct StudioWindow: View {
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        let capturing = studio.capture.isMicrophoneActive
-            || studio.capture.isScreenActive
-            || studio.capture.isSystemAudioActive
         let workspace = studio
         let panel = answerPanel
 
         NavigationSplitView {
             VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 11) {
+                HStack(spacing: 10) {
                     Insignia()
-                        .frame(width: 38, height: 38)
-                        .shadow(color: NexusTheme.mint.opacity(0.25), radius: 8)
-                    VStack(alignment: .leading, spacing: 2) {
+                        .frame(width: 30, height: 30)
+                    VStack(alignment: .leading, spacing: 1) {
                         Text("NEXUS AI")
-                            .font(.system(size: 16, weight: .bold))
-                            .tracking(1.1)
+                            .font(.system(size: 14, weight: .semibold))
                         Text("Interview studio")
-                            .font(.caption)
+                            .font(.system(size: 11))
                             .foregroundStyle(.secondary)
                     }
                 }
                 .padding(.horizontal, 18)
-                .padding(.top, 20)
+                .padding(.top, 14)
                 .padding(.bottom, 12)
 
                 Button {
@@ -109,8 +104,9 @@ struct StudioWindow: View {
                     SidebarStatusBar(studio: studio)
                 }
                 .buttonStyle(.plain)
+                .help("Show the local models")
                 .padding(.horizontal, 14)
-                .padding(.bottom, 10)
+                .padding(.bottom, 8)
 
                 List(selection: Binding<Page?>(
                     get: { studio.page },
@@ -124,59 +120,49 @@ struct StudioWindow: View {
             }
             .navigationSplitViewColumnWidth(min: 185, ideal: 212, max: 255)
         } detail: {
-            ZStack {
-                AmbientGlow(active: studio.busy, capturing: capturing)
-                    .ignoresSafeArea()
-
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 22) {
-                        if studio.page != .dashboard {
-                            Text(studio.page.rawValue)
-                                .font(.system(size: 32, weight: .semibold))
-                                .accessibilityAddTraits(.isHeader)
-                        }
-
-                        switch studio.page {
-                        case .dashboard:
-                            Dashboard()
-                        case .live:
-                            LivePanel(capture: studio.capture)
-                        case .coding:
-                            CodingPanel()
-                        case .mock:
-                            MockPanel()
-                        case .history, .analytics, .performance, .knowledge:
-                            LibraryPanel(page: studio.page)
-                        case .privacy, .api, .models, .about:
-                            SettingsPanel(page: studio.page)
-                        }
-
-                        if !studio.message.isEmpty {
-                            HStack(spacing: 8) {
-                                Image(systemName: "info.circle")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                Text(studio.message)
-                                    .font(.callout)
-                                    .foregroundStyle(.secondary)
-                                    .textSelection(.enabled)
-                            }
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 9)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 12)
-                                    .strokeBorder(.white.opacity(0.10), lineWidth: 0.75)
-                            )
-                        }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    if studio.page != .dashboard {
+                        PageHeader(page: studio.page)
                     }
-                    .frame(maxWidth: 1120, alignment: .leading)
-                    .padding(26)
-                    .frame(maxWidth: .infinity)
+
+                    switch studio.page {
+                    case .dashboard:
+                        Dashboard()
+                    case .live:
+                        LivePanel(capture: studio.capture)
+                    case .coding:
+                        CodingPanel()
+                    case .mock:
+                        MockPanel()
+                    case .history, .analytics, .performance, .knowledge:
+                        LibraryPanel(page: studio.page)
+                    case .privacy, .api, .models, .about:
+                        SettingsPanel(page: studio.page)
+                    }
+
+                    if !studio.message.isEmpty {
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Image(systemName: "info.circle")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            Text(studio.message)
+                                .font(.callout)
+                                .foregroundStyle(.secondary)
+                                .textSelection(.enabled)
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .wellBackground(cornerRadius: 10)
+                    }
                 }
-                .softTopScrollEdge()
+                .frame(maxWidth: 1080, alignment: .leading)
+                .padding(26)
+                .frame(maxWidth: .infinity)
             }
+            .background(NexusTheme.canvas)
+            .softTopScrollEdge()
             .navigationTitle(studio.page.rawValue)
             .toolbar {
                 ToolbarItem(placement: .navigation) {
@@ -184,18 +170,26 @@ struct StudioWindow: View {
                         HStack(spacing: 6) {
                             AIThinkingDots()
                             Text("Generating")
-                                .font(.system(size: 11, weight: .medium))
-                                .foregroundStyle(NexusTheme.adaptiveMint)
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(NexusTheme.accent)
                         }
                         .padding(.horizontal, 10)
                         .padding(.vertical, 4)
-                        .liquidGlassCapsule(tint: NexusTheme.mint)
+                        .pillBackground(tint: NexusTheme.accent)
                         .transition(.opacity)
                     }
                 }
-                ToolbarItem { CaptureIndicator(capture: studio.capture) }
+                // A status, not a button: on macOS 26 and later it stays out of the glass background
+                // the toolbar shares with "End session".
+                if #available(macOS 26.0, *) {
+                    ToolbarItem { CaptureIndicator(capture: studio.capture, inToolbar: true) }
+                        .sharedBackgroundVisibility(.hidden)
+                } else {
+                    ToolbarItem { CaptureIndicator(capture: studio.capture, inToolbar: true) }
+                }
                 ToolbarItem {
                     Button("End session", systemImage: "stop.circle") { studio.requestEnd() }
+                        .labelStyle(.titleAndIcon)
                         .help("End this session and clear all in-progress work")
                 }
             }
@@ -209,7 +203,7 @@ struct StudioWindow: View {
                  + "practice replies and reviews are cleared. Cloud consent is withdrawn and inference returns to "
                  + "local. Saved history and your profile are kept.")
         }
-        .tint(Color(red: 0.24, green: 0.46, blue: 0.40))
+        .tint(NexusTheme.accent)
         .task { await studio.bootstrap() }
         // The answer panel's buttons bring this window forward. The panel never takes focus,
         // so the app is activated first.
@@ -238,39 +232,89 @@ struct StudioWindow: View {
     }
 }
 
-// MARK: - Sidebar Status Bar
+// MARK: - Sidebar status
 
+/// The local model's state at the top of the sidebar. A click opens Models.
 struct SidebarStatusBar: View {
     @ObservedObject var studio: Workspace
 
     var body: some View {
-        HStack(spacing: 0) {
-            let hasModel = studio.models.first != nil
+        let model = studio.models.first
+        HStack(spacing: 7) {
             Circle()
-                .fill(hasModel ? Color.green : Color.orange)
+                .fill(model == nil ? NexusTheme.warning : NexusTheme.accent)
                 .frame(width: 6, height: 6)
-                .shadow(color: hasModel ? .green.opacity(0.6) : .orange.opacity(0.5), radius: 3)
-
-            Text(studio.models.first.map { model in
+            Text(model.map { model in
                 let short = model.name.components(separatedBy: ":").first ?? model.name
-                return short.count > 18 ? String(short.prefix(16)) + "…" : short
+                return short.count > 20 ? String(short.prefix(18)) + "…" : short
             } ?? (studio.modelStatus.isEmpty ? "No model" : studio.modelStatus))
-                .font(.system(size: 10, weight: .medium, design: .monospaced))
+                .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .padding(.leading, 6)
-
-            Spacer()
-
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
             if studio.busy {
                 ProgressView()
                     .controlSize(.mini)
-                    .scaleEffect(0.75)
-                    .help("AI is responding")
+                    .help("An answer is being generated")
             }
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
-        .liquidGlassCapsule(tint: studio.busy ? NexusTheme.mint : nil)
+        .wellBackground(cornerRadius: 8)
+    }
+}
+
+// MARK: - Page header
+
+/// A page's title and a one-line summary of what it is for.
+struct PageHeader: View {
+    let page: Page
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(page.rawValue)
+                .font(.system(size: 26, weight: .bold))
+                .tracking(-0.3)
+                .accessibilityAddTraits(.isHeader)
+            if !page.summary.isEmpty {
+                Text(page.summary)
+                    .font(.system(size: 13))
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(.bottom, 2)
+    }
+}
+
+extension Page {
+    /// One line under the page title.
+    var summary: String {
+        switch self {
+        case .dashboard:
+            return ""
+        case .live:
+            return "Capture the conversation, review a spoken question, and answer it."
+        case .coding:
+            return "Generate a solution and run it against test cases in an isolated container."
+        case .mock:
+            return "Rehearse an answer and get feedback on it."
+        case .knowledge:
+            return "Resume and project facts, reviewed before they are used."
+        case .history:
+            return "Answers saved in encrypted history on this Mac."
+        case .analytics:
+            return "Completed answers by interview mode."
+        case .models:
+            return "Local models served by Ollama on this Mac."
+        case .privacy:
+            return "What is kept, for how long, and what may leave this Mac."
+        case .api:
+            return "An optional cloud provider. Nothing is sent to it without your consent."
+        case .performance:
+            return "Request counts for this app run, and answer latency for this session."
+        case .about:
+            return "Version, ownership and licence."
+        }
     }
 }

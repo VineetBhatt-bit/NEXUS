@@ -13,7 +13,7 @@ struct SettingsPanel: View {
         VStack(alignment: .leading, spacing: 16) {
             switch page {
             case .models:
-                Card("Local inference", glow: NexusTheme.mint) {
+                Card("Local inference") {
                     Text(studio.modelStatus)
                         .foregroundStyle(.secondary)
 
@@ -44,7 +44,7 @@ struct SettingsPanel: View {
                         .foregroundStyle(.secondary)
 
                     if !studio.models.isEmpty {
-                        GlassDivider()
+                        HairlineDivider()
                     }
 
                     ForEach(studio.models) { model in
@@ -53,17 +53,18 @@ struct SettingsPanel: View {
                             Spacer()
                             if studio.config.localModel == model.name {
                                 Text("Preferred")
-                                    .font(.system(size: 10, weight: .semibold))
+                                    .font(.system(size: 11, weight: .medium))
                                     .padding(.horizontal, 7)
                                     .padding(.vertical, 2)
-                                    .liquidGlassCapsule(tint: NexusTheme.mint)
-                                    .foregroundStyle(NexusTheme.adaptiveMint)
+                                    .pillBackground(tint: NexusTheme.accent)
+                                    .foregroundStyle(NexusTheme.accent)
                             }
                             Text(ByteCountFormatter.string(fromByteCount: model.size, countStyle: .file))
-                                .font(.caption.monospaced())
+                                .font(.system(size: 11).monospacedDigit())
+                                .foregroundStyle(.secondary)
                                 .padding(.horizontal, 8)
                                 .padding(.vertical, 3)
-                                .liquidGlassCapsule()
+                                .pillBackground()
                         }
                     }
 
@@ -77,15 +78,16 @@ struct SettingsPanel: View {
                             Text("Refresh inventory")
                         }
                     }
-                    .glassSecondaryButton()
+                    .secondaryActionButton()
                     .disabled(studio.loadingModels)
                 }
 
             case .api:
-                Card("Cloud provider", glow: NexusTheme.cyan) {
+                Card("Cloud provider") {
                     Text("Enter a compatible HTTPS Chat Completions endpoint. "
                          + "Saving a provider does not enable cloud processing.")
                         .foregroundStyle(.secondary)
+                    fieldLabel("Endpoint")
                     TextField("Full HTTPS endpoint", text: $studio.config.cloudEndpoint)
                         .textFieldStyle(.roundedBorder)
                         .onChange(of: studio.config.cloudEndpoint) { _, _ in
@@ -94,10 +96,12 @@ struct SettingsPanel: View {
                             key = ""
                             editKey = false
                         }
+                    fieldLabel("Model ID")
                     TextField("Model ID", text: $studio.config.cloudModel)
                         .textFieldStyle(.roundedBorder)
                     Toggle("Update Keychain credential", isOn: $editKey)
                     if editKey {
+                        fieldLabel("API key")
                         SecureField("API key (leave empty to remove)", text: $key)
                             .textFieldStyle(.roundedBorder)
                     }
@@ -108,27 +112,23 @@ struct SettingsPanel: View {
                             editKey = false
                         }
                     }
-                    .glassProminentButton()
+                    .primaryActionButton()
                 }
                 CloudControls()
 
             case .about:
-                Card("", glow: NexusTheme.mint) {
-                    HStack(spacing: 18) {
-                        ZStack {
-                            LiquidGlassFigure(active: false)
-                                .frame(width: 96, height: 96)
-                            Insignia()
-                                .frame(width: 58, height: 58)
-                        }
+                Card("") {
+                    HStack(spacing: 16) {
+                        Insignia()
+                            .frame(width: 56, height: 56)
                         VStack(alignment: .leading, spacing: 4) {
                             Text("NEXUS AI")
-                                .font(.title.bold())
+                                .font(.system(size: 22, weight: .bold))
                             Text("Real-Time Multimodal Interview Intelligence Engine")
                                 .foregroundStyle(.secondary)
                         }
                     }
-                    GlassDivider()
+                    HairlineDivider()
                     LabeledContent("Development version", value: "1.0.0")
                     LabeledContent("Founder and project owner", value: "Vineet Bhatt")
                     Text("Copyright (c) 2026 Vineet Bhatt")
@@ -139,7 +139,7 @@ struct SettingsPanel: View {
                 }
 
             default:
-                Card("Local data", glow: NexusTheme.mint) {
+                Card("Local data") {
                     if studio.eraseIncomplete {
                         Label(
                             "Saved data was erased: its encryption key was destroyed, so the remaining files "
@@ -147,7 +147,7 @@ struct SettingsPanel: View {
                                 + "to remove them.",
                             systemImage: "exclamationmark.triangle"
                         )
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(NexusTheme.warning)
                     } else if studio.vaultKeyMissing {
                         Label(
                             "Saved history cannot be read because its encryption key is missing from the login "
@@ -156,9 +156,9 @@ struct SettingsPanel: View {
                                 + "choose Check again, or delete the unreadable history below.",
                             systemImage: "exclamationmark.triangle"
                         )
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(NexusTheme.warning)
                         Button("Check again") { Task { await studio.reload() } }
-                            .glassSecondaryButton()
+                            .secondaryActionButton()
                     }
 
                     Toggle("Save completed answers in encrypted history", isOn: $studio.consentToSave)
@@ -187,7 +187,7 @@ struct SettingsPanel: View {
                     Button("Delete all saved sessions and profile…", role: .destructive) {
                         confirmErase = true
                     }
-                    .glassSecondaryButton()
+                    .secondaryActionButton()
                 }
                 CloudControls()
             }
@@ -209,13 +209,21 @@ struct SettingsPanel: View {
             }
         }
     }
+
+    /// A field's name above it, in the same style as the studio's other field labels.
+    private func fieldLabel(_ text: String) -> some View {
+        Text(text)
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(.secondary)
+            .padding(.bottom, -6)
+    }
 }
 
 struct CloudControls: View {
     @EnvironmentObject var studio: Workspace
 
     var body: some View {
-        Card("Inference permissions", glow: studio.config.cloudConsent ? .blue : NexusTheme.cyan) {
+        Card("Inference permissions") {
             Picker("Route", selection: $studio.config.mode) {
                 ForEach(InferenceMode.allCases) { Text($0.rawValue).tag($0) }
             }

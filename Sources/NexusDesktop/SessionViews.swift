@@ -27,25 +27,7 @@ struct PromptEditor: View {
                 .padding(8)
                 .frame(minHeight: height, maxHeight: max(height, 260))
                 .frame(height: height)
-                .background {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 10)
-                            .fill(.background.opacity(0.65))
-                        RoundedRectangle(cornerRadius: 10)
-                            .fill(.ultraThinMaterial.opacity(0.45))
-                    }
-                }
-                .overlay(
-                    RoundedRectangle(cornerRadius: 10)
-                        .strokeBorder(
-                            LinearGradient(
-                                colors: [.white.opacity(0.18), .secondary.opacity(0.20), .white.opacity(0.06)],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            ),
-                            lineWidth: 0.9
-                        )
-                )
+                .wellBackground(cornerRadius: 10)
                 .accessibilityLabel(label)
         }
     }
@@ -62,13 +44,13 @@ struct ResponsePanel: View {
 
     var body: some View {
         if studio.runKind == origin && (studio.busy || !studio.answer.isEmpty) {
-            Card("Response", glow: studio.busy ? NexusTheme.mint : NexusTheme.cyan) {
+            Card("Response") {
                 responseHeader
 
                 if studio.busy && studio.answer.isEmpty {
                     HStack(spacing: 10) {
-                        LiquidGlassFigure(active: true)
-                            .frame(width: 44, height: 44)
+                        ProgressView()
+                            .controlSize(.small)
                         VStack(alignment: .leading, spacing: 3) {
                             Text("Thinking through your request…")
                                 .font(.callout.weight(.medium))
@@ -86,23 +68,17 @@ struct ResponsePanel: View {
                 }
 
                 if !studio.busy && !studio.answer.isEmpty && !followUps.isEmpty, let onFollowUp {
-                    GlassDivider()
+                    HairlineDivider()
                         .padding(.top, 4)
                     ScrollView(.horizontal, showsIndicators: false) {
-                        GlassCluster(spacing: 8) {
-                            HStack(spacing: 8) {
-                                ForEach(followUps, id: \.0) { title, prompt in
-                                    Button {
-                                        onFollowUp(prompt)
-                                    } label: {
-                                        Label(title, systemImage: "sparkles")
-                                            .font(.caption.weight(.medium))
-                                            .padding(.horizontal, 10)
-                                            .padding(.vertical, 5)
-                                    }
-                                    .buttonStyle(.plain)
-                                    .liquidGlassCapsule(tint: NexusTheme.mint, interactive: true)
+                        HStack(spacing: 8) {
+                            ForEach(followUps, id: \.0) { title, prompt in
+                                Button {
+                                    onFollowUp(prompt)
+                                } label: {
+                                    Label(title, systemImage: "sparkles")
                                 }
+                                .buttonStyle(ChipButtonStyle())
                             }
                         }
                     }
@@ -132,24 +108,24 @@ struct ResponsePanel: View {
                 HStack(spacing: 6) {
                     AIThinkingDots()
                     Text(studio.route.isEmpty ? "Selecting model…" : studio.route)
-                        .font(.caption.monospaced())
-                        .foregroundStyle(NexusTheme.adaptiveMint)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(NexusTheme.accent)
                 }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 4)
-                .liquidGlassCapsule(tint: NexusTheme.mint)
+                .pillBackground(tint: NexusTheme.accent)
             } else {
                 HStack(spacing: 5) {
                     Image(systemName: "checkmark.circle.fill")
-                        .foregroundStyle(.green)
+                        .foregroundStyle(NexusTheme.accent)
                         .font(.caption)
                     Text(studio.route)
-                        .font(.caption.monospaced())
+                        .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(.secondary)
                 }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 4)
-                .liquidGlassCapsule()
+                .pillBackground()
             }
         }
     }
@@ -173,18 +149,13 @@ struct ResponsePanel: View {
                     }
                 } label: {
                     Label(copiedAll ? "Copied" : "Copy response", systemImage: copiedAll ? "checkmark" : "doc.on.doc")
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(copiedAll ? .green : .secondary)
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 4)
                 }
-                .buttonStyle(.plain)
-                .liquidGlassCapsule(interactive: true)
+                .buttonStyle(ChipButtonStyle())
             }
 
             if studio.busy {
                 Button("Cancel") { studio.cancelAnswer() }
-                    .glassSecondaryButton()
+                    .secondaryActionButton()
                     .controlSize(.small)
             }
         }
@@ -201,7 +172,7 @@ struct ResponsePanel: View {
             .foregroundStyle(.secondary)
             .padding(.horizontal, 8)
             .padding(.vertical, 4)
-            .liquidGlassCapsule()
+            .pillBackground()
             .contentTransition(.numericText())
     }
 }
@@ -251,16 +222,21 @@ struct FormattedAnswer: View {
     }
 }
 
+/// The caret after a streaming answer. It blinks, and stays still when Reduce Motion is on.
 struct StreamingCursor: View {
     @State private var visible = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         RoundedRectangle(cornerRadius: 1)
-            .fill(NexusTheme.mint)
+            .fill(NexusTheme.accent)
             .frame(width: 2.5, height: 15)
-            .opacity(visible ? 1 : 0.15)
-            .animation(.easeInOut(duration: 0.45).repeatForever(autoreverses: true), value: visible)
-            .onAppear { visible = false }
+            .opacity(visible || reduceMotion ? 1 : 0.15)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.45).repeatForever(autoreverses: true),
+                       value: visible)
+            .onAppear {
+                visible = false
+            }
             .padding(.leading, 2)
     }
 }
@@ -275,11 +251,8 @@ struct CodeBlock: View {
             HStack {
                 if let lang = language, !lang.isEmpty {
                     Text(lang.lowercased())
-                        .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .liquidGlassCapsule(tint: .teal)
-                        .foregroundStyle(.teal)
+                        .font(.system(size: 11, weight: .medium, design: .monospaced))
+                        .foregroundStyle(.secondary)
                 } else {
                     Text("code")
                         .font(.system(size: 10, weight: .medium, design: .monospaced))
@@ -296,19 +269,13 @@ struct CodeBlock: View {
                     }
                 } label: {
                     Label(copied ? "Copied!" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(copied ? .green : .secondary)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
                 }
-                .buttonStyle(.plain)
-                .liquidGlassCapsule(interactive: true)
+                .buttonStyle(ChipButtonStyle())
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-            .background(.white.opacity(0.04))
+            .padding(.horizontal, 12)
+            .padding(.vertical, 7)
 
-            GlassDivider()
+            HairlineDivider()
 
             ScrollView(.horizontal, showsIndicators: false) {
                 Text(FormattedAnswer.highlight(code))
@@ -318,19 +285,7 @@ struct CodeBlock: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
-        .background {
-            ZStack {
-                RoundedRectangle(cornerRadius: 12)
-                    .fill(.quaternary.opacity(0.35))
-                RoundedRectangle(cornerRadius: 12)
-                    .fill(.ultraThinMaterial.opacity(0.55))
-            }
-        }
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .overlay(
-            RoundedRectangle(cornerRadius: 12)
-                .strokeBorder(.white.opacity(0.14), lineWidth: 0.75)
-        )
+        .wellBackground(cornerRadius: 10)
     }
 }
 
@@ -358,27 +313,20 @@ struct LivePanel: View {
         let capturing = capture.isMicrophoneActive || capture.isScreenActive || capture.isSystemAudioActive
 
         VStack(alignment: .leading, spacing: 18) {
-            Card("Capture controls", glow: capturing ? .red : NexusTheme.cyan) {
+            Card("Capture controls") {
                 ViewThatFits(in: .horizontal) {
-                    HStack(alignment: .center, spacing: 14) {
+                    HStack(alignment: .top, spacing: 14) {
                         consentAndLocaleControls
                         Spacer(minLength: 10)
-                        VStack(spacing: 4) {
-                            LiquidGlassFigure(
-                                active: studio.busy && studio.runKind == .live,
-                                capturing: capturing,
-                                audioLevel: capture.audioLevel
-                            )
-                            .frame(width: 64, height: 64)
-                            Text(liveStateLabel(capturing: capturing))
-                                .font(.system(size: 10, weight: .medium, design: .monospaced))
-                                .foregroundStyle(.secondary)
-                        }
+                        liveStatePill(capturing: capturing)
                     }
-                    consentAndLocaleControls
+                    VStack(alignment: .leading, spacing: 12) {
+                        liveStatePill(capturing: capturing)
+                        consentAndLocaleControls
+                    }
                 }
 
-                GlassDivider()
+                HairlineDivider()
 
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 10) {
@@ -415,7 +363,7 @@ struct LivePanel: View {
                 }
 
                 if !capture.transcript.isEmpty || capture.isScreenActive {
-                    GlassDivider()
+                    HairlineDivider()
                     captureContextGrid
                 }
             }
@@ -424,7 +372,7 @@ struct LivePanel: View {
                 SpokenQuestionCard(capture: capture, review: review)
             }
 
-            Card("Question", glow: NexusTheme.mint) {
+            Card("Question") {
                 ViewThatFits(in: .horizontal) {
                     HStack {
                         modePicker
@@ -441,20 +389,14 @@ struct LivePanel: View {
 
                 if studio.question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     ScrollView(.horizontal, showsIndicators: false) {
-                        GlassCluster(spacing: 8) {
-                            HStack(spacing: 8) {
-                                ForEach(starterPrompts, id: \.0) { title, prompt in
-                                    Button {
-                                        studio.question = prompt
-                                    } label: {
-                                        Label(title, systemImage: "wand.and.stars")
-                                            .font(.caption.weight(.medium))
-                                            .padding(.horizontal, 10)
-                                            .padding(.vertical, 5)
-                                    }
-                                    .buttonStyle(.plain)
-                                    .liquidGlassCapsule(tint: NexusTheme.cyan, interactive: true)
+                        HStack(spacing: 8) {
+                            ForEach(starterPrompts, id: \.0) { title, prompt in
+                                Button {
+                                    studio.question = prompt
+                                } label: {
+                                    Label(title, systemImage: "wand.and.stars")
                                 }
+                                .buttonStyle(ChipButtonStyle())
                             }
                         }
                     }
@@ -473,7 +415,7 @@ struct LivePanel: View {
                             Text(studio.busy && studio.runKind == .live ? "Generating…" : "Generate answer")
                         }
                     }
-                    .glassProminentButton()
+                    .primaryActionButton()
                     // While a spoken question waits for review, ⌘↩ answers it instead (DESK-R1).
                     .keyboardShortcut(studio.returnAnswersSpokenReview ? nil : .generateShortcut)
                     .disabled(studio.busy || studio.question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -524,20 +466,33 @@ struct LivePanel: View {
         }
     }
 
-    private func liveStateLabel(capturing: Bool) -> String {
-        if studio.busy && studio.runKind == .live {
-            return "Generating"
+    /// The Live page's state as a pill. Red while anything is captured, as in the toolbar and the
+    /// answer panel; green while an answer is generated with nothing captured; grey otherwise. The
+    /// words always say what the colour says.
+    private func liveStatePill(capturing: Bool) -> some View {
+        let generating = studio.busy && studio.runKind == .live
+        let text = Self.liveStateLabel(generating: generating,
+                                       microphone: capture.isMicrophoneActive,
+                                       screen: capture.isScreenActive,
+                                       authorized: studio.authorized)
+        let dot: Color = capturing ? NexusTheme.danger : (generating ? NexusTheme.accent : .secondary)
+        return StatusPill(text: text, dot: dot)
+    }
+
+    /// The pill's words. While an answer is generated during capture, both are named.
+    static func liveStateLabel(generating: Bool, microphone: Bool, screen: Bool, authorized: Bool) -> String {
+        var captured: String?
+        if microphone && screen {
+            captured = "Listening + OCR"
+        } else if microphone {
+            captured = "Listening"
+        } else if screen {
+            captured = "Screen active"
         }
-        if capture.isMicrophoneActive && capture.isScreenActive {
-            return "Listening + OCR"
+        if generating {
+            return captured.map { "Generating · " + $0 } ?? "Generating"
         }
-        if capture.isMicrophoneActive {
-            return "Listening"
-        }
-        if capture.isScreenActive {
-            return "Screen active"
-        }
-        return studio.authorized ? "Ready" : "Consent needed"
+        return captured ?? (authorized ? "Ready" : "Consent needed")
     }
 
     private var speechPicker: some View {
@@ -550,121 +505,135 @@ struct LivePanel: View {
     }
 
     private var captureActionButtons: some View {
-        GlassCluster(spacing: 10) {
-            HStack(spacing: 10) {
-                CaptureButton(
-                    label: capture.isMicrophonePending ? "Cancel mic request" : (capture.isMicrophoneActive ? "Stop mic" : "Start mic"),
-                    icon: capture.isMicrophoneActive ? "mic.slash.fill" : "mic.fill",
-                    active: capture.isMicrophoneActive
-                ) {
-                    if capture.isMicrophoneActive || capture.isMicrophonePending {
-                        capture.stopMicrophone()
-                    } else {
-                        Task { await capture.startMicrophone(locale: studio.speechLocale) }
-                    }
+        HStack(spacing: 10) {
+            CaptureButton(
+                label: capture.isMicrophonePending
+                    ? "Cancel mic request"
+                    : (capture.isMicrophoneActive ? "Stop mic" : "Start mic"),
+                icon: capture.isMicrophoneActive ? "mic.slash.fill" : "mic.fill",
+                active: capture.isMicrophoneActive
+            ) {
+                if capture.isMicrophoneActive || capture.isMicrophonePending {
+                    capture.stopMicrophone()
+                } else {
+                    Task { await capture.startMicrophone(locale: studio.speechLocale) }
                 }
+            }
 
-                CaptureButton(
-                    label: capture.isScreenPending ? "Cancel sharing request" : (capture.isScreenActive ? "Stop sharing" : "Choose window or display…"),
-                    icon: capture.isScreenActive ? "stop.circle.fill" : "rectangle.on.rectangle",
-                    active: capture.isScreenActive
-                ) {
-                    if capture.isScreenActive || capture.isScreenPending {
-                        capture.stopScreen()
-                    } else {
-                        Task { await capture.chooseScreen(includeSystemAudio: studio.includeSystemAudio, locale: studio.speechLocale) }
+            CaptureButton(
+                label: capture.isScreenPending
+                    ? "Cancel sharing request"
+                    : (capture.isScreenActive ? "Stop sharing" : "Choose window or display…"),
+                icon: capture.isScreenActive ? "stop.circle.fill" : "rectangle.on.rectangle",
+                active: capture.isScreenActive
+            ) {
+                if capture.isScreenActive || capture.isScreenPending {
+                    capture.stopScreen()
+                } else {
+                    Task {
+                        await capture.chooseScreen(includeSystemAudio: studio.includeSystemAudio,
+                                                   locale: studio.speechLocale)
                     }
                 }
             }
         }
     }
 
-    private var captureContextGrid: some View {
-        LazyVGrid(
-            columns: [GridItem(.adaptive(minimum: 300), spacing: 14)],
-            alignment: .leading,
-            spacing: 14
-        ) {
-            if !capture.transcript.isEmpty {
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack {
-                        Label("Live transcript", systemImage: "text.bubble")
-                            .font(.subheadline.weight(.medium))
-                        Spacer()
-                        // Reviewing sends nothing, so it is allowed while an answer runs (DESK-R1).
-                        Button(studio.spokenReview == nil ? "Review spoken question…" : "Review again…") {
-                            studio.reviewSpokenQuestion()
-                        }
-                        .disabled(!studio.authorized)
-                        .help("Freeze the transcript for review. Nothing is sent. An open review is replaced.")
-                        .font(.caption)
-                        .glassSecondaryButton()
-                        .controlSize(.small)
-                    }
-                    ScrollView {
-                        Text(capture.transcript)
-                            .textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    .frame(maxHeight: 130)
-                    .padding(10)
-                    .background(.background.opacity(0.45), in: RoundedRectangle(cornerRadius: 10))
-                    .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.white.opacity(0.12)))
-                }
+    /// The transcript and the screen text side by side when both are present and there is room;
+    /// one alone takes the whole width.
+    @ViewBuilder private var captureContextGrid: some View {
+        if !capture.transcript.isEmpty && capture.isScreenActive {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), spacing: 14)], alignment: .leading, spacing: 14) {
+                captureContext
             }
+        } else {
+            VStack(alignment: .leading, spacing: 14) {
+                captureContext
+            }
+        }
+    }
 
-            if capture.isScreenActive {
-                VStack(alignment: .leading, spacing: 8) {
-                    Picker("Analysis region", selection: $studio.captureRegion) {
-                        ForEach(AnalysisRegion.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+    @ViewBuilder private var captureContext: some View {
+        if !capture.transcript.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text("Live transcript")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(.secondary)
+                        .accessibilityAddTraits(.isHeader)
+                    Spacer()
+                    // Reviewing sends nothing, so it is allowed while an answer runs (DESK-R1).
+                    Button(studio.spokenReview == nil ? "Review spoken question…" : "Review again…") {
+                        studio.reviewSpokenQuestion()
                     }
-                    .pickerStyle(.segmented)
+                    .disabled(!studio.authorized)
+                    .help("Freeze the transcript for review. Nothing is sent. An open review is replaced.")
+                    .font(.caption)
+                    .secondaryActionButton()
+                    .controlSize(.small)
+                }
+                ScrollView {
+                    Text(capture.transcript)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .frame(maxHeight: 130)
+                .padding(10)
+                .wellBackground(cornerRadius: 10)
+            }
+        }
 
-                    if !capture.screenSummary.isEmpty {
-                        Text(capture.screenSummary)
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
+        if capture.isScreenActive {
+            VStack(alignment: .leading, spacing: 8) {
+                Picker("Analysis region", selection: $studio.captureRegion) {
+                    ForEach(AnalysisRegion.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                }
+                .pickerStyle(.segmented)
+
+                if !capture.screenSummary.isEmpty {
+                    Text(capture.screenSummary)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+
+                ScrollView {
+                    Text(capture.screenText)
+                        .textSelection(.enabled)
+                        .font(.system(.caption, design: .monospaced))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .frame(maxHeight: 140)
+                .padding(10)
+                .wellBackground(cornerRadius: 10)
+
+                HStack(spacing: 10) {
+                    Toggle("Attach this OCR text", isOn: $studio.useOCR)
+                    Spacer()
+                    Button("Freeze image for review") {
+                        studio.useImage = false
+                        capture.freezeImage()
                     }
+                    .secondaryActionButton()
+                    .controlSize(.small)
+                }
 
-                    ScrollView {
-                        Text(capture.screenText)
-                            .textSelection(.enabled)
-                            .font(.system(.caption, design: .monospaced))
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    .frame(maxHeight: 140)
-                    .padding(10)
-                    .background(.background.opacity(0.45), in: RoundedRectangle(cornerRadius: 10))
-                    .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.white.opacity(0.12)))
-
-                    HStack(spacing: 10) {
-                        Toggle("Attach this OCR text", isOn: $studio.useOCR)
+                if let jpeg = capture.frozenJPEG, let img = NSImage(data: jpeg) {
+                    Image(nsImage: img)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(maxHeight: 170)
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .strokeBorder(NexusTheme.hairline))
+                    HStack {
+                        Toggle("Attach reviewed image", isOn: $studio.useImage)
                         Spacer()
-                        Button("Freeze image for review") {
+                        Button("Discard image") {
                             studio.useImage = false
-                            capture.freezeImage()
+                            capture.discardImage()
                         }
-                        .glassSecondaryButton()
+                        .secondaryActionButton()
                         .controlSize(.small)
-                    }
-
-                    if let jpeg = capture.frozenJPEG, let img = NSImage(data: jpeg) {
-                        Image(nsImage: img)
-                            .resizable()
-                            .scaledToFit()
-                            .frame(maxHeight: 170)
-                            .clipShape(RoundedRectangle(cornerRadius: 10))
-                            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.white.opacity(0.18)))
-                        HStack {
-                            Toggle("Attach reviewed image", isOn: $studio.useImage)
-                            Spacer()
-                            Button("Discard image") {
-                                studio.useImage = false
-                                capture.discardImage()
-                            }
-                            .glassSecondaryButton()
-                            .controlSize(.small)
-                        }
                     }
                 }
             }
@@ -687,11 +656,11 @@ struct LivePanel: View {
             let count = studio.question.count
             if count > 0 {
                 Text("\(count) chars")
-                    .font(.system(size: 11, design: .monospaced))
-                    .foregroundStyle(count > 2000 ? .orange : .secondary)
+                    .font(.system(size: 11).monospacedDigit())
+                    .foregroundStyle(count > 2000 ? NexusTheme.warning : .secondary)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)
-                    .liquidGlassCapsule()
+                    .pillBackground()
                     .contentTransition(.numericText())
             }
         }
@@ -705,17 +674,40 @@ struct CaptureButton: View {
     let icon: String
     let active: Bool
     let action: () -> Void
+    @Environment(\.isEnabled) private var isEnabled
+
+    /// How the button's label is coloured. A colour set on the label itself overrides the style's
+    /// grey for a disabled button, so the button decides here.
+    enum Tone: Equatable {
+        case unavailable
+        case capturing
+        case ready
+    }
+
+    static func tone(enabled: Bool, active: Bool) -> Tone {
+        if !enabled {
+            return .unavailable
+        }
+        return active ? .capturing : .ready
+    }
 
     var body: some View {
         Button(action: action) {
             Label(label, systemImage: icon)
-                .font(.system(size: 12, weight: .medium))
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
+                .foregroundStyle(labelStyle)
         }
-        .buttonStyle(.plain)
-        .foregroundStyle(active ? .red : .primary)
-        .liquidGlassCapsule(tint: active ? .red : nil, interactive: true)
+        .secondaryActionButton()
+    }
+
+    private var labelStyle: AnyShapeStyle {
+        switch Self.tone(enabled: isEnabled, active: active) {
+        case .unavailable:
+            return AnyShapeStyle(.secondary)
+        case .capturing:
+            return AnyShapeStyle(NexusTheme.danger)
+        case .ready:
+            return AnyShapeStyle(.primary)
+        }
     }
 }
 
@@ -727,19 +719,13 @@ struct Meter: View {
         HStack(spacing: 2.5) {
             ForEach(samples.indices, id: \.self) { i in
                 Capsule()
-                    .fill(
-                        LinearGradient(
-                            colors: [NexusTheme.mint, NexusTheme.cyan],
-                            startPoint: .bottom,
-                            endPoint: .top
-                        )
-                    )
-                    .frame(width: 2.5, height: 3 + 22 * samples[i])
+                    .fill(NexusTheme.accent.opacity(0.35 + 0.65 * samples[i]))
+                    .frame(width: 2.5, height: 3 + 20 * samples[i])
             }
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
-        .liquidGlassCapsule()
+        .pillBackground()
         .frame(height: 30)
         .onChange(of: level) { _, value in
             samples.removeFirst()
@@ -756,7 +742,7 @@ struct MockPanel: View {
     @EnvironmentObject var studio: Workspace
 
     var body: some View {
-        Card("Practice round", glow: NexusTheme.violet) {
+        Card("Practice round") {
             ViewThatFits(in: .horizontal) {
                 HStack {
                     trackPicker
@@ -772,51 +758,49 @@ struct MockPanel: View {
             Text(studio.mockQuestion)
                 .font(.title2.weight(.medium))
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(14)
+                .padding(16)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 12))
-                .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.white.opacity(0.10)))
+                .wellBackground(cornerRadius: 12)
 
             PromptEditor(label: "Your response", text: $studio.candidate, height: 116)
 
-            GlassCluster(spacing: 10) {
-                HStack(spacing: 10) {
-                    Button {
-                        let prompt = "Give feedback on my answer, suggest a clearer speaking point and ask a follow-up.\n"
-                            + "Interviewer: \(studio.mockQuestion)\nMy response: \(studio.candidate)"
-                        studio.ask(prompt, as: .mock, page: .mock)
-                    } label: {
-                        Label("Review my response", systemImage: "sparkles")
-                    }
-                    .glassProminentButton()
-                    .disabled(studio.busy || studio.candidate.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-
-                    Button("Next question") {
-                        studio.mockIndex += 1
-                        studio.candidate = ""
-                    }
-                    .glassSecondaryButton()
-                    .disabled(studio.busy)
+            HStack(spacing: 10) {
+                Button {
+                    let prompt = "Give feedback on my answer, suggest a clearer speaking point and ask a "
+                        + "follow-up.\n"
+                        + "Interviewer: \(studio.mockQuestion)\nMy response: \(studio.candidate)"
+                    studio.ask(prompt, as: .mock, page: .mock)
+                } label: {
+                    Label("Review my response", systemImage: "sparkles")
                 }
+                .primaryActionButton()
+                .disabled(studio.busy || studio.candidate.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+
+                Button("Next question") {
+                    studio.mockIndex += 1
+                    studio.candidate = ""
+                }
+                .secondaryActionButton()
+                .disabled(studio.busy)
             }
         }
 
         ResponsePanel(origin: .mock)
 
         if !studio.mockReviews.isEmpty {
-            Card("Practice report", glow: NexusTheme.cyan) {
+            Card("Practice report") {
                 ForEach(studio.mockReviews) { review in
                     DisclosureGroup(review.question) {
                         VStack(alignment: .leading, spacing: 8) {
                             Text(review.response)
                                 .italic()
                                 .foregroundStyle(.secondary)
-                            GlassDivider()
+                            HairlineDivider()
                             Text(review.feedback)
                         }
-                        .padding(10)
+                        .padding(12)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(.white.opacity(0.03), in: RoundedRectangle(cornerRadius: 8))
+                        .wellBackground(cornerRadius: 10)
                         .textSelection(.enabled)
                     }
                 }
@@ -836,11 +820,11 @@ struct MockPanel: View {
 
     private var questionBadge: some View {
         Text("Prompt #\(studio.mockIndex + 1)")
-            .font(.system(size: 11, weight: .semibold, design: .monospaced))
-            .foregroundStyle(NexusTheme.violet)
+            .font(.system(size: 11, weight: .medium).monospacedDigit())
+            .foregroundStyle(.secondary)
             .padding(.horizontal, 10)
             .padding(.vertical, 4)
-            .liquidGlassCapsule(tint: NexusTheme.violet)
+            .pillBackground()
     }
 }
 
@@ -851,7 +835,7 @@ struct CodingPanel: View {
     @State private var seed = 1
 
     var body: some View {
-        Card("Problem", glow: NexusTheme.cyan) {
+        Card("Problem") {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 12) {
                     languagePicker
@@ -874,13 +858,13 @@ struct CodingPanel: View {
                     : "Generate solution"
                 Label(title, systemImage: "sparkles")
             }
-            .glassProminentButton()
+            .primaryActionButton()
             .disabled(studio.busy || studio.problem.isEmpty)
         }
 
         ResponsePanel(origin: .coding)
 
-        Card("Isolated verification", glow: studio.checking ? .orange : NexusTheme.mint) {
+        Card("Isolated verification") {
             if studio.runKind == .coding {
                 let sections = studio.answer.components(separatedBy: "\u{60}\u{60}\u{60}")
                 if sections.count >= 3, let code = sections[1].split(separator: "\n", maxSplits: 1).last {
@@ -890,7 +874,7 @@ struct CodingPanel: View {
                     } label: {
                         Label("Copy generated code to editor", systemImage: "arrow.down.doc")
                     }
-                    .glassSecondaryButton()
+                    .secondaryActionButton()
                 }
             }
 
@@ -911,27 +895,25 @@ struct CodingPanel: View {
                 }
             }
 
-            GlassCluster(spacing: 10) {
-                HStack(spacing: 10) {
-                    Button("Add test case") {
-                        studio.caseRows.append(CaseRow())
-                    }
-                    .glassSecondaryButton()
-                    .disabled(studio.caseRows.count >= 8)
+            HStack(spacing: 10) {
+                Button("Add test case") {
+                    studio.caseRows.append(CaseRow())
+                }
+                .secondaryActionButton()
+                .disabled(studio.caseRows.count >= 8)
 
-                    if studio.checking {
-                        ProgressView().controlSize(.small)
-                        Button("Cancel tests") { studio.cancelCheck() }
-                            .glassSecondaryButton()
-                    } else {
-                        Button {
-                            studio.verify()
-                        } label: {
-                            Label("Run isolated tests", systemImage: "play.fill")
-                        }
-                        .glassProminentButton()
-                        .disabled(studio.draftCode.isEmpty)
+                if studio.checking {
+                    ProgressView().controlSize(.small)
+                    Button("Cancel tests") { studio.cancelCheck() }
+                        .secondaryActionButton()
+                } else {
+                    Button {
+                        studio.verify()
+                    } label: {
+                        Label("Run isolated tests", systemImage: "play.fill")
                     }
+                    .primaryActionButton()
+                    .disabled(studio.draftCode.isEmpty)
                 }
             }
 
@@ -945,8 +927,7 @@ struct CodingPanel: View {
                 }
                 .padding(12)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 10))
-                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.white.opacity(0.12)))
+                .wellBackground(cornerRadius: 10)
             }
         }
         .onChange(of: studio.draftCode) { _, _ in

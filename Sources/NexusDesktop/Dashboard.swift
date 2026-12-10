@@ -1,386 +1,242 @@
 // Copyright (c) 2026 Vineet Bhatt
-import SwiftUI
-import NexusCapture
 import NexusIntelligence
+import SwiftUI
 
 struct Dashboard: View {
     @EnvironmentObject var studio: Workspace
 
     var body: some View {
-        let capturing = studio.capture.isMicrophoneActive
-            || studio.capture.isScreenActive
-            || studio.capture.isSystemAudioActive
+        VStack(alignment: .leading, spacing: 24) {
+            header
+            hero
+            shortcuts
+            status
+        }
+    }
 
-        VStack(alignment: .leading, spacing: 22) {
-            headerView
+    // MARK: Header
 
-            heroBanner(capturing: capturing)
+    /// The model's state is in the sidebar and in Workspace status, so the header shows only the
+    /// title and the date.
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Session overview")
+                .font(.system(size: 26, weight: .bold))
+                .tracking(-0.3)
+                .accessibilityAddTraits(.isHeader)
+            Text(Date.now, format: .dateTime.weekday(.wide).month(.wide).day())
+                .font(.system(size: 13))
+                .foregroundStyle(.secondary)
+        }
+    }
 
-            LazyVGrid(
-                columns: [GridItem(.adaptive(minimum: 250), spacing: 15)],
-                spacing: 15
-            ) {
-                ShortcutCard(
-                    page: .coding,
-                    detail: "Design a solution and run it against test cases.",
-                    accent: NexusTheme.adaptiveCyan,
-                    badge: studio.checking ? "Running" : nil
-                ) {
-                    studio.page = .coding
-                }
-                ShortcutCard(
-                    page: .mock,
-                    detail: "Rehearse an answer and review the feedback.",
-                    accent: NexusTheme.violet,
-                    badge: studio.mockReviews.isEmpty ? nil : "\(studio.mockReviews.count)"
-                ) {
-                    studio.page = .mock
+    // MARK: Hero
+
+    private var hero: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 8) {
+                SectionLabel("Interview studio", tint: NexusTheme.accent)
+                if studio.busy {
+                    HStack(spacing: 6) {
+                        AIThinkingDots()
+                        Text("Generating")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(NexusTheme.accent)
+                    }
+                    .transition(.opacity)
                 }
             }
 
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Work through the question in front of you.")
+                    .font(.system(size: 30, weight: .bold))
+                    .tracking(-0.6)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text("Live transcription, selected screen context and a local model in one place. Nothing leaves "
+                     + "this Mac unless you allow a cloud provider.")
+                    .font(.system(size: 14))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: 560, alignment: .leading)
+            }
+
+            HStack(spacing: 10) {
+                Button {
+                    studio.page = .live
+                } label: {
+                    Label("Open live session", systemImage: "waveform")
+                }
+                .primaryActionButton()
+
+                if studio.busy {
+                    Button {
+                        studio.cancelAnswer()
+                    } label: {
+                        Label("Stop", systemImage: "stop.fill")
+                    }
+                    .secondaryActionButton()
+                    .transition(.opacity)
+                }
+            }
+            .padding(.top, 4)
+
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 18) {
+                    assurances
+                }
+                VStack(alignment: .leading, spacing: 6) {
+                    assurances
+                }
+            }
+            .padding(.top, 2)
+        }
+        .padding(28)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .surfaceCard(cornerRadius: 16)
+        .animation(.easeInOut(duration: 0.2), value: studio.busy)
+    }
+
+    @ViewBuilder private var assurances: some View {
+        assurance("Speech is transcribed on this Mac")
+        assurance("Local model by default")
+        assurance("Never hidden from screen sharing or recording")
+    }
+
+    private func assurance(_ text: String) -> some View {
+        Label {
+            Text(text)
+        } icon: {
+            Image(systemName: "checkmark")
+                .font(.system(size: 10, weight: .bold))
+                .foregroundStyle(NexusTheme.accent)
+        }
+        .font(.system(size: 12))
+        .foregroundStyle(.secondary)
+    }
+
+    // MARK: Shortcuts
+
+    private var shortcuts: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .top, spacing: 14) {
+                shortcutTiles
+            }
+            VStack(spacing: 14) {
+                shortcutTiles
+            }
+        }
+    }
+
+    @ViewBuilder private var shortcutTiles: some View {
+        ShortcutTile(page: .coding,
+                     detail: "Generate a solution and run it against test cases.",
+                     badge: studio.checking ? "Running" : nil) {
+            studio.page = .coding
+        }
+        .frame(minWidth: 260)
+        ShortcutTile(page: .mock,
+                     detail: "Rehearse an answer and get feedback on it.",
+                     badge: studio.mockReviews.isEmpty ? nil : "\(studio.mockReviews.count) reviewed") {
+            studio.page = .mock
+        }
+        .frame(minWidth: 260)
+    }
+
+    // MARK: Status
+
+    private var status: some View {
+        VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline) {
                 Text("Workspace status")
-                    .font(.title3.bold())
+                    .font(.system(size: 15, weight: .semibold))
+                    .accessibilityAddTraits(.isHeader)
                 Spacer()
                 if !studio.current.isEmpty {
                     Text("\(studio.current.count) in session")
-                        .font(.caption.monospaced())
+                        .font(.system(size: 12))
                         .foregroundStyle(.secondary)
                         .contentTransition(.numericText())
                 }
             }
 
-            Card("", glow: NexusTheme.cyan) {
-                StatusRow(
-                    icon: "cpu",
-                    label: "Inference",
-                    value: studio.models.first?.name ?? studio.modelStatus,
-                    dot: studio.models.isEmpty ? .orange : .green
-                )
-                GlassDivider()
-                StatusRow(
-                    icon: "lock.shield",
-                    label: "Session history",
-                    value: studio.consentToSave ? "Encrypted local storage" : "In memory only",
-                    dot: studio.consentToSave ? .green : .gray
-                )
-                GlassDivider()
-                StatusRow(
-                    icon: "cloud",
-                    label: "Cloud processing",
-                    value: studio.config.cloudConsent ? "Enabled for this session" : "Off",
-                    dot: studio.config.cloudConsent ? .blue : .gray
-                )
-            }
-        }
-    }
-
-    // MARK: - Responsive Header
-
-    private var headerView: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(alignment: .firstTextBaseline, spacing: 16) {
-                titleBlock
-                Spacer(minLength: 20)
-                metaBlock(alignment: .trailing)
-            }
             VStack(alignment: .leading, spacing: 10) {
-                titleBlock
-                metaBlock(alignment: .leading)
+                StatusRow(icon: "cpu",
+                          label: "Inference",
+                          value: studio.models.first?.name ?? studio.modelStatus,
+                          dot: studio.models.isEmpty ? NexusTheme.warning : NexusTheme.accent)
+                HairlineDivider()
+                StatusRow(icon: "lock.shield",
+                          label: "Session history",
+                          value: studio.consentToSave ? "Encrypted local storage" : "In memory only",
+                          dot: studio.consentToSave ? NexusTheme.accent : .secondary)
+                HairlineDivider()
+                StatusRow(icon: "cloud",
+                          label: "Cloud processing",
+                          value: studio.config.cloudConsent ? "Enabled for this session" : "Off",
+                          dot: studio.config.cloudConsent ? .blue : .secondary)
             }
-        }
-        .animation(.easeInOut(duration: 0.25), value: studio.busy)
-    }
-
-    private var titleBlock: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text("Session overview")
-                .font(.system(size: 32, weight: .semibold))
-            if studio.busy {
-                HStack(spacing: 6) {
-                    AIThinkingDots()
-                    Text("AI is responding…")
-                        .font(.system(size: 12, weight: .medium, design: .monospaced))
-                        .foregroundStyle(NexusTheme.adaptiveMint)
-                }
-                .transition(.opacity.combined(with: .move(edge: .top)))
-            }
-        }
-    }
-
-    private func metaBlock(alignment: HorizontalAlignment) -> some View {
-        VStack(alignment: alignment, spacing: 6) {
-            Text(Date.now, format: .dateTime.weekday(.wide).month(.abbreviated).day())
-                .foregroundStyle(.secondary)
-            Button { studio.page = .models } label: {
-                ModelStatusBadge(status: studio.modelStatus, modelName: studio.models.first?.name)
-            }
-            .buttonStyle(.plain)
-        }
-    }
-
-    // MARK: - Liquid Glass Hero Banner
-
-    private func heroBanner(capturing: Bool) -> some View {
-        ZStack(alignment: .leading) {
-            // Smoothly feathered signal waves spanning the right half without hard box edges
-            GeometryReader { proxy in
-                let width = proxy.size.width
-                let height = proxy.size.height
-                ZStack(alignment: .trailing) {
-                    SignalField(animating: studio.busy || capturing, audioLevel: studio.capture.audioLevel)
-                        .frame(width: width * 0.72, height: height * 1.16)
-                        .offset(y: -height * 0.08)
-                        .mask(
-                            LinearGradient(
-                                stops: [
-                                    .init(color: .clear, location: 0.02),
-                                    .init(color: .black.opacity(0.65), location: 0.45),
-                                    .init(color: .black, location: 0.85),
-                                    .init(color: .clear, location: 1.0)
-                                ],
-                                startPoint: .leading,
-                                endPoint: .trailing
-                            )
-                        )
-                        .mask(
-                            LinearGradient(
-                                stops: [
-                                    .init(color: .clear, location: 0.0),
-                                    .init(color: .black, location: 0.18),
-                                    .init(color: .black, location: 0.82),
-                                    .init(color: .clear, location: 1.0)
-                                ],
-                                startPoint: .top,
-                                endPoint: .bottom
-                            )
-                        )
-
-                    if width < 640 {
-                        LiquidGlassFigure(
-                            active: studio.busy,
-                            capturing: capturing,
-                            audioLevel: studio.capture.audioLevel
-                        )
-                        .frame(width: 150, height: 150)
-                        .opacity(0.35)
-                        .padding(.trailing, 18)
-                    }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
-            }
-
-            // Responsive foreground: side-by-side figure on normal/wide widths
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .center, spacing: 24) {
-                    heroCopy
-                        .frame(minWidth: 360, maxWidth: .infinity, alignment: .leading)
-                    LiquidGlassFigure(
-                        active: studio.busy,
-                        capturing: capturing,
-                        audioLevel: studio.capture.audioLevel
-                    )
-                    .frame(width: 176, height: 176)
-                }
-                heroCopy
-            }
-            .padding(28)
-        }
-        .frame(minHeight: 222)
-        .foregroundStyle(.white)
-        .background {
-            ZStack {
-                LinearGradient(
-                    colors: [NexusTheme.deep, NexusTheme.midGreen, Color(red: 0.075, green: 0.175, blue: 0.205)],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                )
-                RadialGradient(
-                    colors: [
-                        NexusTheme.cyan.opacity(studio.busy ? 0.22 : 0.12),
-                        .clear
-                    ],
-                    center: .init(x: 0.82, y: 0.45),
-                    startRadius: 10,
-                    endRadius: 280
-                )
-                LinearGradient(
-                    colors: [.white.opacity(0.08), .clear, .white.opacity(0.03)],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                )
-            }
-        }
-        .clipShape(RoundedRectangle(cornerRadius: 20))
-        .overlay(
-            RoundedRectangle(cornerRadius: 20)
-                .strokeBorder(
-                    LinearGradient(
-                        colors: [
-                            .white.opacity(0.28),
-                            NexusTheme.mint.opacity(studio.busy ? 0.35 : 0.16),
-                            NexusTheme.cyan.opacity(0.14),
-                            .white.opacity(0.06)
-                        ],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    ),
-                    lineWidth: 1
-                )
-        )
-        .shadow(
-            color: (studio.busy ? NexusTheme.mint : NexusTheme.cyan).opacity(studio.busy ? 0.26 : 0.10),
-            radius: studio.busy ? 24 : 14,
-            x: 0,
-            y: 6
-        )
-        .animation(.easeInOut(duration: 0.5), value: studio.busy)
-    }
-
-    private var heroCopy: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                Label("INTERVIEW WORKSPACE", systemImage: "waveform")
-                    .font(.system(size: 10, weight: .bold, design: .monospaced))
-                    .tracking(1.8)
-                    .foregroundStyle(NexusTheme.neon)
-
-                if studio.busy {
-                    Text("ACTIVE")
-                        .font(.system(size: 9, weight: .bold, design: .monospaced))
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(NexusTheme.mint.opacity(0.24), in: Capsule())
-                        .foregroundStyle(NexusTheme.neon)
-                }
-            }
-
-            Text("Interview studio")
-                .font(.system(size: 40, weight: .medium, design: .serif))
-
-            Text("Work through a question with live transcription, selected screen context, and a local model.")
-                .foregroundStyle(.white.opacity(0.80))
-                .font(.system(size: 14))
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: 440, alignment: .leading)
-
-            GlassCluster(spacing: 10) {
-                HStack(spacing: 10) {
-                    Button { studio.page = .live } label: {
-                        Label("Open live session", systemImage: "waveform")
-                            .padding(.vertical, 3)
-                            .padding(.horizontal, 4)
-                    }
-                    .glassProminentButton()
-                    .tint(Color(red: 0.76, green: 0.94, blue: 0.68))
-                    .foregroundStyle(Color(red: 0.08, green: 0.15, blue: 0.13))
-
-                    if studio.busy {
-                        Button { studio.cancelAnswer() } label: {
-                            Label("Stop", systemImage: "stop.circle.fill")
-                                .padding(.vertical, 3)
-                                .padding(.horizontal, 4)
-                        }
-                        .glassSecondaryButton()
-                        .foregroundStyle(.white)
-                        .transition(.opacity.combined(with: .scale(scale: 0.92)))
-                    }
-                }
-            }
-            .padding(.top, 7)
-            .animation(.easeInOut(duration: 0.2), value: studio.busy)
+            .padding(.horizontal, 18)
+            .padding(.vertical, 14)
+            .surfaceCard()
         }
     }
 }
 
-// MARK: - Interactive Glass Shortcut Card
+// MARK: - Shortcut tile
 
-private struct ShortcutCard: View {
+/// A large button that opens a page: its symbol, name and what it is for.
+private struct ShortcutTile: View {
     let page: Page
     let detail: String
-    let accent: Color
     let badge: String?
     let action: () -> Void
     @State private var hovering = false
 
     var body: some View {
         Button(action: action) {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Image(systemName: page.symbol)
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(accent)
-                        .frame(width: 34, height: 34)
-                        .liquidGlassLens(in: Circle(), tint: accent)
-
-                    Spacer()
-
-                    if let badge {
-                        Text(badge)
-                            .font(.system(size: 11, weight: .bold, design: .monospaced))
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
-                            .liquidGlassCapsule(tint: accent)
-                            .foregroundStyle(accent)
+            HStack(alignment: .top, spacing: 14) {
+                Image(systemName: page.symbol)
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(.primary)
+                    .frame(width: 36, height: 36)
+                    .wellBackground(cornerRadius: 9)
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 8) {
+                        Text(page.rawValue)
+                            .font(.system(size: 14, weight: .semibold))
+                        if let badge {
+                            Text(badge)
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundStyle(NexusTheme.accent)
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 2)
+                                .pillBackground(tint: NexusTheme.accent)
+                        }
                     }
-
-                    Image(systemName: "chevron.right")
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(.secondary.opacity(hovering ? 1.0 : 0.6))
-                        .offset(x: hovering ? 2 : 0)
+                    Text(detail)
+                        .font(.system(size: 13))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-
-                Text(page.rawValue)
-                    .font(.headline)
-
-                Text(detail)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.tertiary)
+                    .offset(x: hovering ? 2 : 0)
             }
-            .padding(17)
-            .frame(maxWidth: .infinity, minHeight: 118, alignment: .topLeading)
-            .background {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 16)
-                        .fill(.ultraThinMaterial)
-                    RoundedRectangle(cornerRadius: 16)
-                        .fill(
-                            LinearGradient(
-                                colors: [
-                                    .white.opacity(hovering ? 0.11 : 0.06),
-                                    accent.opacity(hovering ? 0.06 : 0.02),
-                                    .clear
-                                ],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            )
-                        )
-                }
-            }
-            .clipShape(RoundedRectangle(cornerRadius: 16))
+            .padding(18)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .surfaceCard()
             .overlay(
-                RoundedRectangle(cornerRadius: 16)
-                    .strokeBorder(
-                        LinearGradient(
-                            colors: [
-                                .white.opacity(hovering ? 0.34 : 0.18),
-                                accent.opacity(hovering ? 0.28 : 0.10),
-                                .white.opacity(0.05)
-                            ],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        ),
-                        lineWidth: 1
-                    )
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(NexusTheme.wellStrong, lineWidth: hovering ? 1 : 0)
             )
-            .shadow(color: accent.opacity(hovering ? 0.14 : 0.05), radius: hovering ? 16 : 8, x: 0, y: 4)
-            .scaleEffect(hovering ? 1.008 : 1.0)
-            .animation(.spring(response: 0.28, dampingFraction: 0.78), value: hovering)
+            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .animation(.easeOut(duration: 0.15), value: hovering)
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
-        .accessibilityLabel(page.rawValue)
+        .accessibilityLabel(badge.map { page.rawValue + ", " + $0 } ?? page.rawValue)
+        .accessibilityHint(detail)
     }
 }

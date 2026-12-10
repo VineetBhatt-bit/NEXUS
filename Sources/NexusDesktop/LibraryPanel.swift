@@ -15,22 +15,20 @@ struct LibraryPanel: View {
     var body: some View {
         switch page {
         case .knowledge:
-            Card("Resume and project facts", glow: NexusTheme.mint) {
+            Card("Resume and project facts") {
                 Text("Review imported text and keep only details you can substantiate. "
                      + "The saved profile is available when you choose to attach it.")
                     .foregroundStyle(.secondary)
                 PromptEditor(label: "Profile", text: $studio.profile, height: 230)
                 Toggle("I have reviewed these facts.", isOn: $confirmProfile)
-                GlassCluster(spacing: 10) {
-                    HStack(spacing: 10) {
-                        Button("Import text or PDF…") { importing = true }
-                            .glassSecondaryButton()
-                        Button("Save confirmed profile") {
-                            Task { await studio.saveProfile() }
-                        }
-                        .glassProminentButton()
-                        .disabled(!confirmProfile)
+                HStack(spacing: 10) {
+                    Button("Import text or PDF…") { importing = true }
+                        .secondaryActionButton()
+                    Button("Save confirmed profile") {
+                        Task { await studio.saveProfile() }
                     }
+                    .primaryActionButton()
+                    .disabled(!confirmProfile)
                 }
             }
             .onChange(of: studio.profile) { _, _ in confirmProfile = false }
@@ -60,7 +58,7 @@ struct LibraryPanel: View {
             }
 
         case .history:
-            Card("Saved sessions", glow: NexusTheme.cyan) {
+            Card("Saved sessions") {
                 HStack(spacing: 8) {
                     Image(systemName: "magnifyingglass")
                         .foregroundStyle(.secondary)
@@ -78,7 +76,7 @@ struct LibraryPanel: View {
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
-                .liquidGlassCapsule()
+                .wellBackground(cornerRadius: 9)
 
                 if studio.history.isEmpty {
                     Text("Saved answers appear here when encrypted history is enabled in Privacy.")
@@ -106,12 +104,12 @@ struct LibraryPanel: View {
                             FormattedAnswer(text: entry.answer)
 
                             Button("Delete saved answer", role: .destructive) { deleting = entry }
-                                .glassSecondaryButton()
+                                .secondaryActionButton()
                                 .controlSize(.small)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(10)
-                        .background(.white.opacity(0.03), in: RoundedRectangle(cornerRadius: 10))
+                        .padding(12)
+                        .wellBackground(cornerRadius: 10)
                     } label: {
                         HStack(spacing: 10) {
                             VStack(alignment: .leading, spacing: 2) {
@@ -123,13 +121,14 @@ struct LibraryPanel: View {
                             }
                             Spacer()
                             Text(entry.mode)
-                                .font(.system(size: 10, weight: .semibold))
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundStyle(.secondary)
                                 .padding(.horizontal, 8)
                                 .padding(.vertical, 3)
-                                .liquidGlassCapsule(tint: NexusTheme.cyan)
+                                .pillBackground()
                         }
                     }
-                    GlassDivider()
+                    HairlineDivider()
                 }
             }
             .alert(
@@ -144,7 +143,7 @@ struct LibraryPanel: View {
             }
 
         case .analytics:
-            Card("Session activity", glow: NexusTheme.violet) {
+            Card("Session activity") {
                 let combined = (studio.history + studio.current).map { ($0.id, $0) }
                 let entries = Array(Dictionary(combined, uniquingKeysWith: { first, _ in first }).values)
 
@@ -155,7 +154,7 @@ struct LibraryPanel: View {
                 }
 
                 if !entries.isEmpty {
-                    GlassDivider()
+                    HairlineDivider()
                 }
 
                 ForEach(Dictionary(grouping: entries, by: \.mode).keys.sorted(), id: \.self) { mode in
@@ -165,7 +164,7 @@ struct LibraryPanel: View {
                             Text(mode)
                                 .frame(width: 145, alignment: .leading)
                             ProgressView(value: Double(count), total: Double(max(1, entries.count)))
-                                .tint(NexusTheme.mint)
+                                .tint(NexusTheme.accent)
                             Text("\(count)")
                                 .monospacedDigit()
                                 .foregroundStyle(.secondary)
@@ -178,7 +177,7 @@ struct LibraryPanel: View {
                                 Text("\(count)").monospacedDigit().foregroundStyle(.secondary)
                             }
                             ProgressView(value: Double(count), total: Double(max(1, entries.count)))
-                                .tint(NexusTheme.mint)
+                                .tint(NexusTheme.accent)
                         }
                     }
                 }
@@ -191,49 +190,44 @@ struct LibraryPanel: View {
 
         default:
             VStack(alignment: .leading, spacing: 18) {
-                Card("This app run", glow: NexusTheme.mint) {
+                Card("This app run") {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 170), spacing: 12)], spacing: 12) {
                         MetricTile(
                             label: "Inference requests",
-                            value: "\(studio.requests)",
-                            accent: NexusTheme.mint
+                            value: "\(studio.requests)"
                         )
                         MetricTile(
                             label: "Failed requests",
                             value: "\(studio.failures)",
-                            accent: studio.failures > 0 ? .orange : NexusTheme.cyan
+                            warning: studio.failures > 0
                         )
                         MetricTile(
                             label: "Error rate",
                             value: studio.requests > 0
                                 ? String(format: "%.1f%%", Double(studio.failures) * 100 / Double(studio.requests))
-                                : "No samples",
-                            accent: NexusTheme.violet
+                                : "No samples"
                         )
                     }
                 }
 
-                Card("Current session latency", glow: NexusTheme.cyan) {
+                Card("Current session latency") {
                     let times = studio.current.compactMap(\.firstTokenMS).sorted()
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12)], spacing: 12) {
                         ForEach([50, 95, 99], id: \.self) { percentile in
                             MetricTile(
                                 label: "TTFT · p\(percentile)",
-                                value: Self.percentile(times, percentile),
-                                accent: NexusTheme.cyan
+                                value: Self.percentile(times, percentile)
                             )
                         }
                         MetricTile(
                             label: "Completed",
-                            value: "\(times.count)",
-                            accent: NexusTheme.mint
+                            value: "\(times.count)"
                         )
                         MetricTile(
                             label: "Last OCR pass",
                             value: studio.capture.lastOCRMilliseconds > 0
                                 ? String(format: "%.1f ms", studio.capture.lastOCRMilliseconds)
-                                : "No samples",
-                            accent: NexusTheme.violet
+                                : "No samples"
                         )
                     }
                 }
@@ -284,36 +278,34 @@ struct LibraryPanel: View {
     }
 }
 
+/// One number with its label. A warning adds an orange dot; the number stays in primary text.
 private struct MetricTile: View {
     let label: String
     let value: String
-    let accent: Color
+    var warning = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(label)
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            HStack(spacing: 6) {
+                if warning {
+                    Circle()
+                        .fill(NexusTheme.warning)
+                        .frame(width: 6, height: 6)
+                        .accessibilityHidden(true)
+                }
+                SectionLabel(label)
+            }
             Text(value)
-                .font(.system(size: 18, weight: .semibold, design: .monospaced))
+                .font(.system(size: 20, weight: .semibold).monospacedDigit())
                 .foregroundStyle(.primary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
                 .contentTransition(.numericText())
         }
-        .padding(12)
+        .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 12))
-        .overlay(
-            RoundedRectangle(cornerRadius: 12)
-                .strokeBorder(
-                    LinearGradient(
-                        colors: [.white.opacity(0.16), accent.opacity(0.16), .white.opacity(0.04)],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    ),
-                    lineWidth: 0.75
-                )
-        )
+        .wellBackground(cornerRadius: 12)
+        .accessibilityElement(children: .combine)
+        .accessibilityValue(warning ? "warning" : "")
     }
 }
