@@ -2,7 +2,7 @@
 
 These are the checks that only a person at the Mac can do in the running app. Automated tests cannot cover them fully: they need real clicks, menus, macOS permission prompts, speech and VoiceOver. Part 4 says which of its expectations tests cover. They cover DESK-24 (closing and quitting ask first), DESK-23 (closing the studio ends the session), DESK-R1 (the spoken-question review card), INFE-1 (the local context window) and PANEL (the floating answer panel).
 
-Parts 1 to 3 and 5 were written on 2026-12-04 against commit `236420a`, and Part 4 on 2026-12-08 against `5103782` and extended on 2026-12-09 against `5d93d96`. Every button title, menu item, alert and message they quote was checked against the code at its commit. macOS's own prompts and system menu items (Quit, Hide, Log Out, the sharing picker, permission dialogs) are not part of the code, so their wording is macOS's. Record each result in the line under the check, and copy the results into HANDOVER.md.
+Parts 1 to 3 and 5 were written on 2026-12-04 against commit `236420a`, and Part 4 on 2026-12-08 against `5103782` and extended on 2026-12-09 against `5d93d96`. Every button title, menu item, alert and message they quote was checked against the code at its commit. The studio and the answer panel were restyled on 2026-12-09; the descriptions of colours and shapes below were updated for that, and no quoted text changed. macOS's own prompts and system menu items (Quit, Hide, Log Out, the sharing picker, permission dialogs) are not part of the code, so their wording is macOS's. Record each result in the line under the check, and copy the results into HANDOVER.md.
 
 ## Before you start
 
@@ -219,7 +219,7 @@ Expected:
 - A new card titled 'Spoken question' appears below the 'Capture controls' card and above the 'Question' card.
 - Its first line reads 'Frozen at <time>. Speech after this is not included.'
 - The 'Question to answer' box holds the newest System audio line that looks like a question: it contains '?' or starts with how, why, what, can you, could you, tell me, explain or describe. Any text the filter matches is shown as '[redacted]'.
-- In the list under 'Tick the lines to send as the transcript', that line has a violet 'Question' tag. Its checkbox is ticked and greyed out.
+- In the list under 'Tick the lines to send as the transcript', that line has a green 'Question' tag. Its checkbox is ticked and greyed out.
 - Also ticked by default: up to two System audio lines just before the question and one just after it. Microphone lines and older lines are not ticked.
 - The box under 'Will be sent as the transcript (N of 8,000 bytes)' shows the ticked lines as 'System audio: …', oldest first.
 - The card's bottom row shows 'Answer spoken question' and 'Discard', with the status 'Technical · Local inference · ⌘↩'.
@@ -255,7 +255,7 @@ Expected:
 - Step 4: the line appears in the transcript box in time order, and the byte count goes up.
 - Step 5: the question line's checkbox is greyed out and stays ticked.
 - Step 6: the transcript box does not change. If the filter changes your question, an orange line 'Will be sent as: …' appears under the box; otherwise none appears.
-- Step 7: the chosen line gets the violet 'Question' tag and a greyed-out, ticked checkbox, and its 'Use as question' link disappears.
+- Step 7: the chosen line gets the green 'Question' tag and a greyed-out, ticked checkbox, and its 'Use as question' link disappears.
 - Step 7: the 'Question to answer' box now holds that line's text, replacing your edit from step 6. The line is in the transcript box.
 - Step 7: the old question line keeps its tick, loses its tag, gains a 'Use as question' link, and its checkbox works again.
 - Step 8: the old question line leaves the transcript box.
@@ -417,7 +417,7 @@ Notes:
 - Uncertain, worth recording: each checkbox gets its own accessibility value, usually an empty string. In SwiftUI this may replace the spoken checked or unchecked state. Note whether VoiceOver says the tick state, and whether it says the question line is dimmed. If it does not, record that as a finding.
 - 'The narrowest window' depends on the sidebar too. The handover's 476-point card width assumes the sidebar at its default 212 points. A wider sidebar makes the card narrower.
 - The handover already notes that rows with long lines are cramped at this width. 'Readable' is your judgement.
-- The faint look in the offscreen render may come from the glass styles. On screen, compare the enabled and disabled states rather than judging one alone.
+- On screen, compare the enabled and disabled states rather than judging one alone: a disabled main button is grey with grey text.
 
 Result: ☐ pass ☐ fail. What you saw:
 
@@ -473,7 +473,7 @@ Expected:
 - The grey text reads exactly: "A larger window holds longer questions and attachments, but uses more memory and can slow answers. Changing it reloads the model. An answer uses at most half the window."
 - The status line at the top of the card reads "1 local model available".
 - The list shows one row, "qwen3-coder:30b", with a size of about 18.56 GB. "kimi-k3.1-pro:cloud" is not listed, and the "Preferred model" menu does not offer it either.
-- The sidebar status capsule under the NEXUS AI logo shows a green dot and "qwen3-coder".
+- The sidebar status box under the NEXUS AI logo shows a green dot and "qwen3-coder".
 - If Ollama is not running, the status line reads "Ollama unavailable. Start Ollama and refresh." In that case start Ollama and click "Refresh inventory".
 
 Notes:
@@ -604,9 +604,9 @@ Tests cover part of this, and none of them is a person looking at the screen:
 
 - Mocked tests, offscreen, cover the panel's settings, content and closing rules.
 - Offscreen tests read and press the panel through its accessibility tree, in process, with no assistive app involved. They check the text and buttons of PANEL.1 step 2, in order; that pressing "Open studio" calls the panel's studio action (a stand-in in the tests), opens no review and leaves the studio's page unchanged; that the review button does nothing while greyed out and opens a review when enabled; and that an unfinished line is given to assistive apps with ", still being heard". This last one found a bug, fixed in `5d93d96`.
-- Four opt-in tests (`NEXUS_RENDER_STUDIO=1`) put the panel on screen. On first use it opens at its default size, centred across the screen, at the floating level, and does not become the key window. A frame set in code comes back after closing, and with a second controller standing in for a relaunch. The window server reports the panel as capturable, and it renders in light and dark.
+- Four opt-in tests in `AnswerPanelTests` (`NEXUS_RENDER_STUDIO=1`) put the panel on screen, and `StudioScreenshotTests` (also opt-in) captures the panel's window and every studio page in Light and Dark for a person to look at. On first use it opens at its default size, centred across the screen, at the floating level, and does not become the key window. A frame set in code comes back after closing, and with a second controller standing in for a relaunch. The window server reports the panel as capturable, and it renders in light and dark.
 - The tests cannot see whether NEXUS AI becomes the active app: in the test runner, which keeps its default activation policy, `NSApp.activate` left it inactive.
-- Not tested: whether the studio really comes forward, real clicks and drags, other desktops and full-screen apps, real screenshots, recordings and shares, NEXUS AI's own screen text, VoiceOver, and a real relaunch.
+- Not tested: whether the studio really comes forward, real clicks and drags, other desktops and full-screen apps, screenshots, recordings and shares made by the user, NEXUS AI's own screen text, VoiceOver, and a real relaunch.
 
 Nothing below has been seen on screen yet. Checks 1, 2, 5 and 6 need no model. Checks 3 and 7 need capture: check 3 as in DESK-R1 check 1, check 7 the microphone only. Check 4 loads `qwen3-coder:30b` (about 18 GB).
 
@@ -637,7 +637,7 @@ Notes:
 
 - Uncertain: whether one click is enough while another app is active. If the first click only brings the panel forward and a second click is needed, record that.
 - Session > Show Answer Panel and Option-Command-P work only while NEXUS AI is the active app. That is why step 7 clicks the studio first.
-- An offscreen render could not draw the glass behind "Capture off" in Dark, so its contrast can only be judged here.
+- The panel's section headings are drawn in capitals (TRANSCRIPT, ANSWER); VoiceOver reads them as written. Whether "Capture off" and the grey text are readable in both appearances is for a person to judge here.
 - Tested without a person: the text and order in step 2, the size and horizontal centring on first use, the floating level, that opening the panel does not make it the key window, and that the frame comes back in step 7 when it is set in code. Not tested, so left to on-screen checks: whether NEXUS AI becomes active (steps 3 and 4), real clicks, the other desktop, a real drag, and readability in both appearances.
 - Stage Manager, when on, moves windows out of the strip it keeps at one side of the screen. In step 6, drag the panel away from the screen's edges.
 
@@ -707,7 +707,7 @@ Steps:
 
 Expected:
 
-- Step 2: the panel shows a spinner and "Generating" at the top, the same route label as the studio's Response card next to "Answer", "Thinking…" until text arrives, and then the answer as it streams. The text matches the studio's Response card, except that the panel shows code as plain text with its ``` fence and language lines, where the studio draws a code block.
+- Step 2: the panel shows three animated dots and "Generating" at the top, the same route label as the studio's Response card next to "Answer", "Thinking…" until text arrives, and then the answer as it streams. The text matches the studio's Response card, except that the panel shows code as plain text with its ``` fence and language lines, where the studio draws a code block.
 - Step 3: "Copy answer" appears once the answer has finished. It reads "Copied" briefly, and the pasted text is the whole answer.
 - Step 4: the panel keeps the text that arrived, shows "This answer stopped before it finished. The studio says why." in orange, and its button reads "Copy partial answer". The studio's message strip reads "Cancelled. Displayed text may be partial."
 - Step 5: the panel shows no Coding answer. Its Answer area shows "Live answers appear here. Review a spoken question in the studio to get one." while the Coding answer runs and after it.
