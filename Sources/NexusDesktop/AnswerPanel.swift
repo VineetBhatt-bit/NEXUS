@@ -161,6 +161,13 @@ struct AnswerPanelState: Equatable {
 /// The panel's content. It observes the capture controller directly, because `Workspace` does
 /// not relay capture changes. Speech and model output are untrusted, so they are shown verbatim.
 /// It binds no keyboard shortcut: ⌘↩ belongs to the studio (DESK-R1).
+///
+/// Top to bottom: the capture state, the newest transcript lines in a well, the answer (the
+/// largest text, which takes the remaining height and scrolls), and the actions in a bar pinned
+/// to the bottom. When the panel is made small, the answer gives up height first, down to about
+/// three lines; then the transcript lines shorten, the newest last. Whatever still does not fit
+/// lies under the action bar, so the buttons stay in the window. The accessibility tree keeps the
+/// order `AnswerPanelTests` reads.
 struct AnswerPanelView: View {
     @EnvironmentObject var studio: Workspace
     @ObservedObject var capture: CaptureController
@@ -168,102 +175,215 @@ struct AnswerPanelView: View {
     let onOpenStudio: @MainActor () -> Void
     @State private var copied = false
 
+    /// The outer margin, and the gap between the panel's sections.
+    private static let margin: CGFloat = 16
+    /// The least height the answer keeps when the panel is made small, about three lines.
+    private static let answerMinHeight: CGFloat = 64
+    /// The height of the answer's heading row: the copy chip with its symbol is 27 points tall.
+    private static let answerHeaderHeight: CGFloat = 28
+
     var body: some View {
         let state = AnswerPanelState(studio: studio, capture: capture)
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 8) {
-                CaptureIndicator(capture: capture)
-                Spacer(minLength: 0)
-                if state.answering {
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: Self.margin) {
+                statusRow(state)
+                // Offered space before the answer, so its lines keep their full height unless the
+                // answer would get less than its least height.
+                transcriptSection(state)
+                    .layoutPriority(1)
+                answerSection(state)
+            }
+            .padding(Self.margin)
+            // Takes the proposed height even when its content needs more, so the action bar below
+            // stays in the window. The bar, drawn after it, covers any overflow.
+            .frame(maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .topLeading)
+
+            actionBar(state)
+        }
+        .frame(minWidth: 300, maxWidth: .infinity, minHeight: 220, maxHeight: .infinity, alignment: .topLeading)
+        .background(NexusTheme.surface)
+    }
+
+    // MARK: Status
+
+    /// Whether anything is being captured, and, while a Live answer runs, a "Generating" pill.
+    private func statusRow(_ state: AnswerPanelState) -> some View {
+        HStack(spacing: 8) {
+            CaptureIndicator(capture: capture)
+            Spacer(minLength: 0)
+            if state.answering {
+                HStack(spacing: 6) {
                     AIThinkingDots()
                     Text("Generating")
                         .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(NexusTheme.accent)
                 }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
+                .pillBackground(tint: NexusTheme.accent)
             }
+        }
+    }
 
+    // MARK: Transcript
+
+    /// The newest lines, oldest first, in a well, so they read as context for the answer below.
+    private func transcriptSection(_ state: AnswerPanelState) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
             heading("Transcript")
-            if state.lines.isEmpty {
-                Text("Nothing heard yet.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-            } else {
-                VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 4) {
+                if state.lines.isEmpty {
+                    Text("Nothing heard yet.")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                } else {
                     ForEach(state.lines) { line in
-                        Text(verbatim: line.rendered)
-                            .font(.system(size: 13))
-                            .foregroundStyle(line.isFinal ? .primary : .secondary)
-                            .lineLimit(3)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .textSelection(.enabled)
-                            // Selectable text drops an accessibility label, so assistive apps get
-                            // this plain text instead, which says whether the line is finished.
-                            // They lose the selectable view's text features, such as selecting
-                            // within the line. The line keeps that view, so selecting with the
-                            // mouse should still work; not yet checked on screen.
-                            .accessibilityRepresentation {
-                                Text(verbatim: line.isFinal ? line.rendered : line.rendered + ", still being heard")
-                            }
+                        transcriptLine(line)
+                            // The newest line, most likely the question, is the last to shorten.
+                            .layoutPriority(line.id == state.lines.last?.id ? 1 : 0)
                     }
                 }
             }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .wellBackground(cornerRadius: 10)
+        }
+    }
 
-            HairlineDivider()
+    /// One line, grey while it is still being heard. It is not fixed to its full height, so it
+    /// shortens, with an ellipsis, only when the panel is too small for every line.
+    private func transcriptLine(_ line: TranscriptLine) -> some View {
+        Text(verbatim: line.rendered)
+            .font(.system(size: 12))
+            .foregroundStyle(line.isFinal ? .primary : .secondary)
+            .lineLimit(3)
+            .textSelection(.enabled)
+            // Selectable text drops an accessibility label, so assistive apps get this plain text
+            // instead, which says whether the line is finished. They lose the selectable view's
+            // text features, such as selecting within the line. The line keeps that view, so
+            // selecting with the mouse should still work; not yet checked on screen.
+            .accessibilityRepresentation {
+                Text(verbatim: line.isFinal ? line.rendered : line.rendered + ", still being heard")
+            }
+    }
 
+    // MARK: Answer
+
+    /// The answer's heading, its route and copy action, then the answer itself.
+    private func answerSection(_ state: AnswerPanelState) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
                 heading("Answer")
+                    .fixedSize()
                 if !state.route.isEmpty {
                     Text(verbatim: state.route)
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
+                        .truncationMode(.middle)
                 }
                 Spacer(minLength: 0)
                 if !state.answer.isEmpty && !state.answering {
-                    Button(copied ? "Copied" : (state.unfinished ? "Copy partial answer" : "Copy answer")) {
-                        copy(state.answer)
-                    }
-                    .secondaryActionButton()
-                    .controlSize(.small)
+                    copyButton(state)
                 }
             }
-            if state.answer.isEmpty && !state.answering {
-                Text("Live answers appear here. Review a spoken question in the studio to get one.")
-                    .font(.system(size: 13))
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
-            } else {
-                ScrollView {
-                    Text(verbatim: state.answer.isEmpty ? "Thinking…" : state.answer)
-                        .font(.system(size: 14))
-                        .lineSpacing(2)
-                        .foregroundStyle(state.answer.isEmpty ? .secondary : .primary)
-                        .textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                if state.unfinished {
-                    Text("This answer stopped before it finished. The studio says why.")
-                        .font(.caption)
-                        .foregroundStyle(NexusTheme.warning)
-                }
-            }
+            // At least as tall as the copy chip, so the answer does not move when the chip appears.
+            .frame(minHeight: Self.answerHeaderHeight)
 
-            HStack(spacing: 8) {
-                Button(state.reviewing ? "Show review" : "Review spoken question…", action: onReview)
-                    .primaryActionButton()
-                    .disabled(!state.canReview)
-                    .help(state.reviewing
-                          ? "Show the open review in the studio. Nothing is sent."
-                          : "Open a review of the newest spoken question in the studio. Nothing is sent.")
-                Button("Open studio", action: onOpenStudio)
-                    .secondaryActionButton()
-                Spacer(minLength: 0)
+            answerBody(state)
+        }
+        .frame(maxHeight: .infinity, alignment: .top)
+    }
+
+    @ViewBuilder
+    private func answerBody(_ state: AnswerPanelState) -> some View {
+        if state.answer.isEmpty && !state.answering {
+            Text("Live answers appear here. Review a spoken question in the studio to get one.")
+                .font(.system(size: 13))
+                .lineSpacing(2)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        } else {
+            ScrollView {
+                Text(verbatim: state.answer.isEmpty ? "Thinking…" : state.answer)
+                    .font(.system(size: 14))
+                    .lineSpacing(3)
+                    .foregroundStyle(state.answer.isEmpty ? .secondary : .primary)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(minHeight: Self.answerMinHeight, maxHeight: .infinity)
+            if state.unfinished {
+                unfinishedNote
+            }
+        }
+    }
+
+    private func copyButton(_ state: AnswerPanelState) -> some View {
+        Button {
+            copy(state.answer)
+        } label: {
+            Label(copied ? "Copied" : (state.unfinished ? "Copy partial answer" : "Copy answer"),
+                  systemImage: copied ? "checkmark" : "doc.on.doc")
+        }
+        .buttonStyle(ChipButtonStyle())
+        .fixedSize()
+    }
+
+    /// Said in words, with a symbol as well as the warning colour.
+    private var unfinishedNote: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.system(size: 11))
+                .accessibilityHidden(true)
+            Text("This answer stopped before it finished. The studio says why.")
+                .font(.system(size: 11))
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .foregroundStyle(NexusTheme.warning)
+    }
+
+    // MARK: Actions
+
+    /// The review and studio buttons below a hairline, side by side, or one above the other when
+    /// the panel is too narrow for both. Its own background covers content that does not fit.
+    private func actionBar(_ state: AnswerPanelState) -> some View {
+        VStack(spacing: 0) {
+            HairlineDivider()
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    reviewButton(state)
+                    openStudioButton
+                    Spacer(minLength: 0)
+                }
+                VStack(alignment: .leading, spacing: 8) {
+                    reviewButton(state)
+                    openStudioButton
+                }
             }
             .controlSize(.small)
+            .padding(.horizontal, Self.margin)
+            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(16)
-        .frame(minWidth: 300, minHeight: 220, alignment: .topLeading)
+        .background(NexusTheme.surface)
+        // Read last even when content that does not fit lies under the bar; SwiftUI otherwise
+        // orders elements by position.
+        .accessibilitySortPriority(-1)
+    }
+
+    private func reviewButton(_ state: AnswerPanelState) -> some View {
+        Button(state.reviewing ? "Show review" : "Review spoken question…", action: onReview)
+            .primaryActionButton()
+            .disabled(!state.canReview)
+            .help(state.reviewing
+                  ? "Show the open review in the studio. Nothing is sent."
+                  : "Open a review of the newest spoken question in the studio. Nothing is sent.")
+    }
+
+    private var openStudioButton: some View {
+        Button("Open studio", action: onOpenStudio)
+            .secondaryActionButton()
     }
 
     /// A section label, shown in capitals and read by assistive apps as written.
