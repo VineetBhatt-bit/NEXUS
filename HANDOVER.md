@@ -7,7 +7,7 @@ This is the agent-independent continuity file. Any coding agent (Claude Code, Co
 | | |
 |---|---|
 | Last updated | 2026-12-10 |
-| Current phase | Phase 2 in progress: `Workspace` split complete, End-session confirmation, Liquid Glass UI, DESK-23 (window close ends the session), INFE-1 (local context window), DESK-24 (close and quit ask first, `40d85a1`; on-screen checks 1–5 and 7 pass, check 6 (logout) pending) DESK-R1 steps 1–7 (`ed8cc83`–`af9e8ff`; on-screen check 1 passes, checks 2–7 paused), from OpenAI Codex's reviewed work VERI-1, the packaging fixes, CRIT-1 and VERI-3 (`c5c582e`–`bd23483`), CRIT-2, DATA-9, DATA-8, TEST-1 and DESK-22 (`76da13b`–`a9521a0`), the 2026-12-04 cleanup (`8f60a22`–`f40c13a`), and the floating answer panel (`ad98717`–`5103782`, with automated checks and the DESK-26 fix in `be35f06`–`5d93d96`; not checked on screen), all on GitHub. Codex's two unreviewed batches are kept, reviewed, on the local branches `codex/unreviewed-2026-12-01` and `codex/unreviewed-2026-12-03`. Next: the owner's on-screen checks (the answer panel, DESK-R1, INFE-1, then DESK-24 check 6) |
+| Current phase | Phase 2 in progress: `Workspace` split complete, End-session confirmation, Liquid Glass UI, DESK-23 (window close ends the session), INFE-1 (local context window), DESK-24 (close and quit ask first, `40d85a1`; on-screen checks 1–5 and 7 pass, check 6 (logout) pending) DESK-R1 steps 1–7 (`ed8cc83`–`af9e8ff`; on-screen check 1 passes, checks 2–7 paused), from OpenAI Codex's reviewed work VERI-1, the packaging fixes, CRIT-1 and VERI-3 (`c5c582e`–`bd23483`), CRIT-2, DATA-9, DATA-8, TEST-1 and DESK-22 (`76da13b`–`a9521a0`), the 2026-12-04 cleanup (`8f60a22`–`f40c13a`), the floating answer panel (`ad98717`–`5103782`, with automated checks and the DESK-26 fix in `be35f06`–`5d93d96`; not checked on screen), and the studio redesign with its polish pass (`65f7cab`–`d96bee2`; not checked on screen), all on GitHub. Codex's two unreviewed batches are kept, reviewed, on the local branches `codex/unreviewed-2026-12-01` and `codex/unreviewed-2026-12-03`. Next: the owner's on-screen checks (the answer panel, DESK-R1, INFE-1, then DESK-24 check 6) |
 | Overall completion | ≈ 39 % (see [PROJECT_STATUS.md](PROJECT_STATUS.md)) |
 
 ## Current project status
@@ -23,7 +23,54 @@ This is the agent-independent continuity file. Any coding agent (Claude Code, Co
 
 Full findings: [PROJECT_AUDIT.md](PROJECT_AUDIT.md). That file is a snapshot of the Codex baseline and is not updated.
 
-## Last completed task: the studio and answer panel redesign (2026-12-09 to 2026-12-10)
+## Last completed task: the polish pass and its review fixes (2026-12-10)
+
+Step 2 of the plan the owner agreed after the redesign ("Yes, step 2", then "Yes, continue"): four agents polished the pages in parallel, then model-routed reviews checked the result, as the owner asked ("Divide Work to best suitable model for each task"). Opus reviewed design and accessibility, Sonnet regressions and documents, Haiku the coding conventions, and a Sonnet skeptic tried to refute each finding. At the owner's request, no screenshots were taken ("Stop Capturing Screen shots").
+
+**Commits.**
+- `b481cbd` The Library and Settings pages as grouped settings rows.
+- `ba4d468` The session pages: Live, Coding, Mock and the spoken-question review.
+- `f55fc25` The Dashboard and the window shell.
+- `43d4a09` The answer panel's layout.
+- `ec3ddfc` The review's findings on the studio pages:
+  - one warning box, one field style with a focus ring, and one "Generating" indicator;
+  - 20-point card spacing on every page;
+  - metric tiles whose names wrap and whose values line up;
+  - the history's empty states, including history that cannot be read;
+  - readable review-card text, and the character count in words.
+- `ae5fe67` The answer panel at small sizes:
+  - least size 300 x 375 points;
+  - compact below 420 points, keeping the question line in view;
+  - the answer keeps 64 points, or 44 when compact;
+  - " · still being heard" in words;
+  - long lines cut in the middle.
+- `d96bee2` The design note and the checklist. PANEL.3 gained microphone steps 10 and 11.
+
+**Checks.**
+- Four review rounds:
+  - The first upheld 5 findings and raised 7 design points.
+  - A Sonnet and an Opus recheck raised 2 document mismatches, 3 nits and 12 design points.
+  - A 9-agent workflow upheld 5 more and refuted 1.
+  - A final 5-agent check upheld 2 and refuted 1.
+  - All upheld findings are fixed, except those deferred below.
+- New offscreen tests read the panel's accessibility frames at its least size and around 420 points. They found one real bug: at 340 points a stopped answer's note lay under the buttons.
+- A saved-frame test showed that AppKit already grows a frame saved smaller than the least size.
+- 13 mutants of the layout rules were caught. The one survivor removed code that grew small saved frames; AppKit already does that, so the code was removed.
+- Full suite: 354 tests, 342 passed, 12 skipped, 0 failed, in the working folder with OpenAI Codex's uncommitted test.
+- `ec3ddfc` alone, in a clean worktree with a fresh build: 0 warnings; 347 tests, 335 passed, 12 skipped, 0 failed.
+- Not checked: anything on screen. These need a person (PANEL.3 steps 5, 10 and 11, and the Performance page):
+  - how SwiftUI cuts multi-line text in the middle;
+  - the tooltip on the non-activating panel;
+  - the tiles in their narrow grid layout;
+  - the focus ring's contrast.
+
+**Deferred, for the owner.**
+- The app uses macOS's standard secondary text colour. In Light it is about 3.9:1 on white, below WCAG's 4.5:1 for small text. That figure is an estimate from system colour values, not a measurement. Changing it app-wide is a design decision.
+- The panel says "still being heard" and the review card "still being transcribed". Making them match changes DESK-R1's quoted text.
+- From the first review: "Session overview" or "Dashboard" as the Dashboard's title, and "Stop" or "Cancel" beside its Generating indicator.
+- The compact layout switches by height (below 420 points), not by content. So making the panel taller across 420 points can shrink the answer, as all four lines come back.
+
+## The studio and answer panel redesign (2026-12-09 to 2026-12-10)
 
 At the owner's request ("transform the UI similarly like Smog app"), the studio and the answer panel were restyled in the visible design language of smog-ai.com: light surfaces, hairline borders, small capitals for labels, solid dark buttons for the main action and one accent colour. Only the look was borrowed: no Smog name, logo, fonts or copy, and nothing that hides the app from capture. The owner decided on 2026-12-10 that NEXUS AI stays free to use, with no paid tiers.
 
@@ -687,6 +734,8 @@ Codex changed 24 tracked files and added 18 new ones without committing them (02
 
 ## Latest successful build
 
+2026-12-10, after the polish pass: `ec3ddfc` alone, in a clean worktree with a fresh build, compiled with 0 warnings. `bash scripts/swift.sh test` in the working folder built `ae5fe67` incrementally with no warnings. The app bundle was not rebuilt; `dist/` still holds the one built from `b2076e7`, before the redesign.
+
 2026-12-10: `bash scripts/swift.sh build` and `test` build `e868d15` in the working folder, which also holds OpenAI Codex's uncommitted test. The build was incremental and printed no warnings. The app bundle was not rebuilt for the redesign.
 
 2026-12-09 at 03:37: `./scripts/build-app.sh` built `dist/NEXUS AI.app` from `b2076e7`, with the DESK-26 fix. Its `SOURCE.txt` adds "with uncommitted changes": OpenAI Codex's uncommitted session-log row and test, neither of which is part of the app. It is signed ad hoc and passes `codesign --verify --strict`. The release build was incremental and printed no warnings. The app was not opened.
@@ -721,6 +770,8 @@ Earlier the same day:
 - **Not verified on screen yet:** visual appearance of the updated Liquid Glass UI in the running app window.
 
 ## Latest verified tests
+
+2026-12-10, after the polish pass, `bash scripts/swift.sh test` in the working folder on `ae5fe67`, with OpenAI Codex's one uncommitted test: 354 tests, 342 passed, 12 skipped, 0 failed. `ec3ddfc` alone, in a clean worktree: 347 tests, 335 passed, 12 skipped, 0 failed, 0 warnings. The opt-in tests were not run; the owner asked for no screenshots. The opt-in moved-frame test now uses a 420 x 460 frame, above the panel's new least size, and has not been run since. The runner's Python tests were not rerun; the runner did not change.
 
 2026-12-10, `bash scripts/swift.sh test` in the working folder on `e868d15`, with OpenAI Codex's one uncommitted test: 346 tests, 334 passed, 12 skipped, 0 failed. The twelve skipped are the opt-in tests, now including the two screenshot tests. With `NEXUS_RENDER_STUDIO=1`, `StudioScreenshotTests` passed and captured 29 screenshots. The runner's Python tests were not rerun; the runner did not change.
 
@@ -773,10 +824,18 @@ Earlier on 2026-11-30, inside the terminal sandbox (`./scripts/swift.sh test --d
 
 ## Recent commits
 
-Everything on `main` up to the redesign of 2026-12-10 is on GitHub (`origin/main`).
+Everything on `main` up to the polish pass of 2026-12-10 is on GitHub (`origin/main`).
 
 | Commit | Summary |
 |---|---|
+| `d96bee2` | Describe the polish fixes in the design note and the checklist |
+| `ae5fe67` | Keep the answer panel's answer and question in view when it is small |
+| `ec3ddfc` | Fix the polish review's findings on the studio pages |
+| `43d4a09` | Polish the answer panel's layout |
+| `f55fc25` | Polish the Dashboard and the window shell |
+| `ba4d468` | Polish the session pages: Live, Coding, Mock and the spoken-question review |
+| `b481cbd` | Polish the Library and Settings pages into grouped settings rows |
+| `2adfbfa`, `a839fd0` | Documents only: the redesign in the handover and the project status |
 | `e868d15` | Describe the new design, and update the checklist for it |
 | `4cd93d0` | Add opt-in screenshots of the studio and the answer panel |
 | `3e457bf` | Restyle the answer panel to match the studio |
@@ -941,11 +1000,12 @@ Fixed:
 ## Exact next steps (Phase 2, rest)
 
 0. **Step by step:** [docs/ON_SCREEN_CHECKS.md](docs/ON_SCREEN_CHECKS.md) turns items 2 and 3 into 19 checks with exact steps and expected results, every quoted string checked against the code at `236420a`. It also notes where the handover's wording no longer matches the code: DESK-R1 check 5's warnings and refusal do not use the same words, and DESK-23 is now DESK-24 check 2. It also flags one possible bug for check 6: each line checkbox sets an accessibility value, which may stop VoiceOver from saying whether it is ticked. On 2026-12-08, Part 4 added 6 checks of the answer panel (PANEL.1–6), written against `5103782`, and logout moved to Part 5. On 2026-12-09, Part 4 gained a note on what tests now cover and PANEL.7 (VoiceOver and selecting a line), against `5d93d96`.
-1. **The answer panel** (steps 1–4 are done, and the automated checks of 2026-12-09): the owner's seven on-screen checks, Part 4 of the checklist, on a bundle built from `5d93d96` or later. `dist/` holds one built from `b2076e7` on 2026-12-09. macOS may ask again for capture permissions after a rebuild, because the build is signed ad hoc. Record the results here, and fix what they find, DESK-25 included if it shows. If the owner prefers VoiceOver users to keep selecting within a transcript line (PANEL.7 step 7 shows whether they lost it), replace the DESK-26 fix with visible text (see "Last completed task").
+1. **The answer panel** (steps 1–4 are done, and the automated checks of 2026-12-09): the owner's seven on-screen checks, Part 4 of the checklist, on a bundle built from `ae5fe67` or later (PANEL.3 needs it; the other checks need `5d93d96` or later). `dist/` holds one built from `b2076e7` on 2026-12-09. macOS may ask again for capture permissions after a rebuild, because the build is signed ad hoc. Record the results here, and fix what they find, DESK-25 included if it shows. If the owner prefers VoiceOver users to keep selecting within a transcript line (PANEL.7 step 7 shows whether they lost it), replace the DESK-26 fix with visible text (see "Last completed task").
 2. **DESK-R1, the rest** (steps 1–7 are done): check 1 passes (2026-12-08). Checks 2–7 of the review card are paused at the owner's request. Check 1 left three lines, all ticked, and check 2 step 4 needs an unticked one, so play more speech before check 2. Record the results here, and fix what they find.
 3. **Owner checks on screen:** INFE-1 (Part 3 of the checklist), then DESK-24 check 6 (logout, Part 5) last. DESK-24 checks 1–5 and 7 and DESK-23 are done (see "DESK-24 on-screen checks 1–5 and 7").
 4. **Not checked on screen, and needing setup:** the DESK-22 alert (needs a profile saved under another vault key) and the longer cloud route label (needs a cloud endpoint and key).
 5. **Push only when the owner asks.** The owner asked on 2026-12-01 for verified commits to be pushed as separate contributions. Never force-push.
+6. **The owner's plan after the polish pass:** step 3, a download website in `site/` for GitHub Pages; step 4, a DMG on a GitHub Release, labelled an unsigned development build; step 5, the next roadmap milestones. Publishing either needs the owner's explicit OK first, and NEXUS AI stays free to use. Before the site goes live, the owner decides on the branding check in docs/BRANDING.md.
 
 **Codex's branches.** Both are reviewed (see "Review of OpenAI Codex's unreviewed work (2026-12-03)"). Still on them, not taken: the spoken-question sheet (superseded), the capture hook and acceptance harness (a proposal until it can be built), the CI workflow (owner: not now), the universal build and SBOM, and the 2026-12-01 record. Keep both branches local (the owner confirmed this on 2026-12-04). They are not on GitHub; besides the main repository, `.claude/worktrees/codex-review/preserve` holds `9abbb8f` and the probe clones hold `629c605`. Codex returned before its stated limit date, so before it works again, agree with the owner which agent owns which files.
 
@@ -988,3 +1048,4 @@ Fixed:
 | 2026-12-08 | Claude Code | Guided the owner through DESK-R1 on-screen check 1: pass; the owner then paused checks 2–7. At the owner's request, added a floating answer panel in five planned steps, declining a version hidden from screen capture (no-concealment rule): a source check that no window is hidden (`ad98717`), the panel window (`bb1922e`, 9 of 9 mutants) and its content (`5103782`, 14 of 15 mutants and one equivalent, although its message says 15), the last two each with an independent review, all three pushed, then the documents and Part 4 of the checklist. 23 panel tests pass with the opt-in ones; full suite 333 tests, 325 passed, 8 skipped, 0 failed. Not checked on screen yet. Codex's uncommitted row and test left untouched. |
 | 2026-12-09 | Claude Code | At the owner's request ("Automate what's possible"), after the log showed no sign that PANEL.1's panel was ever opened, automated what can be checked of the answer panel without a person, in three approved steps: window tests (`be35f06`), accessibility tests of its text and buttons with the DESK-26 fix they found (`eae7c8f`, `5d93d96`), and this record. Steps 1 and 2 each had a mutation check, an independent review with rechecks, and the full suite (at the end 341 tests, 331 passed, 10 skipped, 0 failed); the record had a review. The three code commits are pushed. Rebuilt the app bundle from `b2076e7` for the Part 4 checks. Activation, clicks, other desktops, VoiceOver and a real relaunch still need the owner (PANEL.1–7). Codex's uncommitted row and test left untouched. |
 | 2026-12-10 | Claude Code | At the owner's request, restyled the studio and the answer panel in the visible design language of smog-ai.com, without anything that hides the app from capture (`65f7cab`, `3e457bf`), added opt-in on-screen screenshots (`4cd93d0`) and a design note (`e868d15`). An independent review and a recheck upheld 28 findings, all fixed. Full suite 346 tests, 334 passed, 12 skipped, 0 failed. Owner decision: NEXUS AI stays free to use. Not yet seen on screen by a person. Codex's uncommitted row and test left untouched. |
+| 2026-12-10 | Claude Code | Step 2 of the owner's plan: a multi-agent polish pass of every page (`b481cbd`–`43d4a09`) and its review fixes (`ec3ddfc`, `ae5fe67`, documents `d96bee2`), with model-routed reviews (Opus design, Sonnet regressions, Haiku conventions, Sonnet skeptics), and no screenshots, at the owner's request. New offscreen layout tests found one bug; 13 mutants caught. Full suite 354 tests, 342 passed, 12 skipped, 0 failed. Not seen on screen. Codex's uncommitted row and test left untouched. |
