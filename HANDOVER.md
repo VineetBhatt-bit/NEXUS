@@ -23,7 +23,51 @@ This is the agent-independent continuity file. Any coding agent (Claude Code, Co
 
 Full findings: [PROJECT_AUDIT.md](PROJECT_AUDIT.md). That file is a snapshot of the Codex baseline and is not updated.
 
-## Last completed task: the download page (2026-12-10)
+## Last completed task: the development build, built and not yet published (2026-12-10 to 2026-12-12)
+
+Step 4 of the owner's plan.
+- The owner said "go to step 4", then "Yes, publish" for a GitHub pre-release.
+- Publishing is blocked: the GitHub CLI is not signed in on this Mac.
+- The owner tried `gh auth login` and could not sign in, then said on 2026-12-12: "proceed other things we will do it later".
+- Nothing is tagged or published.
+
+**The image.**
+- File: `.claude/worktrees/release-dmg/dist/NEXUS-AI-1.0.0-arm64-development.dmg`, 1,589,390 bytes, with its `.sha256` beside it.
+- SHA-256: `2b240e3b93befc4406159fc8dc85315bf4ba3fc191f812df71c4898bc47b88f2`.
+- It was built by `scripts/package-dmg.sh` in a clean checkout of `main` at `46d2a97`. `SOURCE.txt` names that commit, with no "uncommitted changes" note.
+- **Publish this file, not `dist/` in the main folder.** That one has the same name but is the build of 3 December from older code (`2a38ce6f…`). Builds are not reproducible, so a rebuild would need new notes and a new checksum.
+
+**Checked on 2026-12-10.**
+- `shasum -c` and `hdiutil verify` pass.
+- Mounted read-only, the image held the app, an Applications link, `Installation.txt`, `LICENSE` and `SOURCE.txt`. Every bundled document matched the commit byte for byte.
+- The app is arm64 only, version 1.0.0, minimum macOS 14.0.
+- The signature is ad hoc with the hardened runtime and no team id. The only entitlement is the microphone.
+- `spctl` rejects it, as expected for a build that is not notarised. The app was not launched.
+- The clean checkout's full suite: 353 tests, 341 passed, 12 skipped, 0 failed, 0 warnings. That is one test fewer than the working folder, which holds Codex's uncommitted test.
+
+**The notes.**
+- `docs/releases/v1.0.0-dev.1.md` is the release body, a copy of `.claude/worktrees/release-dmg/release/notes.md`.
+- Two Sonnet reviewers made 77 checks, and a skeptic retried each finding: 7 upheld and fixed, 3 refuted.
+- The links point at the tag `v1.0.0-dev.1`, so they 404 until the tag exists.
+- Version: 1.0.0 is the project's target release (docs/STATUS.md), and the tag's `-dev.1` marks a development build before it.
+
+**To publish, once `gh auth status` shows the owner signed in.**
+```bash
+gh release create v1.0.0-dev.1 \
+  ".claude/worktrees/release-dmg/dist/NEXUS-AI-1.0.0-arm64-development.dmg" \
+  ".claude/worktrees/release-dmg/dist/NEXUS-AI-1.0.0-arm64-development.dmg.sha256" \
+  --target 46d2a974c351a027467b1d90d51dee6d975abcb6 --prerelease \
+  --title "NEXUS AI 1.0.0 development build 1" --notes-file docs/releases/v1.0.0-dev.1.md
+git fetch --tags origin && git rev-parse 'v1.0.0-dev.1^{commit}'   # must print 46d2a974…
+```
+Then:
+1. Download the two assets with `gh release download v1.0.0-dev.1` into an empty folder, and run `shasum -a 256 -c` there.
+2. Change the website's "Development builds" card (`site/index.html`) to link the release, and update `gh-pages` (see "The download page").
+3. Record it here.
+
+Keep `.claude/worktrees/release-dmg` until then.
+
+## The download page (2026-12-10)
 
 Step 3 of the owner's plan. The owner approved publishing on GitHub Pages from a `gh-pages` branch ("yes, gh-pages branch") after being told that docs/BRANDING.md asks for a review with counsel before the mark is distributed. That review has not been done.
 
@@ -1040,7 +1084,7 @@ Fixed:
 5. **Push only when the owner asks.** The owner asked on 2026-12-01 for verified commits to be pushed as separate contributions. Never force-push.
 6. **The owner's plan after the polish pass:**
    - Step 3, the download page, is done and live at https://vineetbhatt-bit.github.io/NEXUS/. Vercel is not set up; see "The download page".
-   - Step 4 is next: a DMG on a GitHub Release, labelled an unsigned development build. Publishing it needs the owner's explicit OK first. Update the page's "Development builds" card afterwards.
+   - Step 4: the DMG is built and checked, and the owner approved publishing it. It is waiting for the owner's GitHub CLI sign-in; see "The development build, built and not yet published" for the exact commands.
    - Step 5: the next roadmap milestones.
    - NEXUS AI stays free to use. The branding review in docs/BRANDING.md has not been done.
 
@@ -1087,3 +1131,4 @@ Fixed:
 | 2026-12-10 | Claude Code | At the owner's request, restyled the studio and the answer panel in the visible design language of smog-ai.com, without anything that hides the app from capture (`65f7cab`, `3e457bf`), added opt-in on-screen screenshots (`4cd93d0`) and a design note (`e868d15`). An independent review and a recheck upheld 28 findings, all fixed. Full suite 346 tests, 334 passed, 12 skipped, 0 failed. Owner decision: NEXUS AI stays free to use. Not yet seen on screen by a person. Codex's uncommitted row and test left untouched. |
 | 2026-12-10 | Claude Code | Step 2 of the owner's plan: a multi-agent polish pass of every page (`b481cbd`–`43d4a09`) and its review fixes (`ec3ddfc`, `ae5fe67`, documents `d96bee2`), with model-routed reviews (Opus design, Sonnet regressions, Haiku conventions, Sonnet skeptics), and no screenshots, at the owner's request. New offscreen layout tests found one bug; 13 mutants caught. Full suite 354 tests, 342 passed, 12 skipped, 0 failed. Not seen on screen. Codex's uncommitted row and test left untouched. |
 | 2026-12-10 | Claude Code | Step 3 of the owner's plan: a download page in `site/` (`24374f3`), written from cited repository facts and checked by model-routed reviewers (160 checks, 11 upheld findings fixed). Published, with the owner's approval, on GitHub Pages from a `gh-pages` branch: https://vineetbhatt-bit.github.io/NEXUS/, live files byte-identical to `site/`. No screenshots. Vercel not set up. Codex's uncommitted row and test left untouched. |
+| 2026-12-10 to 2026-12-12 | Claude Code | Step 4 of the owner's plan: built the development DMG in a clean checkout of `46d2a97` and checked it (checksum, image, signature, contents, Gatekeeper's rejection, and the suite: 353 tests, 341 passed, 12 skipped). Wrote release notes, reviewed with 77 checks, in `docs/releases/v1.0.0-dev.1.md`. The owner approved publishing it as pre-release `v1.0.0-dev.1`, but the GitHub CLI sign-in failed, so nothing is tagged or published. Codex's uncommitted row and test left untouched. |
