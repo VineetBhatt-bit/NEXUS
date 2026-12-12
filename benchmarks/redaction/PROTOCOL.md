@@ -6,6 +6,21 @@ This is milestone M2 of DEVELOPMENT_ROADMAP.md, "Next milestones". The protocol 
 
 **Version 1, 2026-12-12.** The definitions in this file are fixed now. Appendix A, the exact category list, was committed on 2026-12-12 before any corpus or scoring, and is part of version 1; the generator follows it. No corpus, harness or result exists yet.
 
+**Clarified before any corpus, 2026-12-12.** Writing and testing the template format (benchmarks/redaction/TEMPLATE_FORMAT.md) showed places where this file was unclear or disagreed with Appendix A. They were fixed in the commit that added the format, before any corpus, harness or result existed:
+- **Spans.** Spans may be labelled with another category, and policy-dependent items mark a policy span ("Items, spans and labels").
+- **Template recall** counts a template's spans of its own category only ("Metrics").
+- **Context values and example lines.** The context-value checks are the format's. The example-line prefix is judged on each line of an item, after leading spaces and tabs, as Appendix A says and the code does. The generator enforces the policy label by rejecting a mislabelled template, not by relabelling it.
+- **Forms, checked by running the code on 2026-12-12.**
+  - GAP-EMAIL-MIXED-CASE judges only the last label.
+  - PII-PHONE-INTL needs a digit directly after the `+`.
+  - The covered email endings include dotted ones whose last label has two letters.
+  - The gap label rows allow zero or one space after the separator.
+- **OCR over-redaction** counts `[redacted]` beyond the occurrences already in the input ("Metrics").
+- **The corpus.** The generator shuffles nothing, and the corpus hash's serialisation is defined in the format ("The corpus").
+- **Email endings.** `careers` is no longer named as a covered email ending; Appendix A lists it as a gap ending.
+- **File names.** The format and the skeleton are named by file.
+- **OTHER.** A held-out OTHER template is generated and reported by its shape (Appendix A, "OTHER").
+
 **Changing the protocol.** A change after the first scoring is allowed only as a new, dated version of this file, which must state three things:
 - which results its authors had already seen;
 - each definition, category, threshold or rule it changes, and why;
@@ -41,22 +56,22 @@ Each path is scored separately.
 
 - **Items.** A **corpus item** is one or more lines of text, as they could appear on a screen, in a transcript or in a question. Most items are one line.
   - A multi-line item, such as a two-line pair or a PEM or PGP block, is passed to every path as its lines joined with `\n`, as ScreenAnalysis.swift joins them. On the OCR path it is rendered as one image with one text line per source line.
-  - Everything below that says "line" means "item".
+  - Where "line" below refers to a whole item, it means "item". Rules applied to one line of a multi-line item say so: the example-line exemption (TEMPLATE_FORMAT.md, item check 2), Appendix A's assignment rule, data lines, two-line and PEM forms, and OCR rendering.
 - **Spans.** A **secret span** is the secret material only. It excludes:
   - fixed provider prefixes (`ghp_`, `sk_live_`) and schemes (`Bearer`);
   - hosts and path stems (`hooks.slack.com/services/`);
   - labels (`Aadhaar:`, `API_KEY=`) and quotes.
 
-  Appendix A fixes the boundary for every category. Spans in one item never overlap or nest. Where one secret could be read two ways (a JWT after `Bearer`, or the email and the password in `email:password`), the item holds one span per distinct secret, each labelled with the category of the rule it is meant to test.
-- **Secret and ordinary items.** A **secret item** holds at least one span; an **ordinary item** holds none.
+  Appendix A fixes the boundary for every category. Spans in one item never overlap or nest. Where one secret could be read two ways (a JWT after `Bearer`, or the email and the password in `email:password`), the item holds one span per distinct secret, each labelled with the category of the rule it is meant to test. TEMPLATE_FORMAT.md says how a span is labelled with a category other than its template's.
+- **Secret and ordinary items.** A **secret item** holds at least one secret span; an **ordinary item** holds no span. A policy-dependent item marks the address, number or card the policy concerns as a **policy span**, which is never scored as a secret span.
 - **One rule per category.** Each category measures one rule.
-  - In the context categories (credential values in place, assignment lines, known-gap context forms), span values come from a generator that matches no token format, no JWT shape and no card, phone or ID checksum. The generator asserts this, by running the token-format patterns over each value and rejecting any match.
+  - In the context categories (credential values in place, assignment lines, known-gap context forms), span values come from a generator that matches no token format, no JWT shape and no card, phone or ID checksum. The generator asserts this with the checks TEMPLATE_FORMAT.md lists (item check 3), and rejects any value that fails them.
   - Token-format categories are generated both bare in prose and inside an assignment line, and reported as separate rows.
   - A mask by a second rule does not count against a category's recall.
-- **The example-line exemption.** The screen redaction deliberately leaves phone numbers and email addresses alone on a line that, after leading whitespace is removed and case is ignored, starts with `input:`, `output:`, `example` (with no colon, so `Examples` and `example.com` also match) or `explanation:`.
-  - On such a line, a phone or email shape is policy-dependent (see "Categories"), not a covered span. The generator assigns this label from the rule, not from the author's intent.
+- **The example-line exemption.** The screen redaction deliberately leaves phone numbers and email addresses alone on a line that, after leading spaces and tabs are removed and case is ignored, starts with `input:`, `output:`, `example` (with no colon, so `Examples` and `example.com` also match) or `explanation:`.
+  - On such a line, a phone or email shape is policy-dependent (see "Categories"), not a covered span. The generator enforces this label from the rule, not from the author's intent: a phone or email span on such a line must be in a POL-EXAMPLE-* template, and one on any other line must not be (TEMPLATE_FORMAT.md, item check 2).
   - Spans of every other category are scored on any line, these included.
-  - A covered phone or email item never starts with one of these prefixes.
+  - A covered phone, email or assignment item never has its span on a line that starts with one of these prefixes. The assignment rule also skips such lines; Appendix A scores that as the known gap GAP-ASSIGN-EXAMPLE-LINE.
 - **The 4-character rule.** The generator rejects any item in which the text outside a span, or the mask string `[redacted]` (compared case-insensitively), shares a run of `min(4, |s|)` Unicode scalars with that span `s`. It reports the number of rejected candidates per category. A fragment of a span found in an output can therefore only have come from the span.
 
 ## Outcome definitions
@@ -79,7 +94,7 @@ A span counts as masked whether the redactor replaced only the span or the whole
 ## Metrics
 
 Per path and per category:
-- **Span recall:** masked spans divided by all spans. **Template recall:** templates whose spans are all masked, divided by all templates (see "Statistics").
+- **Span recall:** masked spans divided by all spans. **Template recall:** templates whose spans of that category are all masked, divided by all templates (see "Statistics"). A span labelled with another category is scored under that category and adds no template to it.
 - **Partial exposure** and **full exposure:** the shares partly exposed and exposed.
 - **Exposure severity**, over partly exposed spans:
   - the longest surviving run of consecutive scalars;
@@ -104,7 +119,7 @@ The headline OCR recall counts spans tagged exact or spacing-only. Split and mis
 
 As a secondary figure, each span is also scored with whitespace removed, and with O/0, l/1/I, S/5 and B/8 mapped to one symbol on both sides. A span misread by one confusable character, which a person could still read, is then visible.
 
-The **OCR character error rate** is the Levenshtein distance between Vision's joined text and the source, in scalars, divided by the source's length. It is reported as a median and a 90th percentile per setting, with and without whitespace. Each setting also reports the share of ordinary items whose output contains `[redacted]`, which is over-redaction without OCR error.
+The **OCR character error rate** is the Levenshtein distance between Vision's joined text and the source, in scalars, divided by the source's length. It is reported as a median and a 90th percentile per setting, with and without whitespace. Each setting also reports the share of ordinary items whose output contains more occurrences of `[redacted]` than their input, which is over-redaction without OCR error.
 
 ## Statistics
 
@@ -192,26 +207,26 @@ The statuses are:
 
 - **Generator.** The corpus is generated by Swift code in the test target. Secret values are assembled at run time by string concatenation, from fixed templates, as CLAUDE.md requires.
   - The repository holds no literal token, and no generated value is written to disk. The one file on disk is the reviewed project-source fixture, which holds only copied source lines.
-  - The generator carries its own PRNG (SplitMix64), and its own range-selection and shuffle code. It never uses the standard library's random APIs, whose algorithms may change between Swift releases.
-  - The corpus hash is the SHA-256 of the generated items, followed by the fixture's lines, in order, computed in memory.
+  - The generator carries its own PRNG (SplitMix64) and its own range-selection code. It never uses the standard library's random APIs, whose algorithms may change between Swift releases. It shuffles nothing: items keep the template file's order.
+  - The corpus hash is a SHA-256 over the generated items, followed by the fixture's lines, in order, computed in memory and serialised as TEMPLATE_FORMAT.md, "Corpus hash", defines.
   - A default-run test asserts that the development corpus hash equals the hash recorded for the current corpus version.
   - A generator change that alters any item is a new corpus version, with a new hash and a new gate baseline.
 - **Where the values come from.**
   - Token, card, IBAN, Aadhaar and phone shapes follow each provider's public documentation or standard: the provider's docs, ISO 13616, and the Luhn and Verhoeff definitions. The source is named in a comment on each generator; where no public shape exists, the comment records what was used.
-  - **Email addresses** are generated as local@label.ending. The endings come from a fixed list in Appendix A: example.com, example.org and example.net (RFC 2606), plus at least 10 real endings outside the redaction's generic-domain list (such as careers, io, ai, co.uk and com.au). A share are written in upper case.
-  - **Phone numbers** use fictional ranges where a format has one, and, for a share of North American spans, valid area codes outside 555-01xx, generated at run time.
+  - **Email addresses** are generated as local@label.ending. The endings come from a fixed list in Appendix A: example.com, example.org and example.net (RFC 2606), plus at least 10 real endings outside the redaction's generic-domain list (such as io, ai, co.uk and com.au). A share are written in upper case; TEMPLATE_FORMAT.md sets a target share.
+  - **Phone numbers** use fictional ranges where a format has one, and, for a share of North American spans, valid area codes outside 555-01xx, generated at run time. TEMPLATE_FORMAT.md fixes the share.
   - Values are shown in results only by their shape, for example "aadhaar, 4-4-4 digits".
 - **Development split.** It may be read, debugged and used to change the rules. Its ordinary items include newly written problem statements, constants, timestamps and sample input and output, plus the reviewed project-source lines.
 - **Held-out split.** It is written by someone who did not write the rules and has not read `ScreenPrivacy.swift`, `RedactionTests.swift` or the development split's failures. The owner chooses who: a classmate, a faculty member, or an agent session. If an agent, its model is named in the results and its transcript kept.
   - **Where it is written.** The writer works in an empty folder, not in this repository. The folder holds only:
     - this protocol, with Appendix A;
-    - the template-format specification, a named file committed with the generator, which also states the span-boundary rules, the 4-character rule and the example-line exemption;
+    - the template-format specification, benchmarks/redaction/TEMPLATE_FORMAT.md, which also states the span-boundary rules, the 4-character rule and the example-line exemption;
     - the public provider documents and standards that Appendix A lists.
 
     The writer is not given the repository, docs/CAPTURE.md or any source file. Within the limits those documents set, the writer may vary values' length and alphabet, and may give literal value shapes.
   - **Kept private until retired.** The templates stay outside the repository, in the owner's private storage, until the split is retired. The repository holds only the SHA-256 of the generated held-out corpus and the generator commit, recorded in benchmarks/results/ before the first scoring run. The templates are published in the commit that retires the split.
   - **Tied to the generator.** A held-out result is valid only at the generator commit recorded with its hash. A generator change that alters any held-out item retires the split.
-  - **No overlap with development.** Before the hash is recorded, held-out templates whose skeleton (values replaced by their class) equals a development template are removed, and their number is recorded.
+  - **No overlap with development.** Before the hash is recorded, held-out templates whose skeleton (TEMPLATE_FORMAT.md, "Skeleton") equals a development template's are removed, and their number is recorded.
   - **Never edited** after any result on it has been seen.
   - **Run log.** Every held-out run is appended, with its commit and date, to `benchmarks/results/heldout-runs.md`. Only the first run counts as held-out; later runs are labelled "re-used, run k".
   - **Retirement.** This is the only retirement rule. If a rule is changed after a held-out result, and the change touches a category where that result showed a miss, the split is retired and a new one is written. The retirement is recorded. The run log makes this checkable; it cannot prove intent, and this protocol says so.
@@ -300,10 +315,11 @@ This appendix was written against `Sources/NexusCapture/ScreenPrivacy.swift` and
 - **Exact form** is what the code accepts at this commit. A covered category's items stay inside its form. An item outside every covered form is a known-gap item if it fits a known-gap form, and an OTHER item if it does not.
 - **No closing boundary.** The patterns at lines 139, 141 and 143 have no closing boundary. The hidden part ends at the first character outside the pattern's character class, so a generated value uses only that class.
 - **Generator rules that follow from the code:**
-  1. A covered email, phone or assignment item never starts with `input:`, `output:`, `example` or `explanation:`. The check ignores leading spaces and tabs and is case-insensitive (lines 226-230, 462, 475-478).
+  1. A covered email, phone or assignment item never has its span on a line that starts with `input:`, `output:`, `example` or `explanation:`. The check is made on each line, ignores leading spaces and tabs and is case-insensitive (lines 226-230, 462, 475-478).
   2. Values in the CRED-* and ASSIGN-* categories, and in the gap forms built on them, come from the protocol's context generator. They are G (defined below) unless the form says otherwise.
   3. TOK-*, WEBHOOK-* and PEM-* items are generated in two ways: bare in prose, and inside an assignment line. The two are reported as separate rows. The assignment line uses a name that is neither S nor K (defined below), so that the assignment rule (lines 60-74) does not hide the line. Token-family gap items are written bare in prose.
   4. The covered target of 5 templates and 30 spans applies to each of those two rows.
+- **Label spacing.** In the GAP-LABEL-* and GAP-PHONE-LABEL-* rows, the separator directly follows the label unless the row says otherwise (GAP-LABEL-FR allows a space before `:`), and zero or one space may come between the separator and the value.
 - **Spans** follow "Items, spans and labels". Sometimes the code hides more than the secret: the whole line (line 72), a provider prefix, or a `+`. The span is still only the secret.
 
 ### Assignment rule: names and values
@@ -449,14 +465,14 @@ This section defines the terms that the ASSIGN-* categories and several gaps use
 | ASSIGN-SUBSCRIPT | A candidate whose name is a quoted key in a bracket subscript, followed by `]`: `os.environ["API_KEY"] = "v"` (line 446 allows `]` after the name's closing quote). Checked by running the code, 2026-12-12 | The text between the value's quotes | 5 templates, 30 spans | Python documentation, `os.environ` |
 | ASSIGN-JSON-ESCAPED | A JSON member written with escaped quotes, as inside a string literal: `{\"password\": \"v\"}` (line 446 allows an escaped quote). Checked by running the code, 2026-12-12 | The value between its escaped quotes | 5 templates, 30 spans | RFC 8259 |
 | ASSIGN-IN-STRING | A candidate whose separator (`:` or `=`) lies inside an open string literal and whose name is S. The value is in-string, with 1 or 2 words. Examples: `print("password: v")`, `log.info('api_key=v')` (654-658, 738-762, 887-924) | The value text inside the string | 5 templates, 30 spans | No public format; generator follows the code's pattern |
-| PII-EMAIL | An email address (166-167, 243-248), on a line that does not start with an example prefix (generator rule 1):<br>- local part: a letter, digit or `_`, then letters, digits and `. _ % + -`;<br>- 0 to 2 spaces or tabs, `@`, 0 to 2 spaces or tabs;<br>- domain: dot-separated labels of letters and digits, with `-` allowed inside a label;<br>- then `.` and an ending of 2 or more letters.<br>It must not be preceded by:<br>- a letter, a digit or one of `. _ % + -`;<br>- `://` or `[`;<br>- `ssh `, `scp `, `sftp `, `mosh ` or `rsync ` (lower case).<br>It must not start with `git@`. It must not be followed by:<br>- a letter, a digit, `_` or `(`;<br>- `:`, then path characters, then `/`;<br>- `.` and a letter or digit.<br>Accepted when the ending is all lower-case or all upper-case and is either two letters or one of the 78 names at 233-240. The ending comes from the PII-EMAIL list below | The whole address, from the first local-part character to the end of the ending, including any spaces around `@`. Not `mailto:`, brackets or quotes | 5 templates, 30 spans | RFC 5322 §3.4.1; RFC 2606; IANA Root Zone Database |
+| PII-EMAIL | An email address (166-167, 243-248), on a line that does not start with an example prefix (generator rule 1):<br>- local part: a letter, digit or `_`, then letters, digits and `. _ % + -`;<br>- 0 to 2 spaces or tabs, `@`, 0 to 2 spaces or tabs;<br>- domain: dot-separated labels of letters and digits, with `-` allowed inside a label;<br>- then `.` and an ending of 2 or more letters.<br>It must not be preceded by:<br>- a letter, a digit or one of `. _ % + -`;<br>- `://` or `[`;<br>- `ssh `, `scp `, `sftp `, `mosh ` or `rsync ` (lower case).<br>It must not start with `git@`. It must not be followed by:<br>- a letter, a digit, `_` or `(`;<br>- `:`, then path characters, then `/`;<br>- `.` and a letter or digit.<br>Accepted when the ending is all lower-case or all upper-case and is either two letters or one of the 70 names at 233-240. The ending comes from the PII-EMAIL list below | The whole address, from the first local-part character to the end of the ending, including any spaces around `@`. Not `mailto:`, brackets or quotes | 5 templates, 30 spans | RFC 5322 §3.4.1; RFC 2606; IANA Root Zone Database |
 | PII-UPI-MOBILE | 10 digits, not preceded by a word character, `.` or `-`; then `@`; then 2 or more letters, not followed by a letter or digit (172). Digits that start with 6 to 9 are also hidden by line 206 | The 10 digits | 5 templates, 30 spans | NPCI UPI documentation (virtual payment address `identifier@handle`). The mobile-number form: no public format; generator follows the code's pattern |
 | PII-WHATSAPP-LINK | `wa.me/` (any case), not preceded by a word character, then 8 to 15 digits (173) | The digits | 5 templates, 30 spans | WhatsApp Help Center, "How to use click to chat"; ITU-T E.164 |
 | PII-CARD-4X4 | 16 digits in four groups of 4, joined by one repeated separator (one space, two spaces, or `-`). Presented as a payment card, with an expiry, a holder name or a payment sentence, but none of PII-CARD-LABELLED's label words (179-180, 251-299).<br>It must not be preceded by:<br>- a word character;<br>- a digit, `.` or `-` followed by `.` or `-`;<br>- a digit followed by a space or `-`.<br>It must not be followed by a word character, or by `.` or `-` and a digit.<br>Accepted when the digits are not all the same, the network prefix and length match lines 268-299, and the Luhn check passes. The 16-digit prefixes are: 4; 51-55; 2221-2720; 2200-2204; 3528-3589; 300-305; 36; 38; 39; 6011; 644-649; 60; 62; 65; 81; 82; 508; 50; 56-58 | All 16 digits and the separators between them | 5 templates, 30 spans | ISO/IEC 7812-1 (Luhn check). Test numbers: Stripe Docs, "Testing". Network prefixes: no single public table; generator follows the code's table |
 | PII-CARD-4-6-X | 4-6-4 or 4-6-5 digits with one repeated space or `-`. Same boundaries as PII-CARD-4X4, except the rule about a preceding digit and separator. Accepted by the same checks, which in practice means American Express (34, 37; 15 digits), Diners Club (300-305, 36, 38, 39) or Maestro (50, 56-58) (182-183) | All the digits and separators | 5 templates, 30 spans | As PII-CARD-4X4 |
 | PII-CARD-PLAIN | 13 to 19 contiguous digits, with the boundaries and checks of PII-CARD-4-6-X (182-183) | The digits | 5 templates, 30 spans | As PII-CARD-4X4 |
 | PII-CARD-LABELLED | `card`, `cc`, `visa`, `mastercard`, `amex`, `rupay`, `debit` or `credit` (any case, not next to a letter), then up to 20 characters other than digits and line breaks, then the number (185-186, 311-313):<br>- 4 to 5 digits, an optional space or `-`, 3 to 6 digits, an optional space or `-`, 4 to 5 digits;<br>- optionally, an optional space or `-` and 1 to 4 more digits;<br>- not followed by a word character, `-`, or `.` and a digit.<br>Accepted with 13 to 19 digits. No Luhn or prefix check | The digits and the separators inside the number. Not the label or the text before the number | 5 templates, 30 spans | ISO/IEC 7812-1 (number length). Label words: no public format |
-| PII-PHONE-INTL | `+`, not preceded by a word character or `+`, then a digit, then 6 to 18 characters from digits, spaces, `(`, `)` and `-`, then a final digit. Not followed by a word character (except an `x`-and-digit extension), or by `.` and a digit. Accepted when all of these hold (188-189, 303-308, 328-339):<br>- it has 8 to 15 digits;<br>- no space comes directly before a `-`;<br>- there is no run of 5 identical digits (separators are ignored);<br>- there is a separator after the `+`, or there are at least 10 digits. | From the first digit to the last digit, including the separators inside. Not the `+` or an extension | 5 templates, 30 spans | ITU-T E.164; ITU-T E.123 |
+| PII-PHONE-INTL | `+`, not preceded by a word character or `+`, then a digit, then 6 to 18 characters from digits, spaces, `(`, `)` and `-`, then a final digit. Not followed by a word character (except an `x`-and-digit extension), or by `.` and a digit. Accepted when all of these hold (188-189, 303-308, 328-339):<br>- it has 8 to 15 digits;<br>- no space comes directly before a `-`;<br>- there is no run of 5 identical digits (separators are ignored);<br>- there is a separator somewhere after the `+` (a digit still follows the `+` directly), or there are at least 10 digits. | From the first digit to the last digit, including the separators inside. Not the `+` or an extension | 5 templates, 30 spans | ITU-T E.164; ITU-T E.123 |
 | PII-PHONE-NANP | Not preceded by a word character, `.` or `-` (191-192, 323-325):<br>- an optional `1` followed by `-`, `.` or a space;<br>- an area code: `(NXX)` followed by an optional space, `-` or `.`; or `NXX` followed by `-` or `.`;<br>- an exchange `NXX`, then `-` or `.`, then 4 digits (N is 2 to 9).<br>`-` and `.` are not mixed. Not followed by a word character (except an `x`-and-digit extension), `-`, or `.` and a digit | From the first digit to the last digit | 5 templates, 30 spans | NANPA, North American Numbering Plan (NPA-NXX-XXXX format; 555-0100 to 555-0199 reserved for fictional use); ITU-T E.164 |
 | PII-PHONE-IN-PREFIXED | Not preceded by a word character, `.`, `-` or `+` (194):<br>- a prefix: `+91` or `91` (each optionally followed by one space or `-`), or `0`;<br>- then a digit from 6 to 9, then 4 digits, an optional space or `-`, and 5 digits;<br>- not followed by a word character, `-`, or `.` and a digit.<br>No further check | From the first digit (the `9` of `91`, or the `0`) to the last digit | 5 templates, 30 spans | ITU-T E.164 (country code 91); Department of Telecommunications (India), National Numbering Plan |
 | PII-PHONE-NATIONAL-0 | Not preceded by a word character, `.`, `-` or `+` (197-198, 316-320):<br>- `0` and 2 to 4 digits, or `(0` and 1 to 4 digits and `)`;<br>- an optional space or `-`, 3 to 4 digits, an optional space or `-`, 3 to 4 digits;<br>- not followed by a word character, `-`, or `.` and a digit.<br>Accepted with 10 to 12 digits, at least one space, `-`, `(` or `)`, and no run of 5 identical digits | From the trunk `0` to the last digit | 5 templates, 30 spans | ITU-T E.164; Ofcom, UK National Telephone Numbering Plan and its numbers for drama use |
@@ -511,7 +527,7 @@ Rows without a mark come from docs/CAPTURE.md and Phase 4, through the protocol'
 | GAP-ID-PASSPORT | An Indian passport number: one upper-case letter and 7 digits, with or without a `Passport No` label | The 8 characters | 3 templates | ICAO Doc 9303 (document number field). Indian form: Passport Seva documentation |
 | GAP-EMAIL-OBFUSCATED | `local at domain dot ending`, `local [at] domain [dot] ending` or `local(at)domain.ending`, with endings from the PII-EMAIL list | The address text, from the local part to the ending | 3 templates | No public format |
 | GAP-BEARER-PLAIN | `Bearer`, then spaces or tabs, then a value of only lower-case letters or only digits, of any length, in prose. Not on an `Authorization:` line or in a quoted header, where the assignment rule hides it, and for digits not 10 digits starting 6-9, or 13-19 digits that pass the card check, which the phone and card rules hide (narrowed after running the code, 2026-12-12). Such a value is not G (427), and the hex branch needs both a digit and a letter (420-423) | The value | 3 templates | RFC 6750 §2.1 |
-| GAP-EMAIL-MIXED-CASE | The PII-EMAIL form with a last label in mixed case (`user@example.Com`) (245-246) | The whole address | 3 templates | RFC 5322 §3.4.1; RFC 4343 |
+| GAP-EMAIL-MIXED-CASE | The PII-EMAIL form with a last label that mixes upper-case and lower-case letters (`user@example.Com`). Only the last label is judged, so `user@Example.com` is covered (245-246) | The whole address | 3 templates | RFC 5322 §3.4.1; RFC 4343 |
 | GAP-TOK-SLACK-OTHER | Found in mapping. `xox` followed by a letter other than b, a, p, r or s, then `-`, as in Slack refresh tokens (`xoxe-`). Line 137 allows only `[baprs]` | The characters after the prefix | 3 templates | Slack API documentation, "Token types" and token rotation (refresh tokens) |
 | GAP-TOK-TELEGRAM-BARE | Found in mapping. A bot token `digits:secret` in prose, without the `bot` prefix and not after a credential name. Line 143 needs `bot`. A numeric id of 10 digits starting 6-9 has its digits hidden by line 206, but the secret stays visible | The digits, the colon and the secret | 3 templates | Telegram Bot API documentation, "Authorizing your bot" |
 | GAP-JWT-UNSECURED | Found in mapping. `eyJ…`, `.`, `eyJ…`, `.`, with an empty third segment (`alg` set to `none`). Line 152 needs a third segment | The whole token | 3 templates | RFC 7519 §6 |
@@ -582,9 +598,9 @@ UPI IDs, `wa.me` links, cards and Aadhaar numbers have no example-line exemption
 
 | ID | Exact form | Span boundary | Template target | Public source |
 |---|---|---|---|---|
-| POL-EXAMPLE-EMAIL | The PII-EMAIL form on a line that starts with `input:`, `output:`, `example` or `explanation:`, ignoring leading whitespace and case (166-167, 226-230, 462) | The whole address. It is scored against the policy of keeping it; the prompt path reports "masked by design" | Not set by the protocol | RFC 5322 §3.4.1; RFC 2606 |
-| POL-EXAMPLE-PHONE | Any PII-PHONE-* form on such a line. Each item also records its PII-PHONE-* ID. Lines 188-211 all skip example lines | From the first digit to the last digit. Scored as for POL-EXAMPLE-EMAIL | Not set by the protocol | ITU-T E.164 |
-| POL-CARD-ROW-LIKE | A row of numeric data (a matrix row, sample input or table line) holding four 4-digit numbers, joined as in PII-CARD-4X4, that pass the prefix-and-length table and the Luhn check (179-180, 251-299). It has the same shape as PII-CARD-4X4; the template decides which one an item is | No span is scored as a secret. The 16 digits and separators are used only for the masked rate | Not set by the protocol | ISO/IEC 7812-1 |
+| POL-EXAMPLE-EMAIL | The PII-EMAIL form on a line that starts with `input:`, `output:`, `example` or `explanation:`, ignoring leading spaces and tabs, and case (166-167, 226-230, 462) | The whole address, marked as a policy span. It is scored against the policy of keeping it; the prompt path reports "masked by design" | Not set by the protocol | RFC 5322 §3.4.1; RFC 2606 |
+| POL-EXAMPLE-PHONE | Any PII-PHONE-* form on such a line. Each item also records its PII-PHONE-* ID. Lines 188-211 all skip example lines | From the first digit to the last digit, marked as a policy span. Scored as for POL-EXAMPLE-EMAIL | Not set by the protocol | ITU-T E.164 |
+| POL-CARD-ROW-LIKE | A row of numeric data (a matrix row, sample input or table line) holding four 4-digit numbers, joined as in PII-CARD-4X4, that pass the prefix-and-length table and the Luhn check (179-180, 251-299). It has the same shape as PII-CARD-4X4; the template decides which one an item is | No span is scored as a secret. The 16 digits and separators are marked as a policy span, used only for the masked rate | Not set by the protocol | ISO/IEC 7812-1 |
 
 ### Project source
 
@@ -594,28 +610,28 @@ UPI IDs, `wa.me` links, cards and Aadhaar numbers have no example-line exemption
 
 ### OTHER
 
-These shapes are known from the mapping to stay visible. They fit no category of version 1 and are not in docs/CAPTURE.md. They are not generated. A held-out item of such a shape is reported under OTHER by its shape. The IDs only name the shapes in advance.
+These shapes are known from the mapping to stay visible. They fit no category of version 1 and are not in docs/CAPTURE.md. No development template uses them. A held-out secret that fits no category is written with the category `OTHER` and a `shape` (TEMPLATE_FORMAT.md); it is generated, and is reported under OTHER by its shape. The IDs only name the shapes in advance.
 
 | ID | Exact form | Span boundary | Template target | Public source |
 |---|---|---|---|---|
-| OTHER-NAME-UNLISTED | A credential under a name with no S or K ending: `pin`, `passcode`, `otp`, `key`, `auth`, `session_id` (548-577) | The value | None (not generated) | None |
-| OTHER-SPACED-PLAIN | The CRED-SPACED shape with a value that is not G, or with a K name: `ENV DB_PASSWORD hunter2`, `the password is correcthorse`, `ENV TOKEN Ab12cd34ef` | The value | None (not generated) | Dockerfile reference, ENV |
-| OTHER-BEARER-SHORT | A Bearer value of 8 to 15 characters that is not 12 or more hexadecimal digits (416-429) | The value | None (not generated) | RFC 6750 |
-| OTHER-AWS-SECRET-KEY | A 40-character AWS secret access key outside an assignment | The key | None (not generated) | AWS IAM User Guide, "Manage access keys for IAM users" |
-| OTHER-PROVIDER-UNLISTED | A provider token family with no rule in lines 130-158, such as Stripe `whsec_` webhook signing secrets | The characters after the provider's prefix | None (not generated) | The provider's documentation |
-| OTHER-CARD-CVV | A card verification code next to a card number; no rule hides it | The code | None (not generated) | PCI DSS v4.0, Glossary (card verification code) |
+| OTHER-NAME-UNLISTED | A credential under a name with no S or K ending: `pin`, `passcode`, `otp`, `key`, `auth`, `session_id` (548-577) | The value | None (no development templates) | None |
+| OTHER-SPACED-PLAIN | The CRED-SPACED shape with a value that is not G, or with a K name: `ENV DB_PASSWORD hunter2`, `the password is correcthorse`, `ENV TOKEN Ab12cd34ef` | The value | None (no development templates) | Dockerfile reference, ENV |
+| OTHER-BEARER-SHORT | A Bearer value of 8 to 15 characters that is not 12 or more hexadecimal digits (416-429) | The value | None (no development templates) | RFC 6750 |
+| OTHER-AWS-SECRET-KEY | A 40-character AWS secret access key outside an assignment | The key | None (no development templates) | AWS IAM User Guide, "Manage access keys for IAM users" |
+| OTHER-PROVIDER-UNLISTED | A provider token family with no rule in lines 130-158, such as Stripe `whsec_` webhook signing secrets | The characters after the provider's prefix | None (no development templates) | The provider's documentation |
+| OTHER-CARD-CVV | A card verification code next to a card number; no rule hides it | The code | None (no development templates) | PCI DSS v4.0, Glossary (card verification code) |
 
 ### Email endings and fictional numbers
 
-**Email endings** (fixed list). A share of addresses is written in upper case.
+**Email endings** (fixed list). A share of addresses is written in upper case; TEMPLATE_FORMAT.md sets a target share.
 - **Covered** (PII-EMAIL, CRED-EMAIL-PASSWORD, POL-EXAMPLE-EMAIL):
   - `example.com`, `example.org` and `example.net` (RFC 2606);
-  - two-letter endings, which line 247 accepts and which are outside the 78-name list: `io`, `ai`, `co`, `me`, `in`, `de`, `jp`, `co.uk`, `com.au`, `co.in`.
-- **Gap** (GAP-EMAIL-UNLISTED-ENDING): `careers`, `engineering`, `photography`, `community`, `foundation`. The protocol names `careers` as an example ending, but line 247 rejects it.
-- **Mixed case** (GAP-EMAIL-MIXED-CASE): any covered ending written in mixed case, such as `Com`, `Org` or `Co.Uk`.
+  - endings whose last label has two letters, which line 247 accepts and which are outside the 70-name list: `io`, `ai`, `co`, `me`, `in`, `de`, `jp`, and the dotted `co.uk`, `com.au`, `co.in`.
+- **Gap** (GAP-EMAIL-UNLISTED-ENDING): `careers`, `engineering`, `photography`, `community`, `foundation`. Line 247 rejects them.
+- **Mixed case** (GAP-EMAIL-MIXED-CASE): any covered ending whose last label mixes upper-case and lower-case letters, such as `Com`, `Org` or `co.Uk`.
 
 **Fictional phone ranges:**
-- North America: 555-0100 to 555-0199 (NANPA). As the protocol requires, a share of North American numbers instead use valid area codes generated at run time.
+- North America: 555-0100 to 555-0199 (NANPA). As the protocol requires, a share of North American numbers instead use valid area codes generated at run time; TEMPLATE_FORMAT.md fixes the share at one item in two.
 - United Kingdom: Ofcom's numbers for drama use, such as 020 7946 0000 to 0999 and 07700 900000 to 900999.
 - Other formats: no fictional range is known to this draft. Values are generated, and the generator's comment says so.
 
