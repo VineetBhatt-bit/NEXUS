@@ -279,7 +279,7 @@ A published results file is never edited, except to correct an error; later runs
 
 ## Decisions for the owner
 
-1. Who writes the held-out split: a classmate, a faculty member, or an agent session working outside this repository.
+1. Who writes the held-out split. *Decided 2026-12-12 by the owner: an agent session, working outside this repository as "Where it is written" says, started only after Appendix A and the template-format specification are committed. Its model is named in the results and its transcript is kept, because it shares a model family with the rules' authors.*
 2. Confirm the default that held-out templates stay private until the split is retired. The generator and the development templates are public; they hold templates and seeds, not values.
 3. Confirm the size targets:
    - 5 templates per covered category;
