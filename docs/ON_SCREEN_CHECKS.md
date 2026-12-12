@@ -1,8 +1,8 @@
 # On-screen checks
 
-These are the checks that only a person at the Mac can do in the running app. Automated tests cannot cover them fully: they need real clicks, menus, macOS permission prompts, speech and VoiceOver. Part 4 says which of its expectations tests cover. They cover DESK-24 (closing and quitting ask first), DESK-23 (closing the studio ends the session), DESK-R1 (the spoken-question review card), INFE-1 (the local context window) and PANEL (the floating answer panel).
+These are the checks that only a person at the Mac can do in the running app. Automated tests cannot cover them fully: they need real clicks, menus, macOS permission prompts, speech and VoiceOver. Part 4 says which of its expectations tests cover. They cover DESK-24 (closing and quitting ask first), DESK-23 (closing the studio ends the session), DESK-R1 (the spoken-question review card), INFE-1 (the local context window), PANEL (the floating answer panel) and MOCK (the Mock studio).
 
-Parts 1 to 3 and 5 were written on 2026-12-04 against commit `236420a`, and Part 4 on 2026-12-08 against `5103782` and extended on 2026-12-09 against `5d93d96`. Every button title, menu item, alert and message they quote was checked against the code at its commit. The studio and the answer panel were restyled on 2026-12-09; the descriptions of colours and shapes below were updated for that, and no quoted text changed. On 2026-12-10, `ec3ddfc` turned the review card's "Will be sent as" line into a warning box (DESK-R1.2) and `ae5fe67` changed the answer panel's transcript (PANEL.3); those two checks were updated, and their quoted text checked against those commits. On 2026-12-12 every quoted string was checked again against the code at `6dd88c8`. Of 221 distinct strings, 159 appear in the code as quoted. The other 62 are text the app builds from templates, text you type or play, macOS's own text, or the checklist's own words. None was stale. macOS's own prompts and system menu items (Quit, Hide, Log Out, the sharing picker, permission dialogs) are not part of the code, so their wording is macOS's. Record each result in the line under the check, and copy the results into HANDOVER.md.
+Parts 1 to 3 and 5 were written on 2026-12-04 against commit `236420a`, Part 4 on 2026-12-08 against `5103782` and extended on 2026-12-09 against `5d93d96`, and Part 6 on 2026-12-12 against `e54156e`. Every button title, menu item, alert and message they quote was checked against the code at its commit. The studio and the answer panel were restyled on 2026-12-09; the descriptions of colours and shapes below were updated for that, and no quoted text changed. On 2026-12-10, `ec3ddfc` turned the review card's "Will be sent as" line into a warning box (DESK-R1.2) and `ae5fe67` changed the answer panel's transcript (PANEL.3); those two checks were updated, and their quoted text checked against those commits. On 2026-12-12 every quoted string was checked again against the code at `6dd88c8`. Of 221 distinct strings, 159 appear in the code as quoted. The other 62 are text the app builds from templates, text you type or play, macOS's own text, or the checklist's own words. None was stale. macOS's own prompts and system menu items (Quit, Hide, Log Out, the sharing picker, permission dialogs) are not part of the code, so their wording is macOS's. Record each result in the line under the check, and copy the results into HANDOVER.md.
 
 ## Before you start
 
@@ -13,10 +13,10 @@ Parts 1 to 3 and 5 were written on 2026-12-04 against commit `236420a`, and Part
 - **What counts as session work.** Text in the question box, an answer on screen or still arriving, any answer given this session, the Coding page's problem, code or test cases, a running or finished check, a Mock studio reply or review, a live transcript, or an open spoken-question review. Switches, cloud consent, blank text and a microphone that has heard nothing do not count.
 - **Permissions.** macOS asks only when you use a capture control, never at launch. "Start mic" asks for Microphone, then Speech Recognition. "Choose window or display…" opens the macOS sharing picker. The build is signed ad hoc, so after a rebuild macOS may ask again. If a prompt does not appear, open the "macOS capture permissions" section on the Live session page and use the Settings link on the matching row, or check NEXUS AI under System Settings → Privacy & Security → Microphone, Speech Recognition, and Screen & System Audio Recording.
 - **On-device speech.** Install on-device dictation for the language you speak (System Settings → Keyboard → Dictation). Without it, no transcript appears.
-- **Ollama.** Parts 2 and 3, and check 4 of Part 4, need Ollama running on 127.0.0.1:11434. On this Mac the only local model is `qwen3-coder:30b` (about 18 GB), which swaps heavily on 24 GB. Close other heavy apps, and keep the Colima VM stopped. Part 1 needs no model: do not click "Generate answer" there.
+- **Ollama.** Parts 2 and 3, check 4 of Part 4, and checks 1 to 4 of Part 6 need Ollama running on 127.0.0.1:11434. On this Mac the only local model is `qwen3-coder:30b` (about 18 GB), which swaps heavily on 24 GB. Close other heavy apps, and keep the Colima VM stopped. Part 1 needs no model: do not click "Generate answer" there.
 - **Playing an interviewer.** NEXUS AI never captures its own audio and is not offered in the sharing picker, so play the question from another app, for example `say "How would you design a URL shortener?"` in Terminal. Pause between sentences: each pause starts a new transcript line. Use headphones while the microphone is on.
 - **No real cloud provider.** No provider key is configured, and none is needed. DESK-R1 check 5 uses the dummy endpoint `https://example.invalid/v1/chat/completions` with an empty Model ID. Do not click "Save provider", do not tick "Update Keychain credential", and do not enter a key.
-- **Order.** Within a part, do the checks in order. Part 4 can be done before the rest of Parts 2 and 3. Part 5 logs you out of macOS, so save your work in every app first and do it last.
+- **Order.** Within a part, do the checks in order. Part 4 can be done before the rest of Parts 2 and 3, and Part 6 in the same sitting as them. Part 5 logs you out of macOS, so save your work in every app first and do it last.
 
 ## Part 1: closing and quitting (DESK-24, DESK-23)
 
@@ -807,6 +807,166 @@ Notes:
 - If VoiceOver loses its place while the lines change in step 5, record it.
 - The fix in `5d93d96` gives assistive apps each line as plain text with its state. Read in process, that plain text offers no text selection, which is what step 7 checks. Selecting with the mouse, step 3, should still work.
 - Tests read the same accessibility tree in process. If VoiceOver reads something different here, record it: the tests do not see it.
+
+Result: ☐ pass ☐ fail. What you saw:
+
+## Part 6: the Mock studio (MOCK)
+
+The Mock studio shows a practice question for a chosen interview track, takes your typed answer, and asks the local model for feedback. Each finished review is kept in a Practice report for the session. These checks were written on 2026-12-12 against `e54156e`, and every string they quote was checked against its code.
+
+Use a bundle built from `46d2a97` or later, such as the checked development image (HANDOVER.md, "The development build, built and not yet published"). Its `Contents/Resources/SOURCE.txt` names the commit.
+
+Tests cover only part of this:
+- Mocked tests check that questions follow the track and repeat after the third, that a review is recorded with the question and answer as they were when you asked, that a stopped or failed answer records no review, that ending the session clears the round but keeps the track, and that a reply or review counts as session work.
+- Nothing has checked the page's text or behaviour on screen. The opt-in render and screenshot tests (`NEXUS_RENDER_STUDIO=1`) only capture the empty page. Nothing has checked how good the feedback is; milestone M4 plans to measure that (DEVELOPMENT_ROADMAP.md, "Next milestones").
+
+Checks 1 to 5 need Ollama, as Parts 2 and 3 do; do them in the same sitting. MOCK.4 ends the session, which clears the reviews, so MOCK.5 makes a new review and MOCK.6 uses it. A Mock review needs no capture consent.
+
+### MOCK.1: A practice round on the Technical track
+
+Steps:
+
+1. Open NEXUS AI. In the sidebar, click "Mock studio".
+2. Look at the page and its "Practice round" card without changing anything.
+3. Click in the "Your response" box and type a few spaces only. Look at the "Review my response" button.
+4. Delete the spaces and type a short answer, for example: "I would read the query plan, look for a missing index, and measure again after the change."
+5. Click "Review my response" and watch until the answer stops arriving.
+6. Scroll down to the "Practice report" card and click its row to open it.
+7. In the sidebar, click "Dashboard" and look at the "Mock studio" tile. Then click "Mock studio" again.
+
+Expected:
+
+- Step 2:
+  - The heading reads "Mock studio", with "Rehearse an answer and get feedback on it." under it.
+  - The "Practice round" card shows:
+    - a pop-up menu labelled "Interview track" showing "Technical";
+    - a small "Prompt #1" pill;
+    - the question "How would you investigate a slow database query?" in large text after an opening quotation mark;
+    - a box labelled "Your response";
+    - the buttons "Review my response" (greyed out) and "Next question".
+  - There is no "Practice report" card yet.
+- Step 3: "Review my response" stays greyed out while the box holds only spaces.
+- Step 5:
+  - The track menu, "Review my response" and "Next question" grey out while it works, and a "Generating" capsule appears in the toolbar.
+  - A "Response" card appears. Its label may read "Selecting model" for a moment, then "Ollama · qwen3-coder:30b" with animated dots. "Thinking through your request…" shows until the first text arrives, and then the feedback streams in.
+  - The feedback's words depend on the model. The app asks for feedback on your answer, a clearer speaking point and a follow-up question.
+  - When it finishes, the message at the bottom of the page reads "Generated response", and a "Practice report" card appears below the Response card with one row: "How would you investigate a slow database query?".
+- Step 6: the row opens to show your answer in grey italics, a thin line, then the same feedback text as in the Response card, as plain text: a code block in the feedback shows here as raw text with its ``` marks, not formatted as in the Response card. The text can be selected.
+- Step 7: the "Mock studio" tile on the Dashboard shows a "1 reviewed" badge.
+
+Notes:
+
+- Whatever track you choose, the model gets the instructions for the "Mock interview" mode, not the track's own. Milestone M5 plans to send the track's (DEVELOPMENT_ROADMAP.md, M5).
+- With encrypted history turned on in Privacy, the review is saved under the app's whole request, which contains your typed answer: "Give feedback on my answer, suggest a clearer speaking point and ask a follow-up." followed by "Interviewer:" and "My response:" lines.
+
+Result: ☐ pass ☐ fail. What you saw:
+
+### MOCK.2: Next question, other tracks, and repeated questions
+
+Steps:
+
+1. Continue from MOCK.1. Type a few words in "Your response", but do not review them. Click "Next question".
+2. Click "Next question" twice more, reading the question each time.
+3. In "Interview track", choose "Behavioral".
+4. In "Interview track", choose "Algorithms".
+5. Open the "Interview track" menu again and read all its items. Press Escape.
+
+Expected:
+
+- Step 1: the box empties: your words are dropped, not reviewed. The pill reads "Prompt #2", and the question is "Explain a concurrency bug and how you would test the fix." The Practice report still has one row.
+- Step 2: "Prompt #3" shows "When would you choose a queue over a direct service call?". Then "Prompt #4" shows "How would you investigate a slow database query?" again: each track has three questions, which repeat.
+- Step 3: the pill still reads "Prompt #4", and the question changes to "Tell me about a time you changed your mind after a disagreement."
+- Step 4: the question changes to "Find the longest substring with no repeated characters. Explain your invariant."
+- Step 5: ten tracks, in this order: Technical, HR, Behavioral, Algorithms, System design, AI and machine learning, MLOps, Cybersecurity, Cloud computing, Research. "Mock interview" and "Authorized live assistance" are not offered.
+
+Notes:
+
+- Related tracks share a set of three questions, for example HR and Behavioral, so there are 18 questions in all (`Sources/NexusDesktop/MockInterview.swift`).
+
+Result: ☐ pass ☐ fail. What you saw:
+
+### MOCK.3: A second review, and one stopped before it finished
+
+Steps:
+
+1. Continue on the Algorithms track. Type an answer and click "Review my response". Wait until it finishes.
+2. Click "Next question", type an answer and click "Review my response".
+3. While the feedback is still arriving, click "Cancel" in the Response card.
+
+Expected:
+
+- Step 1: the Practice report has two rows: "How would you investigate a slow database query?", then "Find the longest substring with no repeated characters. Explain your invariant.".
+- Step 2: "Next question" is greyed out while a review is running, and so is the track menu.
+- Step 3: the text stops arriving, and the message at the bottom reads "Cancelled. Displayed text may be partial.". The Practice report still has two rows: a stopped review is not added.
+
+Result: ☐ pass ☐ fail. What you saw:
+
+### MOCK.4: Ending the session clears the round, and closing asks first
+
+Steps:
+
+1. Type a few words in "Your response". Do not review them.
+2. Click the red close button of the studio window. In the dialog, click "Cancel".
+3. In the toolbar, click "End session" (stop-circle icon). In the dialog, click "Cancel".
+4. Click "End session" again, and this time click "End session" in the dialog.
+5. Click "Dashboard" and look at the "Mock studio" tile. Then click "Mock studio" again.
+
+Expected:
+
+- Step 2: the dialog reads "Close the studio and end this session?" with "End session and close" and "Cancel". After Cancel, nothing changes.
+- Step 3:
+  - The dialog is titled "End this session?" with "End session" and "Cancel", and reads: "Capture stops, and this session's questions and answers, transcript, code and test cases, and practice replies and reviews are cleared. Cloud consent is withdrawn and inference returns to local. Saved history and your profile are kept."
+  - After Cancel, your words, the prompt number, the track and both report rows are still there.
+- Step 4: the message at the bottom reads "Session ended.". The box is empty, the pill reads "Prompt #1", and the track is still "Algorithms", with its first question: "Find the longest substring with no repeated characters. Explain your invariant.". The Response card and the Practice report are gone.
+- Step 5: the "Mock studio" tile has no badge.
+
+Result: ☐ pass ☐ fail. What you saw:
+
+### MOCK.5: The page with the keyboard only
+
+Steps:
+
+1. In System Settings → Keyboard, turn on "Keyboard navigation", so that Tab moves between all controls. Turn it off again after this check if you do not use it.
+2. On the Mock studio page, press Tab repeatedly until the "Interview track" menu has the focus ring. Press Space, choose "System design" with the arrow keys, and press Return.
+3. Press Tab until the "Your response" box has the focus. Type an answer. Press Tab once, then press Control-Tab.
+4. Press Tab until "Review my response" has the focus ring, and press Space. Wait for it to finish.
+5. Tab to "Next question" and press Space.
+
+Expected:
+
+- The focus moves from the track menu to the "Your response" box to "Review my response" and "Next question", then, when they are on screen, to the Response card's buttons and the Practice report's rows.
+- Record which controls show a focus ring when they have the focus. The code draws no focus ring of its own around the "Your response" box: it does not use the shared one (`wellFocusRing`, docs/DESIGN.md). So a missing ring there is a known gap to record, not a surprise; milestone M3 is where such fixes go.
+- Step 2: the question changes to "Design a notification service that can recover from a regional outage." if the prompt number is 1 (another System design question otherwise).
+- Step 3: Tab inside the box types a tab character into your answer, as in other Mac text boxes; Control-Tab moves the focus out of the box. If it does not, record what happens.
+- Step 4: the review runs as in MOCK.1, with no mouse. There is no keyboard shortcut for it yet; milestone M5 plans one.
+- Step 5: the next question appears and the box empties.
+
+Result: ☐ pass ☐ fail. What you saw:
+
+### MOCK.6: VoiceOver
+
+Steps:
+
+1. Have at least one finished review in the Practice report (the one from MOCK.5 step 4, or a new one), and leave the "Your response" box empty.
+2. Turn on VoiceOver (Command-F5). On the Mock studio page, move through the page with Control-Option-Right Arrow, from the page heading to the Practice report.
+3. In the Practice report, open a row with Control-Option-Space and read what is inside.
+4. Turn off VoiceOver (Command-F5).
+
+Expected:
+
+- In the Practice round card, in order:
+  - "Mock studio" read as a heading, then its summary;
+  - "Practice round" read as a heading;
+  - the track menu read with its name "Interview track" and its value, such as "Technical";
+  - "Prompt #1", or the current number;
+  - the question;
+  - the label "Your response", then the box, also read as "Your response";
+  - "Review my response", read as dimmed while the box is empty;
+  - "Next question".
+- Then, because a review has finished, the Response card: "Response" read as a heading, its route, such as "Ollama · qwen3-coder:30b", its timing, such as "16.0s TTFT · 58.3s", "Copy response", and the feedback.
+- The opening quotation mark before the question is not read.
+- In the Practice report, "Practice report" is read as a heading, and each row is read with its question as its name and whether it is open or closed. Inside a row, your answer and the feedback are read.
+- VoiceOver's own words, such as "pop-up button", "dimmed" and "heading", are macOS's.
 
 Result: ☐ pass ☐ fail. What you saw:
 
