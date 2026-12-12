@@ -45,7 +45,7 @@ The development build was never launched (HANDOVER.md). 19 on-screen checks are 
   - Add Part 6, MOCK: one round on each of three tracks, Next question, the Practice report card, End session clearing the round, a keyboard-only pass and a VoiceOver pass. *Done 2026-12-12 (`9ce793c`).*
   - Add check A, a first launch in a new standard macOS account. Record each permission prompt word for word and compare it with packaging/Info.plist, and record any Keychain prompt for the ad-hoc signature (STO-3). *Done 2026-12-12 as Part 7, FIRST.*
   - Add check B, the Coding page's "Run isolated tests" through the `nexus` VM. *Done 2026-12-12 as Part 8, CODE.*
-  - Draft release criteria in Phase 12, each with how it is checked. *Drafted 2026-12-12 (22 criteria); awaiting the owner's approval.*
+  - Draft release criteria in Phase 12, each with how it is checked. *Done 2026-12-12: 22 criteria, approved by the owner.*
 - **Owner:**
   - Install the app from the checked development image in `.claude/worktrees/release-dmg/dist/` (SHA-256 `2b240e3b…`, built from `46d2a97`), not from the main `dist/`. Confirm its `SOURCE.txt` before each sitting.
   - Run the checks in the checklist's order, never with the 18 GB model and the VM running together.
@@ -325,11 +325,11 @@ Redaction is privacy-critical (CLAUDE.md). Its recorded figures cannot be rerun:
 4. Release notes: drafted for the development pre-release `v1.0.0-dev.1` (docs/releases/), not yet published. No release yet.
 5. Push with the owner's go-ahead: first push done 2026-11-30. Never force-push.
 
-### Release criteria (draft, 2026-12-12; not yet approved by the owner)
+### Release criteria (approved by the owner on 2026-12-12)
 
 A build may be called a release, rather than a development build, only when every criterion below is met, or when the owner has recorded in HANDOVER.md a deferral with its reason. PROJECT_STATUS.md's "Release readiness" stays "Not releasable" until then.
 
-Each criterion says how it is checked and where it stands on 2026-12-12. A review on 2026-12-12 added several criteria; an Opus completeness critic and a Sonnet fact-checker upheld 18 findings, all applied.
+The owner approved these criteria on 2026-12-12 ("Approve them"). Each criterion says how it is checked and where it stood that day. The draft was reviewed before approval: an Opus completeness critic and a Sonnet fact-checker upheld 18 findings, all applied, which added several criteria. Changing a criterion needs the owner's approval again.
 
 **Development pre-releases.** A development pre-release, such as `v1.0.0-dev.1`, is outside criteria 1 to 22, but it must meet this floor before it is published:
 - It is labelled a development build in its release title, its notes and the app's About page.
