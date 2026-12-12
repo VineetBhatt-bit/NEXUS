@@ -45,7 +45,7 @@ The development build was never launched (HANDOVER.md). 19 on-screen checks are 
   - Add Part 6, MOCK: one round on each of three tracks, Next question, the Practice report card, End session clearing the round, a keyboard-only pass and a VoiceOver pass. *Done 2026-12-12 (`9ce793c`).*
   - Add check A, a first launch in a new standard macOS account. Record each permission prompt word for word and compare it with packaging/Info.plist, and record any Keychain prompt for the ad-hoc signature (STO-3). *Done 2026-12-12 as Part 7, FIRST.*
   - Add check B, the Coding page's "Run isolated tests" through the `nexus` VM. *Done 2026-12-12 as Part 8, CODE.*
-  - Draft release criteria in Phase 12, each with how it is checked.
+  - Draft release criteria in Phase 12, each with how it is checked. *Drafted 2026-12-12 (22 criteria); awaiting the owner's approval.*
 - **Owner:**
   - Install the app from the checked development image in `.claude/worktrees/release-dmg/dist/` (SHA-256 `2b240e3b…`, built from `46d2a97`), not from the main `dist/`. Confirm its `SOURCE.txt` before each sitting.
   - Run the checks in the checklist's order, never with the 18 GB model and the VM running together.
@@ -322,5 +322,184 @@ Redaction is privacy-critical (CLAUDE.md). Its recorded figures cannot be rerun:
 1. Licence adopted: done 2026-11-30 (AGPL-3.0-only).
 2. Remote verified: done (`VineetBhatt-bit/NEXUS`).
 3. Visibility chosen: done (public).
-4. Release notes written: not yet; there is no release.
+4. Release notes: drafted for the development pre-release `v1.0.0-dev.1` (docs/releases/), not yet published. No release yet.
 5. Push with the owner's go-ahead: first push done 2026-11-30. Never force-push.
+
+### Release criteria (draft, 2026-12-12; not yet approved by the owner)
+
+A build may be called a release, rather than a development build, only when every criterion below is met, or when the owner has recorded in HANDOVER.md a deferral with its reason. PROJECT_STATUS.md's "Release readiness" stays "Not releasable" until then.
+
+Each criterion says how it is checked and where it stands on 2026-12-12. A review on 2026-12-12 added several criteria; an Opus completeness critic and a Sonnet fact-checker upheld 18 findings, all applied.
+
+**Development pre-releases.** A development pre-release, such as `v1.0.0-dev.1`, is outside criteria 1 to 22, but it must meet this floor before it is published:
+- It is labelled a development build in its release title, its notes and the app's About page.
+- It is built in a clean checkout of a tagged commit, with `SOURCE.txt` naming that commit (criterion 17, apart from the download check).
+- It comes from a commit whose full suite passes with 0 failures, ConcealmentPolicyTests included.
+- Its app has been launched from the disk image at least once, and the findings of milestone M1 so far are in its notes' Known issues. Until then, the notes say that the app in the image was not launched.
+- Its notes list what it has not passed, naming each failing or blank criterion.
+- Its published SHA-256 is checked with `shasum -a 256 -c` on a copy downloaded from the release, straight after publishing.
+- The owner explicitly approves publishing it (criterion 22).
+
+**Works on screen**
+
+1. **Every on-screen check has a result.**
+   - Each check in docs/ON_SCREEN_CHECKS.md is ticked pass, or fail with an owner-accepted deferral, on a bundle whose `SOURCE.txt` names the release commit or a commit with no change since to the files the bundle is built from.
+   - A result on a bundle whose `SOURCE.txt` says "with uncommitted changes" does not count.
+   - *Checked by:*
+     - `grep -c '☐ pass ☐ fail' docs/ON_SCREEN_CHECKS.md` prints 0;
+     - for each named commit, `git log --oneline <that commit>..<release commit> -- Sources packaging Package.swift scripts/build-app.sh scripts/make-icon.swift scripts/swift.sh assets LICENSE COPYRIGHT NOTICE THIRD_PARTY_LICENSES.md PRIVACY.md` prints nothing.
+     - These are the files `scripts/build-app.sh` builds the bundle from. Add any new input to the list.
+   - *Now:* not met.
+     - 29 of the 36 checks are blank: 19 from before 2026-12-12 and the 10 added that day (milestone M1).
+     - The 7 ticked passes (DESK-24.1–5 and 7, and DESK-R1.1, 2026-12-04 to 2026-12-08) do not count either. App code has changed since, including the redesign, so they must be repeated on the release bundle.
+2. **Every known defect has a decision.**
+   - First, collect every open defect into the HANDOVER.md "Known bugs" table, so that one table is the source of truth. That means:
+     - its present rows;
+     - the open items of PROJECT_AUDIT.md section 7 that are not recorded as fixed, such as STO-5;
+     - STO-8;
+     - the smaller defects named in milestone M3;
+     - every failure or finding recorded in docs/ON_SCREEN_CHECKS.md and PROJECT_STATUS.md.
+   - Each row has a severity (high, medium or low) and a decision:
+     - fixed, with a regression test that fails on the parent commit;
+     - deferred, with a reason;
+     - not fixed, with a reason;
+     - or, for an unconfirmed report, investigated and then closed or fixed.
+   - No open defect may let capture start without consent, lose saved data or make it unreadable, or send data to a cloud provider without session consent or outside the per-source scope the user allowed.
+   - *Checked by:* reading the table against those sources and the fix commits.
+   - *Now:* not met. The table has five rows and only DESK-25 has a severity. STO-2 is open, and STO-5 and STO-8 are not in the table.
+3. **It has run beyond the development Mac.**
+   - The declared minimum macOS (`LSMinimumSystemVersion`, now 14.0), and at least one Mac other than the development Mac, each have a recorded pass of milestone M6's stranger's path, in a fresh standard account:
+     - the image downloaded, so that macOS quarantines it, and its checksum verified;
+     - that macOS version's Gatekeeper steps followed and written down exactly;
+     - every page opened, and each permission prompt recorded word for word;
+     - the "Ollama unavailable" message seen with no Ollama running;
+     - and, with a model that fits that Mac's memory, a typed answer and a Mock review.
+   - A launch in which only a window appears does not count. If macOS 14 is never run, the minimum is raised to the lowest version that passed.
+   - *Checked by:* the run records in benchmarks/results/, compared with packaging/Info.plist.
+   - *Now:* not met. Only macOS 27.3, on one Mac (milestone M6).
+4. **The stated requirements match what was tested.**
+   - The release notes, README.md and site/ state the Mac memory and the model (with its digest) on which a typed answer and a Mock review were seen to work, and say plainly that smaller Macs and models are untested unless milestone M4 covers them.
+   - Any CPU or swap figure the owner judges high is in the notes' Known issues, including the unexplained 30–40 % CPU seen once in full screen on another Space.
+   - *Checked by:* comparing the three documents with the run records (M4's, once it has run).
+   - *Now:* partly met. The development notes and the site name qwen3-coder:30b and heavy swapping on a 24 GB Mac. They state no memory requirement, and nothing is measured.
+5. **The privacy controls are accessible.**
+   - With the keyboard alone, and with VoiceOver, a person can reach and use every control that starts, stops or scopes capture, or that sends or erases data, and VoiceOver speaks each one's name and state. That means:
+     - the capture consent checkbox, Start mic and Stop mic, Choose window or display, and the capture status;
+     - cloud consent and each cloud-sharing switch;
+     - "Delete saved data" and its confirmation.
+   - Text and control contrast in those views is measured, not estimated, in Light, Dark and Increase Contrast, and recorded in benchmarks/results/. Any pair below WCAG 2.1 AA is fixed or listed in the notes.
+   - *Checked by:* on-screen checks of those controls, and the recorded measurements.
+   - *Now:* not met. The keyboard and VoiceOver checks cover the review card, the answer panel and the Mock studio only. The secondary text contrast is an estimate, about 3.9:1 in Light (HANDOVER.md).
+
+**Build and tests**
+
+6. **A clean build and suite.**
+   - The release commit, in a clean checkout, builds with 0 warnings, and its full suite has 0 failures.
+   - The opt-in live tests (Ollama and containers) pass once on that commit, or on one with no change to the code they test.
+   - `bash scripts/test-runner.sh` and `scripts/benchmark-inference.sh --check` pass.
+   - *Checked by:* the logs, recorded in HANDOVER.md and PROJECT_STATUS.md.
+   - *Now:* partly met. `46d2a97` built cleanly with 0 warnings and passed its suite, 353 tests. The live tests last passed on 2026-12-03 code.
+7. **Redaction is measured.**
+   - Milestone M2's benchmark runs on the release commit and its regression gate passes.
+   - The held-out results and the known gaps are published as measured, in benchmarks/results/ and docs/CAPTURE.md.
+   - *Checked by:* the benchmark's output for that commit.
+   - *Now:* not met. There is no committed benchmark.
+
+**Privacy and safety**
+
+8. **Consent is enforced in the model, and nothing is hidden.**
+   - Capture refuses to start without consent and stops when consent is withdrawn, in the model and not only in the view, with tests (milestone M3).
+   - ConcealmentPolicyTests passes, and the owner has reviewed the app for anything that hides it from capture, sharing or proctoring:
+     - For the first release, which has no earlier tag, the review covers the whole app at the release commit. Later releases cover the changes since the previous release's tag.
+     - The review includes a search for the names the test misses (docs/THREAT_MODEL.md, Gaps), such as SkyLight's `SLSSetWindowSharingState` and names built at run time.
+   - *Checked by:* the tests; the owner's review, recorded in HANDOVER.md; and two mutation checks on M3's capture protocol, each reverted afterwards: removing its consent guard makes a test fail, and, separately, removing its stop on withdrawal makes a test fail.
+   - *Now:* not met. Consent is enforced in the view (docs/THREAT_MODEL.md).
+9. **Cloud is verified or labelled.**
+   - Either one live call to a real OpenAI-compatible provider is recorded, with session consent and the per-source scope working as documented, or cloud is labelled "experimental, tested with mocks only" in the app, the release notes and the website.
+   - *Checked by:* the live record, or the three labels.
+   - *Now:* not met. Cloud is tested with mocks only.
+10. **The privacy documents match the release.**
+    - PRIVACY.md and docs/THREAT_MODEL.md describe the release's behaviour.
+    - Every "Gaps" entry in docs/THREAT_MODEL.md is either in the release notes' Known issues, or has a recorded reason why it does not affect users. An item that criterion 8, 9 or 12 resolves may leave the notes once that criterion is met.
+    - *Checked by:* a claim check of the two documents against the code, and a match of each Gaps entry to a Known-issues line or a recorded reason.
+    - *Now:* not met.
+      - docs/THREAT_MODEL.md describes the code of 2026-12-08, and PRIVACY.md carries no date.
+      - The development notes list only the vault key (STO-2), the Ollama connection and the masking gaps. Other Gaps entries are missing, such as consent enforced only in the view, the answer panel's possible self-capture, and erase keeping the API keys.
+11. **Security reports have a working channel.**
+    - SECURITY.md matches the release:
+      - it does not call the release a development build;
+      - it says which versions get fixes;
+      - it states plainly whether any response time is promised.
+    - The private channel it names is one the owner has confirmed works, such as GitHub private vulnerability reporting turned on in the repository's settings.
+    - *Checked by:* the owner's confirmation of the setting, recorded in HANDOVER.md, and a claim check of SECURITY.md.
+    - *Now:* not met. SECURITY.md says "This is a development build", and its private channel depends on a setting that has not been confirmed.
+12. **A full reset removes everything.**
+    - Erasing removes everything the app stored, including the API keys and provider settings (STO-8, milestone M3), or the gap is stated in the notes.
+    - *Checked by:* a test, and an on-screen check.
+    - *Now:* not met. Erase keeps the API keys and the settings.
+13. **Removing the app completely is documented.**
+    - docs/INSTALLATION.md and the release notes tell the user to erase saved data first, then remove the app. They list what removing the app alone leaves behind, and how to remove each item:
+      - the vault folder `~/Library/Application Support/dev.vineetbhatt.nexusai`;
+      - the Keychain items under the service `dev.vineetbhatt.nexusai`;
+      - the app's preferences;
+      - the macOS microphone, speech and screen permissions;
+      - and, if the verifier was used, `~/Library/Application Support/NEXUS AI Verifier`, the `nexus-verifier` images and the Colima `nexus` profile.
+    - *Checked by:* following the steps in a temporary account, then confirming that none of the items remains.
+    - *Now:* not met. Nothing documents removal.
+14. **Upgrading keeps the user's data.**
+    - The release opens data written by the previous build: the published `v1.0.0-dev.1`, or else the newest development bundle that was really installed.
+    - In a temporary account, saved history, a saved profile and an API key created with that build stay readable after installing the release. Every Keychain or permission dialog the upgrade shows is recorded word for word in the notes.
+    - **If the vault format changes**, the release records a format version (STO-5) and migrates. On the signed path, the key migration (STO-2) is tested the same way and never overwrites an existing key.
+    - *Checked by:* a test that opens a vault fixture written by the previous build's code (labelled as a fixture test, not an end-to-end check), and an on-screen record of the upgrade.
+    - *Now:* not met. The vault has no format version (STO-5), no upgrade has been tried, and the Keychain prompt after a rebuild (STO-3) is untested.
+
+**Distribution**
+
+15. **The signing path is decided and works.**
+    - **Signed:** a Developer ID–signed and notarised DMG whose `spctl` assessment passes, and which opens on a second Mac without an override.
+    - **Not signed:** the owner records the decision to ship ad hoc, and a second person verifies the override steps on each macOS version the notes name.
+    - *Checked by:* `spctl` and the second Mac's record.
+    - *Now:* not decided. There is no Apple Developer ID (milestone M6).
+16. **The build says what it is.**
+    - In the release image, `CFBundleShortVersionString` equals the release tag without its "v", and `CFBundleVersion` is higher than that of every earlier published image.
+    - The About page shows that version, and no longer says "Development version" or "Development build" (`Sources/NexusDesktop/SettingsPanel.swift`). A pre-release keeps both labels.
+    - *Checked by:* `plutil -p` on the mounted image's Info.plist, an on-screen look at About, and a regression test for the label change.
+    - *Now:* not met. Every build reports 1.0.0 (1) and calls itself a development build.
+17. **The image is the tagged commit, and its checksum holds after a download.**
+    - The DMG is built in a clean checkout of the tagged commit: `SOURCE.txt` names it with no "uncommitted changes" note, and `hdiutil verify` passes.
+    - The published SHA-256 matches a copy downloaded from the release.
+    - *Checked by:* the build log, the mounted image, and `shasum -c` on the downloaded copy.
+    - *Now:* met for the `v1.0.0-dev.1` image, except the download check, because it is not published.
+18. **Every public claim cites a record.**
+    - The release notes, README.md and the website (site/) make no claim without a record.
+    - A claim-check review, like those done for the website and the development notes, finds none unsupported.
+    - *Checked by:* that review, recorded in HANDOVER.md.
+    - *Now:* met for the website on 2026-12-10 (160 checks). The development notes were reviewed with 77 checks between 2026-12-10 and 2026-12-12 and first committed on 2026-12-12 (`d2210f8`). Neither has been rechecked since.
+19. **The licence obligations are met, and control claims match what exists.**
+    - LICENSE, NOTICE and THIRD_PARTY_LICENSES.md are current, and the app bundle carries them. The complete corresponding source is the release's tag (AGPL-3.0-only).
+    - If an SBOM is published, or docs/THREAT_MODEL.md lists the SBOM scripts as a control, then:
+      - it is generated from the release image's binary;
+      - its app version is read from the image, not hard-coded;
+      - each library's version is the "current version" that `otool -L` prints, with no trailing ", weak";
+      - otherwise, no SBOM is published and the threat model stops listing it as a control.
+    - *Checked by:* the mounted image, the tag resolving to the image's commit, and `scripts/app-sbom.py` compared with `otool -L`.
+    - *Now:*
+      - The licence files are met for the `v1.0.0-dev.1` image, whose tag does not exist yet.
+      - The SBOM is not met: `scripts/app-sbom.py` hard-codes the version 1.0.0 and leaves ", weak" in the versions of weak-linked libraries.
+20. **A withdrawal plan exists before anything is published.**
+    - A short section of SECURITY.md says how a published build is withdrawn. The owner decides, as GOVERNANCE.md says. The steps are:
+      - mark the GitHub release as withdrawn, and remove or replace its assets;
+      - change the website's download card, on `main` and on `gh-pages`;
+      - publish a notice, as a security advisory or an issue, that names the affected builds, the harm and what users should do;
+      - record the withdrawal in HANDOVER.md.
+    - *Checked by:* reading the section, and a dry run of the website step on a branch that is not published.
+    - *Now:* not met. No such plan exists.
+21. **The branding review is done.** The owner's review of the name and the mark is recorded, with counsel as docs/BRANDING.md asks.
+    - *Checked by:* the record.
+    - *Now:* not done.
+22. **The owner approves.**
+    - The owner explicitly approves publishing, signs in to the GitHub CLI themself, and the release is a GitHub release at the tagged commit.
+    - *Checked by:* the owner's words, quoted in HANDOVER.md.
+    - *Now:*
+      - The owner approved publishing `v1.0.0-dev.1` as a pre-release, between 2026-12-10 and 2026-12-12. HANDOVER.md does not record the exact day.
+      - The GitHub CLI sign-in failed, and on 2026-12-12 the owner deferred publishing. Nothing is tagged or published.
