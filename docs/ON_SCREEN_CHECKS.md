@@ -1,8 +1,8 @@
 # On-screen checks
 
-These are the checks that only a person at the Mac can do in the running app. Automated tests cannot cover them fully: they need real clicks, menus, macOS permission prompts, speech and VoiceOver. Part 4 says which of its expectations tests cover. They cover DESK-24 (closing and quitting ask first), DESK-23 (closing the studio ends the session), DESK-R1 (the spoken-question review card), INFE-1 (the local context window), PANEL (the floating answer panel), MOCK (the Mock studio) and FIRST (a first launch in a new account).
+These are the checks that only a person at the Mac can do in the running app. Automated tests cannot cover them fully: they need real clicks, menus, macOS permission prompts, speech and VoiceOver. Part 4 says which of its expectations tests cover. They cover DESK-24 (closing and quitting ask first), DESK-23 (closing the studio ends the session), DESK-R1 (the spoken-question review card), INFE-1 (the local context window), PANEL (the floating answer panel), MOCK (the Mock studio), FIRST (a first launch in a new account) and CODE (isolated tests from the Coding page).
 
-Parts 1 to 3 and 5 were written on 2026-12-04 against commit `236420a`, Part 4 on 2026-12-08 against `5103782` and extended on 2026-12-09 against `5d93d96`, Part 6 on 2026-12-12 against `e54156e`, and Part 7 on 2026-12-12 against `9ce793c`. Every button title, menu item, alert and message they quote was checked against the code at its commit. The studio and the answer panel were restyled on 2026-12-09; the descriptions of colours and shapes below were updated for that, and no quoted text changed. On 2026-12-10, `ec3ddfc` turned the review card's "Will be sent as" line into a warning box (DESK-R1.2) and `ae5fe67` changed the answer panel's transcript (PANEL.3); those two checks were updated, and their quoted text checked against those commits. On 2026-12-12 every quoted string was checked again against the code at `6dd88c8`. Of 221 distinct strings, 159 appear in the code as quoted. The other 62 are text the app builds from templates, text you type or play, macOS's own text, or the checklist's own words. None was stale. macOS's own prompts and system menu items (Quit, Hide, Log Out, the sharing picker, permission dialogs) are not part of the code, so their wording is macOS's. Record each result in the line under the check, and copy the results into HANDOVER.md.
+Parts 1 to 3 and 5 were written on 2026-12-04 against commit `236420a`, Part 4 on 2026-12-08 against `5103782` and extended on 2026-12-09 against `5d93d96`, Part 6 on 2026-12-12 against `e54156e`, Part 7 on 2026-12-12 against `9ce793c`, and Part 8 on 2026-12-12 against `874d6f8`. Every button title, menu item, alert and message they quote was checked against the code at its commit. The studio and the answer panel were restyled on 2026-12-09; the descriptions of colours and shapes below were updated for that, and no quoted text changed. On 2026-12-10, `ec3ddfc` turned the review card's "Will be sent as" line into a warning box (DESK-R1.2) and `ae5fe67` changed the answer panel's transcript (PANEL.3); those two checks were updated, and their quoted text checked against those commits. On 2026-12-12 every quoted string was checked again against the code at `6dd88c8`. Of 221 distinct strings, 159 appear in the code as quoted. The other 62 are text the app builds from templates, text you type or play, macOS's own text, or the checklist's own words. None was stale. macOS's own prompts and system menu items (Quit, Hide, Log Out, the sharing picker, permission dialogs) are not part of the code, so their wording is macOS's. Record each result in the line under the check, and copy the results into HANDOVER.md.
 
 ## Before you start
 
@@ -16,7 +16,7 @@ Parts 1 to 3 and 5 were written on 2026-12-04 against commit `236420a`, Part 4 o
 - **Ollama.** Parts 2 and 3, check 4 of Part 4, and checks 1 to 4 of Part 6 need Ollama running on 127.0.0.1:11434. On this Mac the only local model is `qwen3-coder:30b` (about 18 GB), which swaps heavily on 24 GB. Close other heavy apps, and keep the Colima VM stopped. Part 1 needs no model: do not click "Generate answer" there.
 - **Playing an interviewer.** NEXUS AI never captures its own audio and is not offered in the sharing picker, so play the question from another app, for example `say "How would you design a URL shortener?"` in Terminal. Pause between sentences: each pause starts a new transcript line. Use headphones while the microphone is on.
 - **No real cloud provider.** No provider key is configured, and none is needed. DESK-R1 check 5 uses the dummy endpoint `https://example.invalid/v1/chat/completions` with an empty Model ID. Do not click "Save provider", do not tick "Update Keychain credential", and do not enter a key.
-- **Order.** Within a part, do the checks in order. Part 4 can be done before the rest of Parts 2 and 3, and Part 6 in the same sitting as them. Part 7 needs a temporary account and no model, and can be done any time. Part 5 logs you out of macOS, so save your work in every app first and do it last.
+- **Order.** Within a part, do the checks in order. Part 4 can be done before the rest of Parts 2 and 3, and Part 6 in the same sitting as them. Part 7 needs a temporary account and no model, and can be done any time. Part 8 needs the `nexus` VM and no model: never run it with the model loaded. Part 5 logs you out of macOS, so save your work in every app first and do it last.
 
 ## Part 1: closing and quitting (DESK-24, DESK-23)
 
@@ -1040,6 +1040,107 @@ Notes:
 
 - STO-3 (Keychain prompts after each unsigned rebuild, PROJECT_AUDIT.md) needs two different builds in one account, so this check does not test it. Any Keychain dialog seen here is a finding of its own.
 - This account's permissions, vault and Keychain item disappear when the account and its home folder are deleted. Nothing is shared with your own account except the copied image and, if it is running, your Ollama.
+
+Result: ☐ pass ☐ fail. What you saw:
+
+## Part 8: isolated tests from the Coding page (CODE)
+
+The Coding page's "Run isolated tests" runs the code in the "Source code" box against its test cases. Each case runs in a fresh container, with no network, in the dedicated Colima VM `nexus` (docs/VERIFICATION.md). The container path has run end to end only in the opt-in live tests of 3 December 2026, never from the app. This part is its first run from the app. It was written on 2026-12-12 against `874d6f8`, and every string it quotes from the app was checked against that code.
+
+Use a bundle built from `46d2a97` or later, such as the checked development image (HANDOVER.md, "The development build, built and not yet published").
+
+It needs the `nexus` VM and no model. Unload the model before you start the VM (CLAUDE.md), because the two do not fit together in 24 GB. It takes about ten minutes.
+
+Tests cover only part of this:
+- Mocked tests (CodingSessionTests) cover one check at a time, cancelling a check, and ending the session.
+- Unit tests of the verifier cover its refusal to run when the VM shares host folders (the two "Verification stopped" messages and "Nothing was run.") and the status of each result. They do not test the wording of the other reports quoted below, which was checked by reading the code.
+- The opt-in live tests ran one example in each of nine languages on 3 December 2026, through the test suite.
+
+### CODE.1: With the VM stopped, nothing runs
+
+Steps:
+
+1. In Terminal, run `colima list`. If the `nexus` row does not say "Stopped", run `colima stop --profile nexus` and check again.
+2. Open NEXUS AI and click "Coding workspace".
+3. Look at the "Problem" and "Isolated verification" cards without changing anything.
+4. Open the "Load practice exercise" menu and choose "Greatest common divisor".
+5. In the "Source code" box, type this program (Python is the default language):
+   ```text
+   import math
+   a, b = map(int, input().split())
+   print(math.gcd(a, b))
+   ```
+6. Click "Run isolated tests".
+
+Expected:
+
+- Step 3:
+  - The "Problem" card has a "Language" menu showing "Python", a "Load practice exercise" menu and an empty "Problem statement and constraints" box.
+  - The "Isolated verification" card has an empty "Source code" box and one test case, with "Standard input" and "Expected output" boxes.
+  - "Run isolated tests" is greyed out while the "Source code" box is empty.
+- Step 4:
+  - The problem box reads "Read two space-separated integers in [0, 100]. Print their greatest common divisor. Define gcd(0, 0) as 0."
+  - Eight test cases appear. The first four have the inputs 0 0, 0 17, 21 21 and 17 19, with the expected outputs 0, 17, 21 and 1. The other four change each time you load the exercise.
+  - "Add test case" is greyed out, because eight is the most.
+- Step 6: a report appears under the buttons, with an orange triangle:
+  - "Verification needs the Docker CLI and the dedicated Colima nexus VM."
+  - Under it: "Start the nexus profile as docs/VERIFICATION.md describes. A developer can allow one other Docker socket (default Colima, Docker Desktop, OrbStack or the system socket) by starting the app from a terminal with NEXUS_VERIFY_FALLBACK_SOCKET set to its exact path."
+  - Nothing ran.
+
+Result: ☐ pass ☐ fail. What you saw:
+
+### CODE.2: The first run in the nexus VM, and each kind of failure
+
+Steps:
+
+1. Make sure no model is loaded in Ollama. Start the VM as docs/VERIFICATION.md describes, and wait until `colima list` shows "nexus" as "Running":
+   `colima start --profile nexus --runtime docker --vm-type vz --mount none --activate=false`
+2. In NEXUS AI, with the program and cases from CODE.1, click "Run isolated tests" and wait.
+3. Change the last line to `print(max(a, b))` and run again.
+4. Replace the whole program with `print(` and run again.
+5. Replace the whole program with `print(1 // 0)` and run again.
+
+Expected:
+
+- Step 2:
+  - While it runs, a small spinner and "Cancel tests" take the place of "Run isolated tests".
+  - Then a report appears with a green check mark: "Passed 8 of 8 supplied test cases."
+  - Under it: "Compared standard output in a fresh isolated container per case. General correctness and complexity remain unverified." Then: "Colima nexus host shares: none. The running guest mounts no virtiofs, 9p or SSHFS folder, and the VM is configured with no mounts."
+- Step 3:
+  - Changing the program removes the old report at once.
+  - The new report reads "Case 4 of 8 produced different output.", with "Expected:" 1 and "Received:" 19 under it.
+  - The run stops at the first case that differs.
+- Step 4: "Case 1 of 8 failed its compilation or syntax check.", with Python's syntax error under it.
+- Step 5: "Case 1 of 8 exited with a runtime error.", with Python's ZeroDivisionError under it.
+- Each failure has an orange triangle, and the words say what happened. The host-shares line appears under every result.
+
+Notes:
+
+- If the report instead reads "Verification stopped: the nexus VM shares host folders with this Mac." or "Verification stopped: the nexus VM's host shares could not be checked.", nothing ran. That is a failure of this check: record the report's text in full.
+- If it reads "Verification could not run." or asks you to build the verifier with `scripts/verification-build.sh`, record the text in full. This Mac recorded both runner images' IDs on 2026-11-30; whether the VM still holds those images is first seen in step 2.
+
+Result: ☐ pass ☐ fail. What you saw:
+
+### CODE.3: A program that never ends, cancelling, and clean-up
+
+Steps:
+
+1. Replace the whole program with these two lines, click "Run isolated tests", and wait about 30 seconds without clicking anything:
+   ```text
+   while True:
+       pass
+   ```
+2. Click "Run isolated tests" again. After about 5 seconds, click "Cancel tests".
+3. In Terminal, list any test container that is left:
+   `docker -H "unix://$HOME/.colima/nexus/docker.sock" ps -a --filter name=nexus-case`
+4. Stop the VM with `colima stop --profile nexus`, and check with `colima list` that "nexus" says "Stopped".
+
+Expected:
+
+- Step 1: after about 25 seconds the report reads "Case 1 of 8 exceeded a resource limit.", with only the host-shares line under it, because the program writes nothing to stderr. The first limit reached is the container's 24-second CPU-time limit; the 30-second container timer and the app's 35-second limit come later. If the report reads "The runner exceeded its time or output limit." instead, or comes only after 30 seconds or more, record it as unexpected.
+- Step 2: the spinner and "Cancel tests" go away, and "Run isolated tests" comes back with no report: a cancelled check's result is dropped.
+- Step 3: only the heading line is printed, with no container under it. The app removes each test container after its run, including a cancelled one. If one is still listed, wait a few seconds and run the command again, and record whether it stays.
+- Step 4: "nexus" is "Stopped".
 
 Result: ☐ pass ☐ fail. What you saw:
 

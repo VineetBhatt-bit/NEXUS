@@ -44,7 +44,7 @@ The development build was never launched (HANDOVER.md). 19 on-screen checks are 
   - Re-check every string docs/ON_SCREEN_CHECKS.md quotes against the current code. Its parts were checked before `ec3ddfc` and `ae5fe67`; only DESK-R1.2 and PANEL.3 were updated for those two. *Done 2026-12-12 (`e54156e`): none was stale.*
   - Add Part 6, MOCK: one round on each of three tracks, Next question, the Practice report card, End session clearing the round, a keyboard-only pass and a VoiceOver pass. *Done 2026-12-12 (`9ce793c`).*
   - Add check A, a first launch in a new standard macOS account. Record each permission prompt word for word and compare it with packaging/Info.plist, and record any Keychain prompt for the ad-hoc signature (STO-3). *Done 2026-12-12 as Part 7, FIRST.*
-  - Add check B, the Coding page's "Run isolated tests" through the `nexus` VM.
+  - Add check B, the Coding page's "Run isolated tests" through the `nexus` VM. *Done 2026-12-12 as Part 8, CODE.*
   - Draft release criteria in Phase 12, each with how it is checked.
 - **Owner:**
   - Install the app from the checked development image in `.claude/worktrees/release-dmg/dist/` (SHA-256 `2b240e3b…`, built from `46d2a97`), not from the main `dist/`. Confirm its `SOURCE.txt` before each sitting.
