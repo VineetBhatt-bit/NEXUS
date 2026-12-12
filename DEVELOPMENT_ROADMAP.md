@@ -25,6 +25,147 @@ These are not made by a coding agent. Each phase that depends on one says so.
 | **Cloud provider accounts and keys** | Phase 5 live tests | Mocked tests need none. Live verification needs owner-supplied keys entered in the app, stored in the Keychain. |
 | **Large model downloads** | Phase 7 | The client never downloads models. Any additional Ollama or MLX model is pulled by the owner. |
 
+## Next milestones (agreed 2026-12-12)
+
+The owner agreed this plan on 2026-12-12 ("Yes, record it"). Three planners proposed milestones, each from one lens: release readiness, measured quality, and value to the person practising. A judge merged them into one sequence. A checker tested 78 claims about the project's state against the repository and found 5 slips, corrected here.
+
+It comes after steps 1 to 4 of the owner's plan of 2026-12-10:
+- the redesign and polish pass;
+- the download page;
+- the development build, which is built but not published (HANDOVER.md, "The development build, built and not yet published").
+
+The phases below stay the long-term map. This is the order of the next stretch of work. Every milestone keeps the hard rules in CLAUDE.md: no concealment, consent before capture, cloud only with consent, untrusted text never as instructions, generated code only in containers, honest reporting, and a regression test for every fix.
+
+### M1. See the built app working, and write down what "releasable" means (effort M, first)
+
+The development build was never launched (HANDOVER.md). 19 on-screen checks are blank: DESK-R1.2–7, INFE-1.1–5, PANEL.1–7 and DESK-24.6. Nobody has seen the app on screen since the redesign. "Not releasable" (PROJECT_STATUS.md) has no written criteria.
+
+- **Agent, before the owner's sittings:**
+  - Re-check every string docs/ON_SCREEN_CHECKS.md quotes against the current code. Its parts were checked before `ec3ddfc` and `ae5fe67`; only DESK-R1.2 and PANEL.3 were updated for those two.
+  - Add Part 6, MOCK: one round on each of three tracks, Next question, the Practice report card, End session clearing the round, a keyboard-only pass and a VoiceOver pass.
+  - Add check A, a first launch in a new standard macOS account. Record each permission prompt word for word and compare it with packaging/Info.plist, and record any Keychain prompt for the ad-hoc signature (STO-3).
+  - Add check B, the Coding page's "Run isolated tests" through the `nexus` VM.
+  - Draft release criteria in Phase 12, each with how it is checked.
+- **Owner:**
+  - Install the app from the checked development image in `.claude/worktrees/release-dmg/dist/` (SHA-256 `2b240e3b…`, built from `46d2a97`), not from the main `dist/`. Confirm its `SOURCE.txt` before each sitting.
+  - Run the checks in the checklist's order, never with the 18 GB model and the VM running together.
+  - Create the temporary account for check A and delete it afterwards.
+  - Approve the release criteria.
+- **Agent, after each sitting:**
+  - Corroborate each result with the macOS log and record it.
+  - Give every failure an ID and a severity in HANDOVER.md, "Known bugs", and add it to the notes' Known issues.
+  - Correct only the lines that a recorded check contradicts.
+- **Done when:**
+  - No check in the checklist is left blank.
+  - Each result cites a log excerpt or the owner's screenshot, or is marked owner-reported, as DESK-24.2 was.
+  - Every failure has an ID and a severity.
+  - The release criteria are approved and committed.
+
+### M2. A reproducible redaction benchmark (effort M, agent-led, alongside M1)
+
+Redaction is privacy-critical (CLAUDE.md). Its recorded figures cannot be rerun: after the CAP-2/17/18 commit, 134 of 207 leak lines were caught, and 0 of 252, 12 of 448 and 55 of 3,000 ordinary lines were damaged (PROJECT_STATUS.md, update log). They came from probe corpora that were never committed, because those contained realistic fake secrets (Phase 4).
+
+- **Protocol first.** Commit it before any scoring: metrics, categories, span labels and the reporting format.
+- **Corpus.**
+  - A generator builds the corpus, with secrets assembled by string concatenation so that no literal token is committed.
+  - It has a development split, and a held-out split written by someone who did not write the rules. Its hash is committed before the first scoring run, and it is never edited after results are seen.
+- **What is scored.**
+  - The text path (`ScreenPrivacy.redact`), the OCR path (rendered in fonts, themes and scales fixed in the protocol, with the OCR character error rate reported beside each leak rate) and the prompt path (`TranscriptExcerpt.redacted`).
+  - Per category: recall, partial exposure, and ordinary lines altered, each with 95 % Wilson intervals.
+- **Afterwards.**
+  - Every held-out miss is assigned to a known or a new gap in docs/CAPTURE.md.
+  - A default-run regression gate covers the development split, with thresholds taken from the first measured baseline. Held-out scoring stays opt-in.
+- **Owner:** choose who writes the held-out split (a classmate, a faculty member or a separate agent session), approve committing the generated corpus, and decide which gaps to fix.
+- **Done when:**
+  - `git log` shows the protocol and held-out hash before the results.
+  - The benchmark runs offline and prints the numbers recorded in benchmarks/results/.
+  - A secret scanner finds no literal credential in the corpus.
+  - The gate fails on a deliberately weakened rule and passes at HEAD.
+
+### M3. Fix what M1 finds, and enforce consent in the model (effort L)
+
+- **Every M1 failure** gets a fix with a regression test that fails on the parent commit, and an on-screen re-check on a bundle whose `SOURCE.txt` names the fix. Otherwise the owner records a deferral.
+- **Consent in the model.** Consent before capture is today enforced in the view (docs/THREAT_MODEL.md). A capture protocol is injected into `Workspace`, as `VaultService` and `AnswerEngine` are. It refuses to start without consent, and stops capture when consent is withdrawn, on any page. Mocked tests are labelled as such and mutation-checked.
+- **Smaller defects:**
+  - DESK-25;
+  - the close dialog's confirm button;
+  - the empty accessibility value;
+  - the Dashboard and sidebar naming the inventory's first model, while the model used depends on the preferred setting and on routing (`Interview.swift`): name the model actually used.
+- **STO-8:** a new full-reset action, proposed name "Delete everything". After asking, it removes the vault key and files, as today's "Delete saved data" does, and also the API keys and the provider settings.
+- **Audio input restarts:** reproduce from the macOS log during a fixed capture with no clicks, before fixing anything.
+- **If PANEL.5 shows the app reading its own windows** through its own capture: keep its own windows out of its own analysis input only. Other apps' captures and shares stay unchanged, and ConcealmentPolicyTests stays green.
+- **Owner:** approve the self-capture approach and the wording of "Delete everything", decide the destructive button's styling and, after measuring it, the secondary text contrast, and re-run the changed checks.
+
+### M4. A measured baseline on this Mac: practice feedback, smaller models, latency and memory (effort L)
+
+- **Protocol first**, as in M2.
+- **Test answers.** Committed answers for the 18 Mock questions, strong, partial and weak, each weak one with a named planted flaw labelled before any model sees it. The owner writes or approves them.
+- **Feedback baseline.** An opt-in live harness, like LiveOllamaTests, records today's feedback for every answer. A person counts how often it names the planted flaw.
+- **Models.** qwen3-coder:30b and one or two smaller models the owner pulls, each with its digest, quantisation and licence recorded in docs/INFERENCE.md.
+- **Latency and memory.**
+  - Sizes: a short question, the 3 KB Orchard problem, and a prompt near the 16,384-token window. Each runs cold and warm, with at least 20 samples before any P50 or P95 is reported (Phase 10).
+  - Memory: Ollama's resident size, the change in swap, and the app's RSS, with each model unloaded after its run.
+- **Also measured:**
+  - the TokenEstimate calibration per model family;
+  - the app's CPU use while idle, during capture, and full screen on another Space;
+  - the length of the audio packets from each source.
+- **A routing note.** With two models installed and no preferred model set, routing can alternate between them and reload each. Measure with a preferred model set, or record the reloads.
+- **Done when:** the protocol precedes the results in `git log`, and the results files hold raw data, the model digests, the Ollama version, the hardware, the macOS build and the commit, with every value from an actual run.
+
+### M5. Rubric-scored practice feedback, grounded in the student's own words (effort L)
+
+- **The rubric.** docs/RUBRIC.md, written or approved by the owner: criteria per track family, each with a few levels described in words.
+- **Scoring.**
+  - Pure NexusIntelligence types for each criterion: a level, an evidence quote and one improvement.
+  - A strict decoder, and a check that each quote really appears in the answer. A criterion without grounded evidence shows "Not scored", never a guessed level.
+  - The scoring request carries the track's instructions and the rubric, leaves out earlier turns, and puts the answer in the user message as data.
+- **The Mock page** shows one row per criterion, its level in words, the evidence, and an "estimate" label. Cloud requests keep the existing consent and scope checks.
+- **Owner:** set the acceptance targets from the M4 baseline before the live evaluation, and decide whether numbers are shown.
+- **Done when:**
+  - Mocked tests cover malformed output, levels out of range and quotes that are not in the answer.
+  - A live evaluation on M4's answers reports the share of outputs that parse, how well strong and weak answers are told apart, and planted flaws named against the baseline.
+  - The MOCK on-screen checks pass on a rebuilt bundle.
+
+### M6. Beyond one Mac, the signing decision, and a release candidate (effort M)
+
+- **A second system.** A macOS 14 virtual machine on the development Mac and/or a second Apple Silicon Mac, in a fresh standard account.
+- **The stranger's path:**
+  - download the image, so that macOS quarantines it, and verify its checksum;
+  - follow that macOS version's Gatekeeper steps and write them down exactly;
+  - open every page, observe the permission prompts, and see the app's "Ollama unavailable" message with no Ollama running;
+  - with a small model, get a typed answer and a Mock review.
+- **If macOS 14 is never run,** the owner decides whether to raise the declared minimum.
+- **The signing decision.**
+  - On the signed path, run the DMG script with `NEXUS_DEVELOPER_ID` and `NEXUS_NOTARY_PROFILE`, and move the keys to the data-protection keychain with a migration that never replaces an existing key (STO-2, STO-1).
+  - Otherwise, building from source is the trusted path, and the ad-hoc override steps are verified by a second person.
+- **The release candidate.** Build it in a clean checkout, check it against every M1 criterion, and claim-check its notes and the site. It is published only when the owner asks.
+- **Owner:**
+  - a second Mac, or approval of the VM and its download;
+  - the Gatekeeper override by hand;
+  - the Apple Developer Program decision, with Apple credentials never given to an agent;
+  - the branding review with counsel (docs/BRANDING.md);
+  - the GitHub CLI sign-in.
+
+### Not now, and why
+
+- **Publishing v1.0.0-dev.1.** The owner deferred it on 2026-12-12. When it resumes, add M1's findings to the notes' Known issues first, because the app in that image was never launched.
+- **An identity check of the listener on Ollama's port.** The threat model trusts code that runs as the user, and the gap is already disclosed.
+- **Native Anthropic, Gemini or Groq clients.** The existing cloud path has never been called live. M1's release criteria decide whether cloud is labelled experimental.
+- **A consented audio test set, and speech accuracy by word and character error rate.** These need consenting speakers, possibly the university's ethics approval, and a lot of the owner's time.
+- **A blind, multi-rater study of answer usefulness.** It needs raters and M5's rubric first.
+- **Model guidance by memory size, and a first-run checklist.** Thresholds taken from one 24 GB Mac would be guesses. Revisit after M6.
+- **Question bank v1 (Phase 6) and session reports with progress over time.** Build them after M5 shows that rubric feedback is reliable. Reports also need vault schema versioning (STO-5).
+- **Spoken answers in the Mock studio.** Capture in the app is unverified until M1 and M3.
+- **More coding exercises.** Each needs an exhaustive oracle and live container runs.
+- **MLX or whisper.cpp.** Only after a measured gap (Phases 3 and 7).
+- **A menu bar extra and configurable shortcuts.**
+- **CI and GitHub Actions.** The owner left them out on 2026-12-03.
+- **Reproducible builds and build provenance.**
+- **Unifying screen and prompt redaction (INT-12) before M2 measures them.**
+- **Vercel as a second host.**
+- **New numbers on the site or in the README before the owner has reviewed the results file they come from.**
+- **Anything paid.** NEXUS AI stays free (owner, 2026-12-10).
+
 ## Immediate priorities (Phase 0–1)
 
 | # | Task | Acceptance | State |
