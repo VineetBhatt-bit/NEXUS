@@ -41,9 +41,9 @@ The phases below stay the long-term map. This is the order of the next stretch o
 The development build was never launched (HANDOVER.md). 19 on-screen checks are blank: DESK-R1.2–7, INFE-1.1–5, PANEL.1–7 and DESK-24.6. Nobody has seen the app on screen since the redesign. "Not releasable" (PROJECT_STATUS.md) has no written criteria.
 
 - **Agent, before the owner's sittings:**
-  - Re-check every string docs/ON_SCREEN_CHECKS.md quotes against the current code. Its parts were checked before `ec3ddfc` and `ae5fe67`; only DESK-R1.2 and PANEL.3 were updated for those two.
-  - Add Part 6, MOCK: one round on each of three tracks, Next question, the Practice report card, End session clearing the round, a keyboard-only pass and a VoiceOver pass.
-  - Add check A, a first launch in a new standard macOS account. Record each permission prompt word for word and compare it with packaging/Info.plist, and record any Keychain prompt for the ad-hoc signature (STO-3).
+  - Re-check every string docs/ON_SCREEN_CHECKS.md quotes against the current code. Its parts were checked before `ec3ddfc` and `ae5fe67`; only DESK-R1.2 and PANEL.3 were updated for those two. *Done 2026-12-12 (`e54156e`): none was stale.*
+  - Add Part 6, MOCK: one round on each of three tracks, Next question, the Practice report card, End session clearing the round, a keyboard-only pass and a VoiceOver pass. *Done 2026-12-12 (`9ce793c`).*
+  - Add check A, a first launch in a new standard macOS account. Record each permission prompt word for word and compare it with packaging/Info.plist, and record any Keychain prompt for the ad-hoc signature (STO-3). *Done 2026-12-12 as Part 7, FIRST.*
   - Add check B, the Coding page's "Run isolated tests" through the `nexus` VM.
   - Draft release criteria in Phase 12, each with how it is checked.
 - **Owner:**

@@ -1,8 +1,8 @@
 # On-screen checks
 
-These are the checks that only a person at the Mac can do in the running app. Automated tests cannot cover them fully: they need real clicks, menus, macOS permission prompts, speech and VoiceOver. Part 4 says which of its expectations tests cover. They cover DESK-24 (closing and quitting ask first), DESK-23 (closing the studio ends the session), DESK-R1 (the spoken-question review card), INFE-1 (the local context window), PANEL (the floating answer panel) and MOCK (the Mock studio).
+These are the checks that only a person at the Mac can do in the running app. Automated tests cannot cover them fully: they need real clicks, menus, macOS permission prompts, speech and VoiceOver. Part 4 says which of its expectations tests cover. They cover DESK-24 (closing and quitting ask first), DESK-23 (closing the studio ends the session), DESK-R1 (the spoken-question review card), INFE-1 (the local context window), PANEL (the floating answer panel), MOCK (the Mock studio) and FIRST (a first launch in a new account).
 
-Parts 1 to 3 and 5 were written on 2026-12-04 against commit `236420a`, Part 4 on 2026-12-08 against `5103782` and extended on 2026-12-09 against `5d93d96`, and Part 6 on 2026-12-12 against `e54156e`. Every button title, menu item, alert and message they quote was checked against the code at its commit. The studio and the answer panel were restyled on 2026-12-09; the descriptions of colours and shapes below were updated for that, and no quoted text changed. On 2026-12-10, `ec3ddfc` turned the review card's "Will be sent as" line into a warning box (DESK-R1.2) and `ae5fe67` changed the answer panel's transcript (PANEL.3); those two checks were updated, and their quoted text checked against those commits. On 2026-12-12 every quoted string was checked again against the code at `6dd88c8`. Of 221 distinct strings, 159 appear in the code as quoted. The other 62 are text the app builds from templates, text you type or play, macOS's own text, or the checklist's own words. None was stale. macOS's own prompts and system menu items (Quit, Hide, Log Out, the sharing picker, permission dialogs) are not part of the code, so their wording is macOS's. Record each result in the line under the check, and copy the results into HANDOVER.md.
+Parts 1 to 3 and 5 were written on 2026-12-04 against commit `236420a`, Part 4 on 2026-12-08 against `5103782` and extended on 2026-12-09 against `5d93d96`, Part 6 on 2026-12-12 against `e54156e`, and Part 7 on 2026-12-12 against `9ce793c`. Every button title, menu item, alert and message they quote was checked against the code at its commit. The studio and the answer panel were restyled on 2026-12-09; the descriptions of colours and shapes below were updated for that, and no quoted text changed. On 2026-12-10, `ec3ddfc` turned the review card's "Will be sent as" line into a warning box (DESK-R1.2) and `ae5fe67` changed the answer panel's transcript (PANEL.3); those two checks were updated, and their quoted text checked against those commits. On 2026-12-12 every quoted string was checked again against the code at `6dd88c8`. Of 221 distinct strings, 159 appear in the code as quoted. The other 62 are text the app builds from templates, text you type or play, macOS's own text, or the checklist's own words. None was stale. macOS's own prompts and system menu items (Quit, Hide, Log Out, the sharing picker, permission dialogs) are not part of the code, so their wording is macOS's. Record each result in the line under the check, and copy the results into HANDOVER.md.
 
 ## Before you start
 
@@ -16,7 +16,7 @@ Parts 1 to 3 and 5 were written on 2026-12-04 against commit `236420a`, Part 4 o
 - **Ollama.** Parts 2 and 3, check 4 of Part 4, and checks 1 to 4 of Part 6 need Ollama running on 127.0.0.1:11434. On this Mac the only local model is `qwen3-coder:30b` (about 18 GB), which swaps heavily on 24 GB. Close other heavy apps, and keep the Colima VM stopped. Part 1 needs no model: do not click "Generate answer" there.
 - **Playing an interviewer.** NEXUS AI never captures its own audio and is not offered in the sharing picker, so play the question from another app, for example `say "How would you design a URL shortener?"` in Terminal. Pause between sentences: each pause starts a new transcript line. Use headphones while the microphone is on.
 - **No real cloud provider.** No provider key is configured, and none is needed. DESK-R1 check 5 uses the dummy endpoint `https://example.invalid/v1/chat/completions` with an empty Model ID. Do not click "Save provider", do not tick "Update Keychain credential", and do not enter a key.
-- **Order.** Within a part, do the checks in order. Part 4 can be done before the rest of Parts 2 and 3, and Part 6 in the same sitting as them. Part 5 logs you out of macOS, so save your work in every app first and do it last.
+- **Order.** Within a part, do the checks in order. Part 4 can be done before the rest of Parts 2 and 3, and Part 6 in the same sitting as them. Part 7 needs a temporary account and no model, and can be done any time. Part 5 logs you out of macOS, so save your work in every app first and do it last.
 
 ## Part 1: closing and quitting (DESK-24, DESK-23)
 
@@ -967,6 +967,79 @@ Expected:
 - The opening quotation mark before the question is not read.
 - In the Practice report, "Practice report" is read as a heading, and each row is read with its question as its name and whether it is open or closed. Inside a row, your answer and the feedback are read.
 - VoiceOver's own words, such as "pop-up button", "dimmed" and "heading", are macOS's.
+
+Result: ☐ pass ☐ fail. What you saw:
+
+## Part 7: a first launch in a new account (FIRST)
+
+This part shows what a new user meets the first time NEXUS AI runs, in a macOS account that has never used it. That account has no saved data, no Keychain item and no capture permissions. The part records each permission prompt word for word against the app's usage strings in `packaging/Info.plist`, and records whether any Keychain dialog appears. It was written on 2026-12-12 against `9ce793c`, and every string it quotes from the app was checked against that code.
+
+Use the checked development image (HANDOVER.md, "The development build, built and not yet published"). It is copied within this Mac, not downloaded, so macOS does not quarantine it, and this part does not test Gatekeeper; milestone M6 does. It needs no model. It needs a temporary standard account, which you create and delete. Do it any time before Part 5.
+
+Tests cover only part of this:
+- Tests with an in-memory key check that a missing vault key is never replaced while saved records exist, and that erase destroys the key before the files. The tests never touch the real Keychain.
+- Nothing has recorded a real macOS permission prompt for NEXUS AI, or the app's first launch in an account that never ran it.
+
+### FIRST.1: First launch, permission prompts and the first Keychain item
+
+Steps:
+
+1. In your own account, in Terminal, from the project folder, copy the image to the shared folder, then compare its checksum with the one recorded beside the original:
+   `cp ".claude/worktrees/release-dmg/dist/NEXUS-AI-1.0.0-arm64-development.dmg" /Users/Shared/`
+   `shasum -a 256 /Users/Shared/NEXUS-AI-1.0.0-arm64-development.dmg`
+   `cat ".claude/worktrees/release-dmg/dist/NEXUS-AI-1.0.0-arm64-development.dmg.sha256"`
+   The two values must be the same: `2b240e3b93befc4406159fc8dc85315bf4ba3fc191f812df71c4898bc47b88f2`. Stop if they differ. If `cp` says a file of that name already exists, delete the old one first. Other accounts can read the shared folder but cannot replace your file there.
+2. In System Settings → Users & Groups, add a **Standard** user account, for example "NEXUS Test". Give it a password that you keep to yourself. Do not sign it in to an Apple Account.
+3. Switch to the new account with fast user switching, so your own account keeps running. If it is off, turn on Fast User Switching in System Settings (under Control Center). Do not log out instead unless you have saved your work and quit every app, including Terminal and any coding agents: logging out ends them, as Part 5 warns. Finish macOS's first-run questions in the new account, skipping the optional ones.
+4. In Finder, open `/Users/Shared/NEXUS-AI-1.0.0-arm64-development.dmg`. Drag "NEXUS AI" to the Desktop: a standard account cannot add apps to Applications without an administrator's password.
+5. Control-click the copy on the Desktop, choose Show Package Contents, and open `Contents/Resources/SOURCE.txt`.
+6. Open NEXUS AI from the Desktop. Wait about 5 seconds, then look at the window and at the status box at the top of the sidebar, under the app's name.
+7. In Terminal (in this account), run:
+   `ls -la ~/Library/Application\ Support/dev.vineetbhatt.nexusai`
+   `security find-generic-password -s dev.vineetbhatt.nexusai -a vault-key-v1`
+8. In NEXUS AI, click "Live session". Tick "I have consent to capture this session and use live assistance.", then click "Start mic". Write down the exact words of each macOS dialog that appears, then click Allow (macOS's word). Say one sentence aloud, then click "Stop mic".
+9. Tick "Include system audio" and click "Choose window or display…". Write down the exact words of any macOS dialog before or after the picker. In the picker, choose a Finder window. Then click "Stop sharing".
+10. In the sidebar, click "Knowledge base". In the "Profile" box type an invented line, such as "Test account. Built a small to-do app in Swift.", tick "I have reviewed these facts." and click "Save confirmed profile". Watch for any macOS dialog.
+11. Run the two Terminal commands from step 7 again, and also:
+    `tmutil isexcluded ~/Library/Application\ Support/dev.vineetbhatt.nexusai`
+12. Quit NEXUS AI (Command-Q) and open it again from the Desktop. Watch for any macOS dialog. Click "Knowledge base".
+13. Click "Models" and read the status line at the top of the model list, beside the "Refresh inventory" button.
+14. Clean up:
+    - Quit NEXUS AI, eject the disk image and log out of the test account.
+    - In your own account, in System Settings → Users & Groups, delete the test account and choose to delete its home folder.
+    - Delete `/Users/Shared/NEXUS-AI-1.0.0-arm64-development.dmg`.
+
+Expected:
+
+- Step 5: `SOURCE.txt` ends "This copy was built from commit 46d2a974c351a027467b1d90d51dee6d975abcb6."
+- Step 6: the app opens on the Dashboard, with no first-run, consent or Keychain dialog, and no macOS warning, because the image was not downloaded.
+- Step 7: the app has created nothing yet.
+  - `ls` reports "No such file or directory".
+  - `security` reports that the item could not be found in the keychain.
+  - At launch the app opens its encrypted vault only if saving history is turned on, or if it has opened a vault before in this account. It remembers that as a setting, not by looking for the file. In a fresh account neither is true, so the folder and the key do not exist until the first save, which here is step 10.
+- Step 8:
+  - macOS asks for the microphone with the text "Transcribe your voice during a session you choose to record.", then for speech recognition with "Transcribe authorized interview audio on this Mac.".
+  - The dialogs' titles and buttons are macOS's own words.
+  - After you allow both, the toolbar shows "Capturing" and your sentence appears in the "Live transcript" box.
+  - If on-device dictation is not installed for this account, the page instead says "On-device speech recognition is unavailable for …". That blocks the transcript, not this check; record it.
+- Step 9: the macOS sharing picker opens.
+  - Whether macOS also asks for screen or system audio recording is not known: the app opens the system picker and does not ask for screen recording itself. Record any dialog and copy its text exactly. The app's screen usage string is "Analyze the window or display you select for this session."; record whether it appears.
+  - The usage string "Transcribe system audio only when you select it in capture controls." may never appear. The app takes system audio from the screen stream, not from a separate audio tap. Record whether it does.
+- Step 10: the message at the bottom reads "Confirmed profile saved in the encrypted vault.". No Keychain dialog appears, because the app creates its own key. Record any dialog word for word.
+- Step 11:
+  - `ls` shows the folder with the permissions `drwx------` (only this account can read it), containing `sessions.sqlite`.
+  - `security` shows an item with service "dev.vineetbhatt.nexusai" and account "vault-key-v1". It prints the item's attributes, not the key.
+  - `tmutil` reports the folder as excluded from Time Machine.
+- Step 12: the app opens without a Keychain dialog, and the Knowledge base shows your saved line.
+- Step 13: one of these:
+  - "Ollama unavailable. Start Ollama and refresh.", if Ollama is not running anywhere on this Mac.
+  - "No compatible model in Ollama.", if Ollama is running but has no local chat model.
+  - A count such as "1 local model available", if Ollama is running in your own account. Then another account on this Mac can use your Ollama, which is a known gap (docs/THREAT_MODEL.md: the local endpoint is not authenticated). Record which.
+
+Notes:
+
+- STO-3 (Keychain prompts after each unsigned rebuild, PROJECT_AUDIT.md) needs two different builds in one account, so this check does not test it. Any Keychain dialog seen here is a finding of its own.
+- This account's permissions, vault and Keychain item disappear when the account and its home folder are deleted. Nothing is shared with your own account except the copied image and, if it is running, your Ollama.
 
 Result: ☐ pass ☐ fail. What you saw:
 
