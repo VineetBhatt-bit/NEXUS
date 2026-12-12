@@ -45,6 +45,32 @@ The frozen image covers the corresponding OCR boxes.
 - all-lowercase or all-digit Bearer values
 - faces and graphical codes
 
+Further gaps were found on 2026-12-12 by reading and running the code for the redaction benchmark (benchmarks/redaction/PROTOCOL.md, Appendix A). They are not yet measured. Each was confirmed on one example run through the redaction:
+
+- **Slack:** tokens with other `xox` letters, such as refresh tokens (`xoxe-`), and Slack workflow or trigger webhooks (`hooks.slack.com/workflows/…`, `/triggers/…`).
+- **Discord:** webhooks with a version in the path (`discord.com/api/v10/webhooks/…`).
+- **Telegram:** bot tokens written without the `bot` prefix.
+- **JWT and JWE:** unsecured JWTs with an empty signature, and five-part JWE tokens.
+- **URL passwords:** a password in a URL that contains an unencoded `@` or `/`, of which only part is hidden.
+- **Flags:** short flags with the value attached, such as `-pVALUE` and `-uUSER:PASSWORD`.
+- **Signed URLs:** `X-Amz-Signature` and `X-Goog-Signature` parameters.
+- **URL fragments:** a token after `#` (`#access_token=…`) when it is the last parameter and only letters and digits.
+- **Assignments:**
+  - credential assignments on lines that start with `Input:`, `Output:`, `Example` or `Explanation:`;
+  - values in Python triple quotes;
+  - values that look like a reference or placeholder (`$…`, `@…`, `%…`, `<…>`);
+  - unquoted numbers of up to 6 digits;
+  - unquoted passphrases of three or more words;
+  - and, outside configuration files, unquoted values made only of letters, digits and `_` that are shorter than 16 characters or lack mixed case and a digit.
+- **Emails:** addresses whose ending is neither two letters nor one of the generic endings the redaction lists (for example `.careers`).
+- **Phones:** North American numbers separated only by spaces, without a label, and `+` numbers separated by dots, other than `+1.NXX.NXX.XXXX`.
+- **IDs and payments:**
+  - Aadhaar numbers written as 12 digits in a row without a label;
+  - UPI IDs with a name before `@`;
+  - 19-digit cards grouped 4-4-4-4-3, whose last 3 digits stay visible.
+
+One over-redaction was found the same way: a Swift declaration of a credential-named optional property, such as `var password: String?` (or `String!`), is hidden although it holds no value.
+
 About 3% of rows of four 4-digit numbers form a valid card number and are hidden. Review every image and avoid sharing sensitive documents. The capture module opens no network connections, writes no recordings, and cannot execute instructions from recognized text. Stopping or changing the selection discards the frozen image.
 
 ## Interactive validation on the release build

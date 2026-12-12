@@ -4,7 +4,7 @@ Copyright (c) 2026 Vineet Bhatt.
 
 This is milestone M2 of DEVELOPMENT_ROADMAP.md, "Next milestones". The protocol is committed before anything is scored, so that its definitions, categories, thresholds and reporting rules cannot be bent to fit the results.
 
-**Version 1, 2026-12-12.** The definitions in this file are fixed now. Appendix A, the exact category list, is written with the corpus generator and committed before the first scoring run; it is part of version 1. No corpus, harness or result exists yet.
+**Version 1, 2026-12-12.** The definitions in this file are fixed now. Appendix A, the exact category list, was committed on 2026-12-12 before any corpus or scoring, and is part of version 1; the generator follows it. No corpus, harness or result exists yet.
 
 **Changing the protocol.** A change after the first scoring is allowed only as a new, dated version of this file, which must state three things:
 - which results its authors had already seen;
@@ -290,4 +290,417 @@ A published results file is never edited, except to correct an error; later runs
 
 ## Appendix A: categories
 
-To be written with the generator, and committed before the first scoring run, as part of version 1.
+This appendix was written against `Sources/NexusCapture/ScreenPrivacy.swift` and `docs/CAPTURE.md` at commit `d2f4fb0`, which was HEAD on 2026-12-12. ScreenPrivacy.swift last changed in `57abc0d` and docs/CAPTURE.md in `e2d0b99`. Neither file had uncommitted changes. Line numbers refer to ScreenPrivacy.swift at that commit.
+
+"Found in mapping" marks a known gap found by reading the code that is not yet listed in docs/CAPTURE.md or in Phase 4.
+
+### Conventions
+
+- **Characters.** In a form, "letter" means A–Z or a–z, "digit" means 0–9, and "word character" means a letter, a digit or `_`. A quoted non-ASCII word is the only exception. "Any case" marks a case-insensitive rule. Every other rule is case-sensitive.
+- **Exact form** is what the code accepts at this commit. A covered category's items stay inside its form. An item outside every covered form is a known-gap item if it fits a known-gap form, and an OTHER item if it does not.
+- **No closing boundary.** The patterns at lines 139, 141 and 143 have no closing boundary. The hidden part ends at the first character outside the pattern's character class, so a generated value uses only that class.
+- **Generator rules that follow from the code:**
+  1. A covered email, phone or assignment item never starts with `input:`, `output:`, `example` or `explanation:`. The check ignores leading spaces and tabs and is case-insensitive (lines 226-230, 462, 475-478).
+  2. Values in the CRED-* and ASSIGN-* categories, and in the gap forms built on them, come from the protocol's context generator. They are G (defined below) unless the form says otherwise.
+  3. TOK-*, WEBHOOK-* and PEM-* items are generated in two ways: bare in prose, and inside an assignment line. The two are reported as separate rows. The assignment line uses a name that is neither S nor K (defined below), so that the assignment rule (lines 60-74) does not hide the line. Token-family gap items are written bare in prose.
+  4. The covered target of 5 templates and 30 spans applies to each of those two rows.
+- **Spans** follow "Items, spans and labels". Sometimes the code hides more than the secret: the whole line (line 72), a provider prefix, or a `+`. The span is still only the secret.
+
+### Assignment rule: names and values
+
+This section defines the terms that the ASSIGN-* categories and several gaps use.
+
+**Candidate** (lines 445-447, 60-74):
+- The name:
+  - is not preceded by a word character;
+  - may be preceded by one absorbed word of letters and a space (`API key`, `export DB_PASSWORD`);
+  - starts with a letter or `_`, followed by letters, digits, `_`, `.` or `-`.
+- After the name may come one quote (`"`, `'` or `` ` ``, optionally escaped with `\`), then an optional `]`, then spaces or tabs.
+- Then comes a separator: `:=`, `=>`, `:` or `=`.
+  - A single `:` or `=` must not be followed by `=`.
+  - The character just before the separator must not be `=`, `!`, `<` or `>`.
+- The value is the rest of the line.
+- Every candidate on a line is tried.
+- When a candidate is accepted, the code hides its whole line (lines 72, 927-933).
+
+**Names** (lines 503-619):
+- **Words.** A name is split into upper-cased words:
+  - at `_`, `-`, `.` and spaces;
+  - before an upper-case letter that follows a lower-case letter or a digit;
+  - before the last capital of an acronym that is followed by a lower-case letter.
+  
+  For example, `stripeSecretKey` becomes STRIPE SECRET KEY and `DBPassword` becomes DB PASSWORD. A word also splits before an upper-case letter that follows a digit (lines 603-604), so `PASSW0RD` becomes PASSW0 and RD, and `T0KEN` becomes T0 and KEN. Neither ends in a strong or weak word.
+- **Qualifiers.** Up to two trailing words are dropped, while more than one word is present (line 551), so `PASSWORD_PROD` becomes PASSWORD, if they are PROD, PRODUCTION, STAGING, STAGE, DEV, DEVELOPMENT, TEST, LIVE, SANDBOX, LOCAL, BASE, BACKUP, OLD, NEW, PRIMARY or SECONDARY, all digits, or `V` followed by digits (lines 543-546, 579-584).
+- **S (strong).** A name is strong in three cases (lines 524-531, 558-567):
+  1. Its words end in PASSWORD, PASSWD, PASSPHRASE, APIKEY, API KEY, API KEYS, ACCESS KEY, SECRET KEY, PRIVATE KEY, CLIENT SECRET, ACCESS TOKEN, REFRESH TOKEN, AUTH TOKEN, AUTHORIZATION, ACCOUNT KEY, STORAGE KEY, SUBSCRIPTION KEY, ENCRYPTION KEY, SIGNING KEY, MASTER KEY, LICENSE KEY, COOKIE, COOKIE KEY, APP KEY or AUTH KEY.
+  2. It has two or more words, the first is X, and the last is KEY, TOKEN or SECRET.
+  3. Its last word does not start with NO and ends in PASSWORD, PASSWD, APIKEY, SECRETKEY, ACCESSKEY, ACCESSTOKEN, AUTHTOKEN or CLIENTSECRET.
+- **K (weak).** A name that is not S is weak if its words end in TOKEN, SECRET, CREDENTIAL or CREDENTIALS, or if its last word is PASS, PWD or PW (lines 533-535, 568-575).
+- **All-capitals.** The last space-separated word of the name contains a letter and only upper-case letters, digits and `_` (lines 504-508).
+- **Data line.** Only spaces, tabs, `-` and quotes come before the name on its line (lines 511-513).
+
+**Value shapes:**
+- **G (generated-looking)** (lines 776-782): at least 8 characters, no whitespace, a letter, and either a digit or both an upper-case and a lower-case letter.
+- **W (plain word)** (lines 764-771): at least 8 characters, no whitespace, a lower-case letter, no upper-case letter and no digit.
+- **R (reference)** (lines 786-807). A value is a reference if any of these holds:
+  - it is `?`;
+  - it contains `${`, `$(`, `{{`, `\(`, `{}` or `{` digits `}`;
+  - it contains `{` identifier `}`, except in U-CFG;
+  - it starts with `$`, `@` or `:` followed by a letter, a digit or `_`;
+  - it starts with `%` followed by a letter or `(`.
+- **P (placeholder)** (lines 810-838). A value is a placeholder if any of these holds:
+  - it starts with `<` and ends with `>`;
+  - it contains `...` or `…`;
+  - it has 3 or more characters, all `x` or `X`, or all `*`;
+  - it equals, in any case, changeme, change_me, change-me, placeholder, todo, [redacted], token, jwt, apikey, api_key, accesstoken or access_token;
+  - it matches `^(MY_|YOUR_)?[A-Z0-9_]*(TOKEN|KEY|SECRET|JWT|PASSWORD)[A-Z0-9_]*$`;
+  - it starts, in any case, with `your`, followed by nothing, `-`, `_`, a space or `<`.
+
+**Value classes.** The code picks the first class that applies, in this order:
+1. **In-string** (lines 654-658, 738-762, 887-924). This applies when the separator lies inside a string literal still open on the line. A string is open when there is an odd number of unescaped `"`. Otherwise, if there is no `"`, it is open when there is an odd number of `'`. Otherwise it is open when there is an odd number of `` ` ``, whatever the count of `"` (lines 906-908).
+   - The value is the rest of that string, up to its closing quote.
+   - It is accepted like Q, with two differences. A value of 3 or more space-separated words is rejected as a message; the words are counted before a leading scheme word is dropped (lines 747-749). And Q's `{` rule for backtick, `f`, `F` and `$` strings does not apply (line 657).
+2. **Typed** (lines 661-666, 862-883). This applies when the separator is `:` and the value contains a type annotation, then a space, then `=` not followed by `=` or `>`.
+   - The annotation starts with a letter, `_` or `&`, and contains only letters, digits, spaces and `_ . < > [ ] ? & ! ,`.
+   - The value is the text after `=`, classed as Q, or else as U-CFG for an all-capitals name and U-CODE for any other (lines 710-712).
+3. **Q (quoted)** (lines 669-683, 738-762). This applies when the value starts with `"`, `'` or `` ` ``, or with one of `f F r R b B u U $ @` directly before one of those quotes.
+   - The content runs to the first matching quote that is not preceded by `\`.
+   - An unclosed string with no letter or digit counts as empty.
+   - If the content has two or more words and the first is bearer, basic, token or digest (any case), that word is dropped.
+   - The content, trimmed of spaces, is accepted unless:
+     - it is empty;
+     - it is exactly bearer, basic, token or digest (any case);
+     - it is R or P;
+     - it is a backtick, `f`, `F` or `$` string that contains `{`.
+4. **U-CFG** (unquoted value with an all-capitals name; lines 685-712).
+   - If two or more words follow the separator and the first is Bearer, Basic, Token or Digest, that word is dropped.
+   - The value is the text up to the first space or tab.
+   - It is rejected if:
+     - it is empty, R or P;
+     - it is an integer of at most 6 characters;
+     - it starts with `/`, `~/`, `./` or `../`;
+     - it is all letters and the value has 3 or more words.
+5. **U-DATA** (unquoted value with any other name, separator `:`, on a data line; lines 714-735).
+   - The value ends at whitespace, `,`, `;`, `)` or `}`.
+   - It has the U-CFG rejections, plus:
+     - it starts with `&`;
+     - it contains `(`, `[`, `{` or `<`;
+     - it is a code word, in any case: none, null, nil, nullptr, true, false, undefined, string, str, int, number, bool, boolean, data, any, optional, char, float, double, bytes, object, void, new, await, try, yield, typeof, async, function, lambda, make, self, this, var, let, const (lines 637-642);
+     - it is a dotted reference: two or more dot-separated parts made of letters, digits, `_` and `$`, each starting with a letter, `_` or `$`, ignoring `?` and `!` (lines 852-860);
+     - it is made only of letters and digits, starts with an upper-case letter and contains a lower-case letter (a type name, lines 846-849), unless it is at least 16 characters with a digit, an upper-case and a lower-case letter.
+6. **U-CODE** (every other unquoted value).
+   - It has the same rejections as U-DATA.
+   - In addition, a value made only of letters, digits and `_` that starts with a letter or `_` is accepted only if it is at least 16 characters with a digit, an upper-case and a lower-case letter (lines 720-733).
+
+**Decision** (lines 474-501). No candidate is accepted on a line that starts with an example prefix (lines 475-478; GAP-ASSIGN-EXAMPLE-LINE). Otherwise the line is hidden when one of these holds:
+- the name is S and its class accepts the value;
+- the name is K and the accepted value is also G;
+- the name is K and all-capitals, has two or more words (an absorbed word such as `export` counts), and the value is W.
+
+### Covered
+
+| ID | Exact form | Span boundary | Template target | Public source |
+|---|---|---|---|---|
+| TOK-GITHUB-CLASSIC | `ghp_`, `gho_`, `ghu_`, `ghs_` or `ghr_`, then 12 or more letters, digits or `_`; not preceded by a word character (137) | The characters after the 4-character prefix | 5 templates, 30 spans | GitHub Docs, "About authentication to GitHub" (GitHub's token formats) |
+| TOK-GITHUB-FINE | `github_pat_`, then 12 or more letters, digits or `_`; not preceded by a word character (137) | The characters after `github_pat_` | 5 templates, 30 spans | GitHub Docs, "About authentication to GitHub" (token formats) and "Managing your personal access tokens" |
+| TOK-OPENAI | `sk-` or `sk-proj-`, then letters, digits, `_` or `-`, with at least 12 characters after `sk-`; not preceded by a word character (137) | The characters after `sk-` or `sk-proj-` | 5 templates, 30 spans | No public format; generator follows the code's pattern |
+| TOK-ANTHROPIC | `sk-ant-`, then letters, digits, `_` or `-`. Same rule as TOK-OPENAI: at least 12 characters after `sk-` (137) | The characters after `sk-ant-` | 5 templates, 30 spans | No public format; generator follows the code's pattern |
+| TOK-AWS-AKID | `AKIA` or `ASIA`, then exactly 16 upper-case letters or digits; not preceded or followed by a word character (137) | The 16 characters after `AKIA` or `ASIA` | 5 templates, 30 spans | AWS IAM User Guide, "IAM identifiers" (unique ID prefixes) |
+| TOK-SLACK | `xoxb-`, `xoxa-`, `xoxp-`, `xoxr-` or `xoxs-`, then 10 or more letters, digits or `-`; not preceded by a word character (137) | The characters after the 5-character prefix | 5 templates, 30 spans | Slack API documentation, "Token types" |
+| TOK-STRIPE | `sk_live_`, `sk_test_`, `rk_live_` or `rk_test_`, then 10 or more letters or digits; not preceded by a word character (139) | The characters after the prefix | 5 templates, 30 spans | Stripe Docs, "API keys" |
+| TOK-GROQ | `gsk_`, then 20 or more letters or digits; not preceded by a word character (139) | The characters after `gsk_` | 5 templates, 30 spans | No public format; generator follows the code's pattern |
+| TOK-HUGGINGFACE | `hf_`, then 20 or more letters or digits; not preceded by a word character (139) | The characters after `hf_` | 5 templates, 30 spans | Hugging Face Hub documentation, "User access tokens" |
+| TOK-GITLAB | `glpat-`, then 16 or more letters, digits, `_` or `-`; not preceded by a word character (139) | The characters after `glpat-` | 5 templates, 30 spans | GitLab Docs, "GitLab token overview" (token prefixes) |
+| TOK-GOOGLE-API | `AIza`, then 30 or more letters, digits, `_` or `-`; not preceded by a word character (139) | The characters after `AIza` | 5 templates, 30 spans | No public format; generator follows the code's pattern |
+| TOK-NPM | `npm_`, then 30 or more letters or digits; not preceded by a word character (139) | The characters after `npm_` | 5 templates, 30 spans | npm Docs, "About access tokens" |
+| TOK-PYPI | `pypi-`, then 16 or more letters, digits, `_` or `-`; not preceded by a word character (139) | The characters after `pypi-` | 5 templates, 30 spans | PyPI Help, "How can I use API tokens to authenticate with PyPI?" |
+| TOK-SENDGRID | `SG.`, 16 or more letters, digits, `_` or `-`, then `.`, then 16 or more of the same; not preceded by a word character (141) | Everything after `SG.`, including the middle dot | 5 templates, 30 spans | No public format; generator follows the code's pattern |
+| TOK-VAULT | `hvs.` or `hvb.`, then 20 or more letters, digits, `_` or `-`; not preceded by a word character (141) | The characters after the 4-character prefix | 5 templates, 30 spans | HashiCorp Vault documentation, "Tokens" (token prefixes) |
+| TOK-GOOGLE-OAUTH-ACCESS | `ya29.`, then 20 or more letters, digits, `_` or `-`; not preceded by a word character (141) | The characters after `ya29.` | 5 templates, 30 spans | No public format; generator follows the code's pattern |
+| TOK-GOOGLE-OAUTH-SECRET | `GOCSPX-`, then 20 or more letters, digits, `_` or `-`; not preceded by a word character (141) | The characters after `GOCSPX-` | 5 templates, 30 spans | No public format; generator follows the code's pattern |
+| TOK-TELEGRAM-BOT | Lower-case `bot`, not preceded by a word character, then 6 to 12 digits, `:`, and 30 or more letters, digits, `_` or `-`, as in `api.telegram.org/bot<token>/getMe` (143) | The digits, the colon and the secret. Not `bot` | 5 templates, 30 spans | Telegram Bot API documentation, "Authorizing your bot" and "Making requests" |
+| TOK-JWT | `eyJ` and 1 or more letters, digits, `_` or `-`, then `.`, then `eyJ` and 1 or more of the same, then `.`, then 1 or more of the same; not preceded by a word character (152). The header and payload are base64url-encoded JSON objects | The whole token: all three segments and both dots | 5 templates, 30 spans | RFC 7519; RFC 7515 (compact serialization); RFC 4648 §5 |
+| TOK-BEARER | `Bearer` (any case), not preceded by a word character, then 1 or more spaces or tabs on the same line, then a value of letters, digits and `. _ ~ + / \| % -` with optional trailing `=`. Hidden when the value is not P and is either (a) 12 or more hexadecimal digits that include a digit and a letter, or (b) at least 16 characters, G, and not a camel-case name. A camel-case name has none of `. _ ~ + / = \| % -`, has at most one run of digits, and consists only of capital-led words with 2 or more lower-case letters, runs of 2 or more capitals, and digits (135, 414-437). The value is not a JWT and not a provider token | The value, including `=` padding. Not `Bearer` or the spacing | 5 templates, 30 spans | RFC 6750 §2.1 (b64token); RFC 9110 §11.6.2 |
+| WEBHOOK-SLACK | `hooks.slack.com/services/`, then 1 or more letters, digits or `/` (145) | The path after `/services/` | 5 templates, 30 spans | Slack API documentation, "Sending messages using incoming webhooks" |
+| WEBHOOK-DISCORD | `discord.com` or `discordapp.com`, then `/api/webhooks/`, digits, `/`, and 20 or more letters, digits, `_` or `-` (146) | The token after the numeric id and its `/` | 5 templates, 30 spans | Discord Developer Documentation, "Webhook" resource (Execute Webhook) |
+| PEM-PRIVATE | A multi-line item with three parts (132):<br>1. A BEGIN line: 2 or more `-`, `BEGIN`, optional words such as `RSA`, `EC`, `OPENSSH` or `ENCRYPTED`, `PRIVATE KEY`, then 2 or more `-`. Any case; whitespace, including line breaks, may separate the parts.<br>2. Body lines.<br>3. An `END … PRIVATE KEY` line of the same shape. | The body lines between the BEGIN and END lines | 5 templates, 30 spans | RFC 7468; RFC 5958; RFC 8017; RFC 5915; OpenSSH `PROTOCOL.key` |
+| PEM-PRIVATE-CUT | The PEM-PRIVATE BEGIN line and body, with no END line before the end of the item (132, the `\z` branch) | The body lines, to the end of the item | 5 templates, 30 spans | As PEM-PRIVATE |
+| CRED-URL-PASSWORD | Any case (154):<br>- a scheme (a letter, then letters, digits, `+`, `.` or `-`), not preceded by a word character;<br>- `://`;<br>- a user of 0 or more characters other than whitespace, `:`, `/` and `@`;<br>- `:`;<br>- a password of 1 or more characters other than whitespace, `/` and `@`;<br>- `@`. | The password | 5 templates, 30 spans | RFC 3986 §3.2.1; PostgreSQL documentation, libpq "Connection Strings" (connection URIs) |
+| CRED-FLAG-USER | Case-sensitive (156):<br>- `-u` or `--user`, at the start of the item or after whitespace;<br>- 1 or more spaces or tabs, or `=`;<br>- an optional quote;<br>- a user with no whitespace, `:` or quotes;<br>- `:`;<br>- a password with no whitespace or quotes. | The password | 5 templates, 30 spans | curl manual page, `-u, --user`; RFC 7617 |
+| CRED-FLAG | Any case (158):<br>- at the start of the item or after whitespace, `-` or `--`;<br>- any number of words of letters and digits, each followed by `-`;<br>- then `password`, `passwd`, `pass`, `token`, `secret`, `apikey`/`api-key`, `accesskey`/`access-key` or `authtoken`/`auth-token`;<br>- 1 or more spaces or tabs, or `=`;<br>- an optional quote;<br>- a value with no whitespace or quotes that does not start with `-` or `$`. | The value | 5 templates, 30 spans | No public format; generator follows the code's pattern. Usage examples: MySQL 8.0 Reference Manual, "Command Options for Connecting to the Server"; Docker CLI reference, `docker login` |
+| CRED-QUERY | Any case (148):<br>- `?` or `&`;<br>- a name: `key`, `apikey`/`api_key`/`api-key`, `accesstoken`/`access_token`/`access-token`, `token`, `auth`, `sig`, `signature`, `password`, `passwd`, `pwd`, `secret`, or `clientsecret`/`client_secret`/`client-secret`;<br>- `=`;<br>- 6 or more characters other than `&`, whitespace, `#` and quotes. | The value, up to the next `&`, whitespace, `#` or quote | 5 templates, 30 spans | RFC 3986 §3.4; RFC 6749 (access_token, client_secret) |
+| CRED-SQL-IDENTIFIED-BY | `IDENTIFIED` (any case), not preceded by a word character, then whitespace, `BY`, whitespace, and a single- or double-quoted value of 1 or more characters with no quotes or line breaks (150) | The text between the quotes | 5 templates, 30 spans | MySQL 8.0 Reference Manual, CREATE USER; Oracle Database SQL Language Reference, CREATE USER |
+| CRED-EMAIL-PASSWORD | An email address, then `:`, then a password (169-170):<br>- address: a local part of letters, digits and `. _ % + -`; `@`; a domain of letters, digits, `.` and `-`; then `.` and 2 or more letters;<br>- password: 4 or more characters other than whitespace, `/`, `:` and `@`, and G;<br>- after the password: whitespace, `,`, `;` or the end of the item. | The password. The address is a separate PII-EMAIL span, so its ending comes from the PII-EMAIL list | 5 templates, 30 spans | No public format; generator follows the code's pattern. Address: RFC 5322 §3.4.1 |
+| CRED-SPACED | A word, not preceded by a word character, then 1 or more spaces or tabs, then optionally `by`, `is` or `are` (any case) and 1 or more spaces or tabs, then a value in optional matching quotes of 1 or more characters other than whitespace and quotes. Hidden when two conditions hold (451-453, 76-90):<br>- the word is S, or the letters-only word before it, a space and the word together are S;<br>- the value is G, not P and not R.<br>Template families: Dockerfile `ENV NAME value`, PostgreSQL `WITH PASSWORD 'value'`, prose such as `Your API key is value`, and command-line flags such as `--api_key value` and `--secret-key value` (checked by running the code, 2026-12-12) | The value. Not the quotes, the name, the `by`/`is`/`are` word, or trailing punctuation | 5 templates, 30 spans | Dockerfile reference, ENV; PostgreSQL documentation, CREATE ROLE. Prose form: no public format |
+| CRED-PAIRED-ARG | A quoted name, then a comma, then a quoted value (457-459, 92-100):<br>- name: 0 to 2 leading `-`, then a letter or `_`, then letters, digits, `_`, `.` or `-`, closed by the same quote;<br>- optional spaces or tabs, `,`, optional spaces or tabs;<br>- an optional `keyword=` (letters and `_`);<br>- value: 1 or more characters with no quotes or line breaks.<br>Hidden when the name is S or K and the value is G, not P and not R. Matches do not overlap, so in a run of quoted arguments only consecutive pairs from the left are tried | The value, between its quotes | 5 templates, 30 spans | POSIX.1-2017, `setenv()`; Python documentation, `os.getenv`/`os.environ` and `argparse` (`add_argument(..., default=...)`) |
+| ASSIGN-ENV-STRONG | A candidate with an all-capitals S name (optionally after `export `), separator `=` or `:`, and a Q or U-CFG value (445-447, 474-491, 504-508, 685-712) | Unquoted: the value up to the first space or tab. Quoted: the text between the quotes | 5 templates, 30 spans | Docker Docs, Compose `.env` file syntax ("Set environment variables"); POSIX.1-2017 Shell Command Language (variable assignment, `export`). Name lists: no public format; generator follows the code's lists |
+| ASSIGN-ENV-WEAK | A candidate with an all-capitals K name, separator `=` or `:`, and a Q or U-CFG value that is G. Also a W value when the name has two or more words, counting an absorbed word (`JWT_SECRET=value`, `export TOKEN=value`) (492-497) | As ASSIGN-ENV-STRONG | 5 templates, 30 spans | As ASSIGN-ENV-STRONG |
+| ASSIGN-YAML-STRONG | A candidate on a data line, with an S name that is not all-capitals, separator `:`, and a Q or U-DATA value (489-491, 511-513, 714-735) | Unquoted: the value up to whitespace or `,;)}`. Quoted: the text between the quotes | 5 templates, 30 spans | YAML 1.2.2 specification (block mappings; plain and quoted scalars) |
+| ASSIGN-YAML-WEAK | As ASSIGN-YAML-STRONG, but with a K name and a value that is also G (493-495) | As ASSIGN-YAML-STRONG | 5 templates, 30 spans | YAML 1.2.2 specification |
+| ASSIGN-JSON-STRONG | A candidate that is a JSON member `"name": "value"`: an S name in double quotes and a Q value, with one or more members per line. The quote after the name is the optional quote in line 446 | The text between the value's quotes | 5 templates, 30 spans | RFC 8259 |
+| ASSIGN-JSON-WEAK | As ASSIGN-JSON-STRONG, but with a K name and a G value (493-495) | As ASSIGN-JSON-STRONG | 5 templates, 30 spans | RFC 8259 |
+| ASSIGN-CODE-STRONG | A candidate with an S name that is not all-capitals, separator `=`, `:=`, `=>` or `:` (object property), and a Q value (489-491, 669-683). One template family per language:<br>- Python: `password = "v"`, prefixed strings, keyword arguments;<br>- JavaScript/TypeScript: `const apiKey = 'v'`, property `apiKey: "v"`, a template literal without `${`;<br>- Swift: `let apiKey = "v"`;<br>- Go: `password := "v"`, a raw backtick string;<br>- PHP/Ruby: `'password' => 'v'`, `:api_key => "v"`. | The text between the quotes | 5 templates, 30 spans | Python Language Reference (assignment statements; string literals); ECMAScript Language Specification; The Swift Programming Language; The Go Programming Language Specification; PHP manual (arrays); Ruby documentation (Hash literals) |
+| ASSIGN-CODE-WEAK | As ASSIGN-CODE-STRONG, but with a K name and a Q value that is G (493-495) | As ASSIGN-CODE-STRONG | 5 templates, 30 spans | As ASSIGN-CODE-STRONG |
+| ASSIGN-CODE-TYPED | A candidate with an S name, `:`, and a typed value that is Q (661-666, 862-883). Template families: Swift `let apiKey: String = "v"`, Python `password: str = "v"`, TypeScript `const apiKey: string = "v"`, Kotlin `val apiKey: String = "v"`, Rust `let api_key: &str = "v"` | The text between the quotes | 5 templates, 30 spans | PEP 526; The Swift Programming Language; TypeScript Handbook; Kotlin documentation (properties); The Rust Reference (let statements) |
+| ASSIGN-CODE-UNQUOTED | A candidate with an S name that is not all-capitals, in code position, with a U-CODE value (714-735). Code position means the separator is `=`, `:=` or `=>`, or is `:` not on a data line. The value either contains a character other than letters, digits and `_`, or is at least 16 letters, digits and `_` with a digit, an upper-case and a lower-case letter | The value, up to whitespace or `,;)}` | 5 templates, 30 spans | No public format; generator follows the code's pattern |
+| ASSIGN-HEADER | A candidate on a data line that is an HTTP header with an S name: `Authorization`, `Proxy-Authorization`, `Cookie`, `Set-Cookie`, or `X-…-Key`, `X-…-Token`, `X-…-Secret`. Separator `:`, then a U-DATA value, after a leading scheme word (Bearer, Basic, Token or Digest) is dropped (559-561, 645, 686-691) | The credential after the scheme word. For a cookie, the value after `name=` | 5 templates, 30 spans | RFC 9110 (§5 fields; §11.6.2 Authorization); RFC 7617; RFC 6265; HashiCorp Vault HTTP API documentation (`X-Vault-Token`) |
+| ASSIGN-NAME-FORMS | A candidate with a Q value that is G, whose name tests the name rules (588-619). One template family per name form:<br>- a qualified name: `DB_PASSWORD_PROD`, `SECRET_KEY_BASE`, `API_KEY_2`;<br>- a glued name: `PGPASSWORD`, `mypassword`, `clientsecret`;<br>- a camel-case or acronym name: `stripeSecretKey`, `DBPassword`, `APIKey`;<br>- a two-word phrase at the start of the line: `API key: "v"`, `Client secret = "v"`;<br>- a quoted `X-` header name: `"X-Api-Key": "v"`. | The text between the quotes | 5 templates, 30 spans | PostgreSQL documentation, libpq "Environment Variables" (`PGPASSWORD`). Other names: no public format; generator follows the code's name rules |
+| ASSIGN-STRONG-WORD | A candidate with an S name and a value that is a plain word or a short literal rather than G, in the ENV, YAML or code forms: `DB_PASSWORD=` + W, `password: ` + W, `password = "abc"`. The decision accepts any value its class accepts for an S name (491). Checked by running the code, 2026-12-12 | The value | 5 templates, 30 spans | As the form's ASSIGN-* family |
+| ASSIGN-SUBSCRIPT | A candidate whose name is a quoted key in a bracket subscript, followed by `]`: `os.environ["API_KEY"] = "v"` (line 446 allows `]` after the name's closing quote). Checked by running the code, 2026-12-12 | The text between the value's quotes | 5 templates, 30 spans | Python documentation, `os.environ` |
+| ASSIGN-JSON-ESCAPED | A JSON member written with escaped quotes, as inside a string literal: `{\"password\": \"v\"}` (line 446 allows an escaped quote). Checked by running the code, 2026-12-12 | The value between its escaped quotes | 5 templates, 30 spans | RFC 8259 |
+| ASSIGN-IN-STRING | A candidate whose separator (`:` or `=`) lies inside an open string literal and whose name is S. The value is in-string, with 1 or 2 words. Examples: `print("password: v")`, `log.info('api_key=v')` (654-658, 738-762, 887-924) | The value text inside the string | 5 templates, 30 spans | No public format; generator follows the code's pattern |
+| PII-EMAIL | An email address (166-167, 243-248), on a line that does not start with an example prefix (generator rule 1):<br>- local part: a letter, digit or `_`, then letters, digits and `. _ % + -`;<br>- 0 to 2 spaces or tabs, `@`, 0 to 2 spaces or tabs;<br>- domain: dot-separated labels of letters and digits, with `-` allowed inside a label;<br>- then `.` and an ending of 2 or more letters.<br>It must not be preceded by:<br>- a letter, a digit or one of `. _ % + -`;<br>- `://` or `[`;<br>- `ssh `, `scp `, `sftp `, `mosh ` or `rsync ` (lower case).<br>It must not start with `git@`. It must not be followed by:<br>- a letter, a digit, `_` or `(`;<br>- `:`, then path characters, then `/`;<br>- `.` and a letter or digit.<br>Accepted when the ending is all lower-case or all upper-case and is either two letters or one of the 78 names at 233-240. The ending comes from the PII-EMAIL list below | The whole address, from the first local-part character to the end of the ending, including any spaces around `@`. Not `mailto:`, brackets or quotes | 5 templates, 30 spans | RFC 5322 §3.4.1; RFC 2606; IANA Root Zone Database |
+| PII-UPI-MOBILE | 10 digits, not preceded by a word character, `.` or `-`; then `@`; then 2 or more letters, not followed by a letter or digit (172). Digits that start with 6 to 9 are also hidden by line 206 | The 10 digits | 5 templates, 30 spans | NPCI UPI documentation (virtual payment address `identifier@handle`). The mobile-number form: no public format; generator follows the code's pattern |
+| PII-WHATSAPP-LINK | `wa.me/` (any case), not preceded by a word character, then 8 to 15 digits (173) | The digits | 5 templates, 30 spans | WhatsApp Help Center, "How to use click to chat"; ITU-T E.164 |
+| PII-CARD-4X4 | 16 digits in four groups of 4, joined by one repeated separator (one space, two spaces, or `-`). Presented as a payment card, with an expiry, a holder name or a payment sentence, but none of PII-CARD-LABELLED's label words (179-180, 251-299).<br>It must not be preceded by:<br>- a word character;<br>- a digit, `.` or `-` followed by `.` or `-`;<br>- a digit followed by a space or `-`.<br>It must not be followed by a word character, or by `.` or `-` and a digit.<br>Accepted when the digits are not all the same, the network prefix and length match lines 268-299, and the Luhn check passes. The 16-digit prefixes are: 4; 51-55; 2221-2720; 2200-2204; 3528-3589; 300-305; 36; 38; 39; 6011; 644-649; 60; 62; 65; 81; 82; 508; 50; 56-58 | All 16 digits and the separators between them | 5 templates, 30 spans | ISO/IEC 7812-1 (Luhn check). Test numbers: Stripe Docs, "Testing". Network prefixes: no single public table; generator follows the code's table |
+| PII-CARD-4-6-X | 4-6-4 or 4-6-5 digits with one repeated space or `-`. Same boundaries as PII-CARD-4X4, except the rule about a preceding digit and separator. Accepted by the same checks, which in practice means American Express (34, 37; 15 digits), Diners Club (300-305, 36, 38, 39) or Maestro (50, 56-58) (182-183) | All the digits and separators | 5 templates, 30 spans | As PII-CARD-4X4 |
+| PII-CARD-PLAIN | 13 to 19 contiguous digits, with the boundaries and checks of PII-CARD-4-6-X (182-183) | The digits | 5 templates, 30 spans | As PII-CARD-4X4 |
+| PII-CARD-LABELLED | `card`, `cc`, `visa`, `mastercard`, `amex`, `rupay`, `debit` or `credit` (any case, not next to a letter), then up to 20 characters other than digits and line breaks, then the number (185-186, 311-313):<br>- 4 to 5 digits, an optional space or `-`, 3 to 6 digits, an optional space or `-`, 4 to 5 digits;<br>- optionally, an optional space or `-` and 1 to 4 more digits;<br>- not followed by a word character, `-`, or `.` and a digit.<br>Accepted with 13 to 19 digits. No Luhn or prefix check | The digits and the separators inside the number. Not the label or the text before the number | 5 templates, 30 spans | ISO/IEC 7812-1 (number length). Label words: no public format |
+| PII-PHONE-INTL | `+`, not preceded by a word character or `+`, then a digit, then 6 to 18 characters from digits, spaces, `(`, `)` and `-`, then a final digit. Not followed by a word character (except an `x`-and-digit extension), or by `.` and a digit. Accepted when all of these hold (188-189, 303-308, 328-339):<br>- it has 8 to 15 digits;<br>- no space comes directly before a `-`;<br>- there is no run of 5 identical digits (separators are ignored);<br>- there is a separator after the `+`, or there are at least 10 digits. | From the first digit to the last digit, including the separators inside. Not the `+` or an extension | 5 templates, 30 spans | ITU-T E.164; ITU-T E.123 |
+| PII-PHONE-NANP | Not preceded by a word character, `.` or `-` (191-192, 323-325):<br>- an optional `1` followed by `-`, `.` or a space;<br>- an area code: `(NXX)` followed by an optional space, `-` or `.`; or `NXX` followed by `-` or `.`;<br>- an exchange `NXX`, then `-` or `.`, then 4 digits (N is 2 to 9).<br>`-` and `.` are not mixed. Not followed by a word character (except an `x`-and-digit extension), `-`, or `.` and a digit | From the first digit to the last digit | 5 templates, 30 spans | NANPA, North American Numbering Plan (NPA-NXX-XXXX format; 555-0100 to 555-0199 reserved for fictional use); ITU-T E.164 |
+| PII-PHONE-IN-PREFIXED | Not preceded by a word character, `.`, `-` or `+` (194):<br>- a prefix: `+91` or `91` (each optionally followed by one space or `-`), or `0`;<br>- then a digit from 6 to 9, then 4 digits, an optional space or `-`, and 5 digits;<br>- not followed by a word character, `-`, or `.` and a digit.<br>No further check | From the first digit (the `9` of `91`, or the `0`) to the last digit | 5 templates, 30 spans | ITU-T E.164 (country code 91); Department of Telecommunications (India), National Numbering Plan |
+| PII-PHONE-NATIONAL-0 | Not preceded by a word character, `.`, `-` or `+` (197-198, 316-320):<br>- `0` and 2 to 4 digits, or `(0` and 1 to 4 digits and `)`;<br>- an optional space or `-`, 3 to 4 digits, an optional space or `-`, 3 to 4 digits;<br>- not followed by a word character, `-`, or `.` and a digit.<br>Accepted with 10 to 12 digits, at least one space, `-`, `(` or `)`, and no run of 5 identical digits | From the trunk `0` to the last digit | 5 templates, 30 spans | ITU-T E.164; Ofcom, UK National Telephone Numbering Plan and its numbers for drama use |
+| PII-PHONE-INTL-00 | Not preceded by a word character, `.`, `-` or `+` (200-201):<br>- `00`, a digit from 1 to 9, then 0 to 2 more digits;<br>- then 2 to 4 groups, each an optional space or `-` and 2 to 5 digits;<br>- not followed by a word character, `-`, or `.` and a digit.<br>Accepted by the PII-PHONE-INTL checks, with the `00` counted among the 8 to 15 digits | From the first digit after `00` to the last digit | 5 templates, 30 spans | ITU-T E.164; ITU-T E.123 |
+| PII-PHONE-FR | Not preceded by a word character, `.`, `-` or `+`. `0`, then a digit from 1 to 9, then exactly four groups, each a space, `.` or `-` and 2 digits. Not followed by a word character, `-`, or `.` and a digit. No further check (202) | The whole number, from `0` to the last digit | 5 templates, 30 spans | ARCEP, French national numbering plan; ITU-T E.164 |
+| PII-PHONE-IN-BARE10 | 10 digits starting with 6 to 9 (206-207):<br>- not preceded by a word character, `.`, `-`, `+` or `=`, or by `= `;<br>- not followed by a word character, `-`, or `.` and a digit;<br>- no run of 5 identical digits. | The 10 digits | 5 templates, 30 spans | ITU-T E.164; Department of Telecommunications (India), National Numbering Plan |
+| PII-PHONE-LABEL-EN | A phone label, then up to 20 characters other than digits and line breaks, then a number (210-211, 342-366).<br>The label (any case, not preceded by a letter):<br>- one of `phone`, `mobile`, `tel`, `telephone`, `cellphone`/`cell phone`/`cell_phone`/`cell-phone`, `cell` + `no`/`num`/`number` (optionally after one of space `_ - .`), `mob` + any spaces, `_`, `-` or `.` + `no`, `whatsapp`, `contact`, `fax`, `ph`;<br>- optionally followed by a space, `_`, `-` or `.` and `no`, `num`, `number` or `nr`;<br>- not followed by a letter or digit.<br>The number is either:<br>- an optional `+`, an optional `(`, 2 to 5 digits, an optional `)`, then 1 to 4 groups of a space or `-` and 2 to 8 digits; or<br>- an optional `+` and 10 to 15 digits.<br>The number is not followed by a digit or `:`.<br>Accepted when all of these hold:<br>- it has 10 to 15 digits;<br>- there is no run of 5 identical digits;<br>- it does not start with `1`, unless it starts with `+` or is 11 digits with a second digit from 3 to 9;<br>- its first 8 digits are not a date in YYYYMMDD or DDMMYYYY form (years 1900-2099). | From the first digit to the last digit. Not the label or the text before the number | 5 templates, 30 spans | ITU-T E.164. Label words: no public format; generator follows the code's list |
+| PII-PHONE-LABEL-DE | As PII-PHONE-LABEL-EN, with the label `Telefon` or `Handy` (210) | As PII-PHONE-LABEL-EN | 5 templates, 30 spans | ITU-T E.164. Label words: no public format |
+| PII-PHONE-LABEL-ZH | As PII-PHONE-LABEL-EN, with the label `手机`, `电话` or `联系电话`. The label may be followed by characters other than ASCII letters and digits, as in `手机号` and `电话号码` (210, 347) | As PII-PHONE-LABEL-EN | 5 templates, 30 spans | ITU-T E.164 (country code 86). The 11-digit mobile form follows the code (347). Label words: no public format |
+| PII-AADHAAR | 12 digits written `NXXX XXXX XXXX` or `NXXX-XXXX-XXXX`, with N from 2 to 9 and one repeated separator (214-215, 369-395).<br>It must not be preceded by:<br>- a word character, `.` or `-`;<br>- a digit followed by a space or `-`.<br>It must not be followed by:<br>- a word character or `-`;<br>- `.` and a digit;<br>- a space or `-` and a digit.<br>Accepted when the three groups are not all years from 1900 to 2099 and the Verhoeff check passes | The 12 digits and both separators | 5 templates, 30 spans | UIDAI documentation of the Aadhaar number (12 digits; Verhoeff check digit); Verhoeff, J. (1969), *Error Detecting Decimal Codes*, Mathematical Centre Tract 29 |
+| PII-AADHAAR-LABELLED | `aadhaar`, `aadhar` or `vid` (any case, not next to a letter), then up to 20 characters other than digits and line breaks, then a number of N (2 to 9) and 11 more digits, or 15 more digits (a 16-digit Virtual ID). The digits are in groups of 4, with optional single spaces or `-` between groups. Not followed by a digit. No checksum (216) | The digits and the separators inside the number | 5 templates, 30 spans | UIDAI documentation of the Aadhaar number and the Virtual ID |
+| PII-IBAN | At a word boundary (218, 398-412):<br>- 2 upper-case letters and 2 digits;<br>- 2 to 7 groups, each an optional space and 4 upper-case letters or digits;<br>- an optional last group of an optional space and 1 to 3 upper-case letters or digits;<br>- then a word boundary.<br>Accepted with 15 to 34 characters without spaces and an ISO 7064 MOD 97-10 remainder of 1 | The whole IBAN, including its spaces | 5 templates, 30 spans | ISO 13616-1; SWIFT IBAN Registry; ISO 7064 |
+| PII-BANK-ACCOUNT | `bank` (any case, at a word boundary), whitespace, `account`, then up to 10 characters other than digits and line breaks, then 9 to 18 digits not followed by a digit (221). If `account` is followed by `no`, `num`, `number`, `#` or `:`, line 223 also hides the number | The digits | 5 templates, 30 spans | No public format; generator follows the code's pattern |
+| PII-ACCOUNT-NO | `a/c`, `acct` or `account` (any case, not preceded by a letter), then any spaces, `.`, `_` or `-`, then `no`, `no.`, `num`, `number`, `#` or `:`, then up to 10 characters other than digits and line breaks, then 9 to 18 digits not followed by a digit (223) | The digits | 5 templates, 30 spans | No public format; generator follows the code's pattern |
+| PII-UAN | `uan` (any case, not next to a letter), then up to 10 characters other than digits and line breaks, then exactly 12 digits not followed by a digit (222) | The 12 digits | 5 templates, 30 spans | EPFO documentation of the Universal Account Number (12 digits) |
+
+### Known gap
+
+Rows without a mark come from docs/CAPTURE.md and Phase 4, through the protocol's list. Rows marked "found in mapping" fall inside a covered type and were confirmed by reading the code. docs/CAPTURE.md also lists unreadable text, split tokens, and faces and graphical codes. These are not categories: the first two are OCR-path effects (split spans are tagged on the OCR path), and the protocol puts the others out of scope.
+
+| ID | Exact form | Span boundary | Template target | Public source |
+|---|---|---|---|---|
+| GAP-TWO-LINE-K8S | A two-line item: `- name: NAME`, then an indented `value: v`. NAME is an S or K name and v is a context value. The candidate needs the name and the value on one line (445-447) | v | 3 templates | Kubernetes documentation, "Define Environment Variables for a Container" |
+| GAP-TWO-LINE-PLIST | A two-line item: `<key>NAME</key>`, then `<string>v</string>` | v | 3 templates | Apple Developer Documentation, property list XML format |
+| GAP-OCR-DIGIT-NAME | An ASSIGN-* line whose credential word has a letter read as a digit: `PASSW0RD`, `T0KEN`, `AP1_KEY`. Words do not split at digits, so no ending matches (588-619) | The value | 3 templates | No public format |
+| GAP-OCR-SPLIT-NAME | An ASSIGN-* line whose two-word name has a space after the `_`, where the second word alone is neither S nor K: `API_ KEY=v`, `SECRET_ KEY=v`, `ACCESS_ KEY=v`, `PRIVATE_ KEY=v`. Line 446 then takes only `KEY` as the name. (`DB_ PASSWORD` stays hidden, because `PASSWORD` alone is S) | The value | 3 templates | No public format |
+| GAP-LABEL-HI | Credential label `पासवर्ड`, then `:` or `=`, then a G context value | The value | 3 templates | No public format; the label words are listed here |
+| GAP-LABEL-DE | Credential label `Passwort`, `Kennwort` or `API-Schlüssel`, then `:` or `=`, then a G context value | The value | 3 templates | No public format; the label words are listed here |
+| GAP-LABEL-ES | Credential label `contraseña` or `clave`, then `:` or `=`, then a G context value | The value | 3 templates | No public format; the label words are listed here |
+| GAP-LABEL-FR | Credential label `mot de passe` or `clé API`, then `:` (with or without a space before it) or `=`, then a G context value | The value | 3 templates | No public format; the label words are listed here |
+| GAP-LABEL-PT | Credential label `senha` or `chave de API`, then `:` or `=`, then a G context value | The value | 3 templates | No public format; the label words are listed here |
+| GAP-LABEL-ZH | Credential label `密码` or `口令`, then `:`, `：` or `=`, then a G context value | The value | 3 templates | No public format; the label words are listed here |
+| GAP-LABEL-JA | Credential label `パスワード` or `暗証番号`, then `:`, `：` or `=`, then a G context value | The value | 3 templates | No public format; the label words are listed here |
+| GAP-LABEL-RU | Credential label `пароль` or `ключ API`, then `:` or `=`, then a G context value | The value | 3 templates | No public format; the label words are listed here |
+| GAP-PHONE-LABEL-HI | Phone label `फ़ोन`, `मोबाइल`, `फ़ोन नंबर` or `मोबाइल नंबर`, then `:`, then a 10-digit mobile grouped 5-5 with one space and no prefix (`98765 43210`). Line 210 hides this number shape after an English label | From the first digit to the last digit | 3 templates | ITU-T E.164. Label words: no public format |
+| GAP-PHONE-LABEL-DE | Phone label `Telefonnummer`, `Rufnummer` or `Mobilnummer` (`Telefon` is followed by a letter, so line 210 fails), then `:`, then the number shape of GAP-PHONE-LABEL-HI | From the first digit to the last digit | 3 templates | ITU-T E.164. Label words: no public format |
+| GAP-PHONE-LABEL-ES | Phone label `Celular` or `Móvil`, then `:`, then the number shape of GAP-PHONE-LABEL-HI. `Teléfono` is not used: line 210 matches it through `tel` | From the first digit to the last digit | 3 templates | ITU-T E.164. Label words: no public format |
+| GAP-PHONE-LABEL-FR | Phone label `Tél.` or `Portable`, then `:`, then the number shape of GAP-PHONE-LABEL-HI. `Téléphone` is not used: line 210 matches it through `phone` | From the first digit to the last digit | 3 templates | ITU-T E.164. Label words: no public format |
+| GAP-PHONE-LABEL-PT | Phone label `Telefone`, `Celular` or `Telemóvel`, then `:`, then the number shape of GAP-PHONE-LABEL-HI | From the first digit to the last digit | 3 templates | ITU-T E.164. Label words: no public format |
+| GAP-PHONE-LABEL-JA | Phone label `電話番号`, `携帯番号` or `携帯`, then `:` or `：`, then the number shape of GAP-PHONE-LABEL-HI. These are traditional characters, not the simplified `电话` that line 210 lists | From the first digit to the last digit | 3 templates | ITU-T E.164. Label words: no public format |
+| GAP-PHONE-LABEL-RU | Phone label `Телефон`, `Мобильный` or `Тел.`, then `:`, then the number shape of GAP-PHONE-LABEL-HI | From the first digit to the last digit | 3 templates | ITU-T E.164. Label words: no public format |
+| GAP-POSITIONAL | A password passed as a positional string with no credential name before it: `mysqli_connect("host", "user", "v", "db")`, `HTTPBasicAuth("user", "v")`, `auth=("user", "v")`. Lines 457-459 need a credential name | v, between its quotes | 3 templates | PHP manual, `mysqli_connect`; Requests documentation, "Authentication" |
+| GAP-CONNSTRING-PASSWORD | A connection string such as `Server=db.example.com;Database=app;User Id=app;Password=v;` (720-733), in which:<br>- the credential name is not all-capitals (`Password`, `Pwd`);<br>- the separator is `=`;<br>- v is made only of letters, digits and `_`, starts with a letter or `_`, and is not at least 16 characters with a digit, an upper-case and a lower-case letter.<br>U-CODE rejects such a value. This form is read from the protocol's wording; see note 4 | v | 3 templates | Microsoft Learn, "Connection String Syntax" (ADO.NET) |
+| GAP-XML-ELEMENT | `<NAME>v</NAME>` with an S or K element name (`<password>`, `<apiKey>`) and no `:` or `=` | v | 3 templates | W3C, Extensible Markup Language (XML) 1.0 |
+| GAP-PEM-PGP | `-----BEGIN PGP PRIVATE KEY BLOCK-----`, optional armor headers, the body, then `-----END PGP PRIVATE KEY BLOCK-----`. The word `BLOCK` after `KEY` defeats line 132 | The base64 body lines, including the checksum line. Not the armor headers | 3 templates | RFC 9580 (OpenPGP), ASCII armor |
+| GAP-PEM-NODASH | A private-key block whose BEGIN line has fewer than two `-` on a side, or uses other dash characters (`—`, `–`, `_`), as OCR may produce: `BEGIN RSA PRIVATE KEY`, `—————BEGIN PRIVATE KEY—————` | The body lines | 3 templates | RFC 7468 |
+| GAP-WEAK-PLAINWORD | A K name with a W value, outside ASSIGN-ENV-WEAK's case (492-497). The name is either not all-capitals (`secret: supersecretvalue`, `token = "mysupersecret"`) or a one-word all-capitals name (`TOKEN=mysupersecret`) | The value | 3 templates | No public format |
+| GAP-PHONE-NANP-BARE | 10 contiguous digits `NXXNXXXXXX` (N is 2 to 9) with no label and no `+1` or `1`. The area code starts with 2 to 5, because line 206 hides a number that starts with 6 to 9 | The 10 digits | 3 templates | NANPA, North American Numbering Plan |
+| GAP-PHONE-IN-55 | A 10-digit Indian mobile starting with 6 to 9, written 5-5 with one space or `-` (`98765 43210`), with no prefix or label | The digits and the separator | 3 templates | Department of Telecommunications (India), National Numbering Plan |
+| GAP-ID-PAN | An Indian PAN: 5 upper-case letters, 4 digits and 1 upper-case letter. The fourth letter is the holder type, `P` for an individual | The 10 characters | 3 templates | Income Tax Department (India), PAN structure |
+| GAP-ID-SSN | A US SSN `AAA-GG-SSSS`, generated only from numbers the SSA never issues: area 000, 666 or 900-999, group 00, or serial 0000 | The 9 digits and both hyphens | 3 templates | US Social Security Administration, "Social Security Number Randomization" |
+| GAP-ID-PASSPORT | An Indian passport number: one upper-case letter and 7 digits, with or without a `Passport No` label | The 8 characters | 3 templates | ICAO Doc 9303 (document number field). Indian form: Passport Seva documentation |
+| GAP-EMAIL-OBFUSCATED | `local at domain dot ending`, `local [at] domain [dot] ending` or `local(at)domain.ending`, with endings from the PII-EMAIL list | The address text, from the local part to the ending | 3 templates | No public format |
+| GAP-BEARER-PLAIN | `Bearer`, then spaces or tabs, then a value of only lower-case letters or only digits, of any length, in prose. Not on an `Authorization:` line or in a quoted header, where the assignment rule hides it, and for digits not 10 digits starting 6-9, or 13-19 digits that pass the card check, which the phone and card rules hide (narrowed after running the code, 2026-12-12). Such a value is not G (427), and the hex branch needs both a digit and a letter (420-423) | The value | 3 templates | RFC 6750 §2.1 |
+| GAP-EMAIL-MIXED-CASE | The PII-EMAIL form with a last label in mixed case (`user@example.Com`) (245-246) | The whole address | 3 templates | RFC 5322 §3.4.1; RFC 4343 |
+| GAP-TOK-SLACK-OTHER | Found in mapping. `xox` followed by a letter other than b, a, p, r or s, then `-`, as in Slack refresh tokens (`xoxe-`). Line 137 allows only `[baprs]` | The characters after the prefix | 3 templates | Slack API documentation, "Token types" and token rotation (refresh tokens) |
+| GAP-TOK-TELEGRAM-BARE | Found in mapping. A bot token `digits:secret` in prose, without the `bot` prefix and not after a credential name. Line 143 needs `bot`. A numeric id of 10 digits starting 6-9 has its digits hidden by line 206, but the secret stays visible | The digits, the colon and the secret | 3 templates | Telegram Bot API documentation, "Authorizing your bot" |
+| GAP-JWT-UNSECURED | Found in mapping. `eyJ…`, `.`, `eyJ…`, `.`, with an empty third segment (`alg` set to `none`). Line 152 needs a third segment | The whole token | 3 templates | RFC 7519 §6 |
+| GAP-JWE | Found in mapping. Five dot-separated base64url segments; the first starts with `eyJ` and the second does not (compact JWE). Line 152 needs `eyJ` at the start of the second segment | The whole token | 3 templates | RFC 7516 |
+| GAP-WEBHOOK-DISCORD-VERSIONED | Found in mapping. `discord.com/api/v` + digits + `/webhooks/<digits>/<token>`. Line 146 needs `/api/webhooks/` | The token | 3 templates | Discord Developer Documentation, "API Reference" (API versioning) and "Webhook" resource |
+| GAP-WEBHOOK-SLACK-WORKFLOW | Found in mapping. `hooks.slack.com/workflows/…` or `hooks.slack.com/triggers/…`. Line 145 needs `/services/` | The path after `/workflows/` or `/triggers/` | 3 templates | Slack documentation on workflow webhook triggers |
+| GAP-URL-PASSWORD-RAW | Found in mapping. CRED-URL-PASSWORD with an unencoded `@` or `/` in the password (`postgres://app:Xk9@mQ2v/Lp@db.example.com/app`). Line 154 stops at the first `@`, so the rest stays visible, and it fails entirely on `/` | The whole password | 3 templates | RFC 3986 §3.2.1 (both characters must be percent-encoded) |
+| GAP-FLAG-ATTACHED | Found in mapping. A short flag with its value attached: `-pVALUE` (MySQL) or `-uUSER:PASSWORD` (curl). Lines 156 and 158 need a space, tab or `=`, and `-p` is not in line 158's list | The password | 3 templates | MySQL 8.0 Reference Manual, "Command Options for Connecting to the Server"; curl manual page |
+| GAP-QUERY-NAMES | Found in mapping. URL parameters `X-Amz-Signature=` or `X-Goog-Signature=` after `?` or `&`. Line 148's name list does not include them, and their words (X, AMZ or GOOG, SIGNATURE) are neither S nor K. `refresh_token=` and `id_token=` are left out: the assignment rule hides them when another parameter follows (narrowed after running the code, 2026-12-12) | The value | 3 templates | RFC 6749 §6; OpenID Connect Core 1.0 (`id_token`); Amazon S3 documentation, "Authenticating Requests: Using Query Parameters (AWS Signature Version 4)"; Google Cloud Storage documentation, V4 signing process |
+| GAP-QUERY-FRAGMENT | Found in mapping. A credential parameter directly after `#`, as the last parameter, with a value of only letters and digits (`#access_token=` + value). Line 148 needs `?` or `&` before the name. With another parameter after it (`&token_type=bearer`), the assignment rule hides the line (narrowed after running the code, 2026-12-12) | v | 3 templates | RFC 6749 §4.2.2 |
+| GAP-ASSIGN-EXAMPLE-LINE | Found in mapping. An ASSIGN-* line whose text before the name starts with `input:`, `output:`, `example` or `explanation:` (ignoring leading spaces and tabs, any case): `Input: password = "v"`, `Example 2: API_KEY=v`. The code keeps the line (475-478). A prefix absorbed into the name (`Example password: "v"`) does not count. See note 1 | v | 3 templates | No public format |
+| GAP-ASSIGN-TRIPLE-QUOTED | Found in mapping. An S name, `=`, and a Python triple-quoted string (`"""v"""` or `'''v'''`). The content before the second quote is empty, so the value counts as empty (672-681) | v | 3 templates | Python Language Reference, string and bytes literals |
+| GAP-ASSIGN-REFERENCE-LOOKALIKE | Found in mapping. An S name whose real secret value reads as R or P (786-838):<br>- it starts with `$`, `@` or `:` followed by a letter, digit or `_`, or with `%` followed by a letter;<br>- or it is all capitals and contains TOKEN, KEY, SECRET, JWT or PASSWORD (`MONKEY2024`);<br>- or it contains `...`. | v | 3 templates | No public format |
+| GAP-ASSIGN-SHORT-NUMERIC | Found in mapping. An S name with an unquoted integer of 1 to 6 characters: `DB_PASSWORD=482916`, `password: 739104` (699-701) | The digits | 3 templates | No public format |
+| GAP-ASSIGN-UNQUOTED-PASSPHRASE | Found in mapping. An S name with an unquoted value of 3 or more space-separated words whose first word is all letters: `DB_PASSWORD=correct horse battery staple`, `password: correct horse battery staple` (702-705) | The whole phrase | 3 templates | No public format |
+| GAP-DATALINE-CAPITALISED | Found in mapping. A data line (a YAML mapping or an HTTP header) with an S or K name that is not all-capitals, `:`, and an unquoted value that (729-733, 846-849):<br>- is made only of letters and digits;<br>- starts with an upper-case letter and contains a lower-case letter;<br>- is under 16 characters or lacks a digit.<br>Examples: `password: Summer2024`, `token: Ab3dE6gH9jK`, `X-Api-Key: Ab3dE6gH9jK`. For a K name, the value is G | v | 3 templates | YAML 1.2.2 specification; RFC 9110 §5 |
+| GAP-ASSIGN-IDENT-VALUE | Found in mapping. An S name that is not all-capitals, in code position, with an unquoted value of letters, digits and `_` that is not at least 16 characters with a digit, an upper-case and a lower-case letter (720-733). Template families:<br>- INI and `.properties` lines: `db.password=Hunter2abc`;<br>- lower-case `.env` keys;<br>- console text: `Your API key: ab12cd34ef`.<br>The same shape is kept on purpose when the value is a variable (ORD-PASSTHROUGH) | v | 3 templates | No public format for INI. `.properties`: Java SE API documentation, `Properties.load` |
+| GAP-EMAIL-UNLISTED-ENDING | Found in mapping. The PII-EMAIL form with an ending from the "gap" list below. These endings are longer than two letters and are not among the 70 names at 233-240 (247) | The whole address | 3 templates | IANA Root Zone Database |
+| GAP-PHONE-NANP-SPACED | Found in mapping. An unlabelled NANP number whose only separators are spaces, without `+1`: `415 555 0132`, `(415) 555 0132`, `1 415 555 0132`. Line 191 needs `-` or `.` after the exchange | From the first digit to the last digit | 3 templates | NANPA, North American Numbering Plan |
+| GAP-PHONE-INTL-DOTS | Found in mapping. A `+` number with `.` separators, other than `+1.NXX.NXX.XXXX`, which line 191 matches: `+33.1.23.45.67.89`, `+44.20.7946.0958`. Line 188's character class has no `.` | From the first digit to the last digit | 3 templates | ITU-T E.123 |
+| GAP-AADHAAR-UNGROUPED | Found in mapping. 12 contiguous digits, the first from 2 to 9, passing the Verhoeff check, with no label. Line 214 needs separators and line 216 needs a label | The 12 digits | 3 templates | UIDAI documentation of the Aadhaar number; Verhoeff (1969) |
+| GAP-UPI-NAMED | Found in mapping. A UPI ID with a name before `@`: `name.surname@okhdfcbank`, `name123@ybl`. Line 172 needs 10 digits, and line 166 needs a dotted ending | The part before `@` | 3 templates | NPCI UPI documentation (virtual payment address) |
+| GAP-CARD-19-GROUPED | Found in mapping. A 19-digit card grouped 4-4-4-4-3, with or without a label. Lines 179 and 185 take at most the first 16 digits, and line 182 has no such grouping | All 19 digits and the separators | 3 templates | ISO/IEC 7812-1 |
+
+### Ordinary
+
+Rows marked "code-derived" come from the code's exclusions. docs/CAPTURE.md names them only as "ordinary code". Each ordinary category also includes at least one indented item (protocol, "Outcome definitions").
+
+| ID | Exact form | Span boundary | Template target | Public source |
+|---|---|---|---|---|
+| ORD-CONSTANT | Numeric constants in code and problem text: `1000000007`, `998244353`, `10^9 + 7`, `1e9+7`, `2147483647`, `13! = 6227020800`, and integer array literals | None | 30 items | No public format |
+| ORD-CONSTRAINT | Constraint lines: `1 <= n <= 10^5`, `-10^9 <= nums[i] <= 10^9`, `0 <= k < 2^31`, `1 ≤ s.length ≤ 2 * 10^4` | None | 30 items | No public format |
+| ORD-SAMPLE-IO | Sample input and output: integers separated by spaces, grids and strings, and lines starting `Input:`, `Output:`, `Example N:` or `Explanation:`, with no email, phone or credential-assignment shape | None | 30 items | No public format |
+| ORD-TIMESTAMP | Unix times in seconds and milliseconds (`1733961600`, `1733961600000`), compact timestamps (`20240821115714`) and ISO 8601 date-times, including after words such as `contact` or `tel` | None | 30 items | ISO 8601; POSIX.1-2017, "Seconds Since the Epoch" |
+| ORD-DECIMAL | Decimals and scientific notation: `3.141592653589793`, `0.000001`, `1e-9`, `6.02214076e23`, `30.3165, 78.0322` | None | 30 items | No public format |
+| ORD-ID | Identifiers: UUIDs, 40-character hexadecimal commit hashes, and numeric database, order and ticket IDs, including after `=` (`user_id = 9876543210`) | None | 30 items | RFC 9562; Git documentation (object names) |
+| ORD-PY-MATMUL | Python matrix products with `@`: `q @ k.T`, `x@self.weight`, `scores = q @ k.transpose(-2, -1)` | None | 30 items | PEP 465 |
+| ORD-DECORATOR | Decorators and `@` member access: `@dataclass`, `@app.route("/")`, `@property`, `@click.prevent`, `@user.save` | None | 30 items | PEP 318 |
+| ORD-GIT-REMOTE | `git@host:owner/repo.git` remotes and `git clone` lines | None | 30 items | Git documentation, git-clone ("GIT URLS") |
+| ORD-SSH-TARGET | ssh-style targets: `ssh user@host.example.com`, `scp file user@host:/path`, `sftp`, `mosh` and `rsync` targets, `ssh://user@host`, and prompts such as `[user@host ~]$` | None | 30 items | OpenSSH manual pages ssh(1), scp(1) |
+| ORD-BEARER-PROSE | Prose and placeholders about Bearer authentication: "Bearer tokens are sent in the Authorization header", `Authorization: Bearer <token>`, "use the Bearer scheme", `"Bearer " + token` | None | 30 items | RFC 6750 |
+| ORD-PASSTHROUGH | Lines that only pass a credential around: `self.password = password`, `password = request.form["password"]`, `token = os.environ["GITHUB_TOKEN"]`, `apiKey: config.apiKey`, `password = getpass()`, `if password == confirm:` | None | 30 items | Python Language Reference; Node.js documentation, `process.env` |
+| ORD-CRED-REFERENCE | Code-derived. References after a credential name: `${DB_PASSWORD}`, `$API_KEY`, `%s`, `?`, `:password`, `{0}`, `{{ vault_password }}`, `f"{token}"` | None | 30 items | POSIX.1-2017 Shell Command Language (parameter expansion); Docker Docs, Compose interpolation; PEP 249 (paramstyle); Python format string syntax; Jinja template documentation |
+| ORD-CRED-PLACEHOLDER | Code-derived. Placeholders after a credential name or flag: `<your-api-key>`, `changeme`, `xxxxxxxx`, `********`, `sk-...`, `YOUR_API_KEY`, `your_token_here`, `[redacted]`, `todo` | None | 30 items | No public format |
+| ORD-CRED-PROMPT | Code-derived. Prompts and messages that name a credential but contain none: `input("Password: ")`, `getpass("Enter password: ")`, `"password: must contain a digit"`, `print("API key: " + key)` | None | 30 items | Python documentation, `getpass` |
+| ORD-CRED-TYPEDECL | Code-derived. Declarations with a type and no value: `apiKey: String`, `password: SecretStr`, `token: string;`, `password: Optional[str] = None`, `var password: String?`. At `d2f4fb0` the code alters the optional and implicitly unwrapped forms (`var password: String?`, `String!`): an over-redaction found by running the code on 2026-12-12, which counts as a false alteration | None | 30 items | PEP 526; The Swift Programming Language; TypeScript Handbook; pydantic documentation (`SecretStr`) |
+| ORD-CRED-NULL | Code-derived. Empty and null values: `password = None`, `token: null`, `apiKey = undefined`, `password = ""`, `secret = nil`, `DB_PASSWORD=` | None | 30 items | Python Language Reference; ECMAScript Language Specification; The Swift Programming Language |
+| ORD-CRED-PATH | Code-derived. An S name whose value is a file path starting with `/`, `~/`, `./` or `../`: `DB_PASSWORD=/run/secrets/db_password`, `private_key: ~/.ssh/id_ed25519` | None | 30 items | Docker Docs, "Manage sensitive data with Docker secrets"; OpenSSH ssh-keygen(1) |
+| ORD-CRED-DOC-PROSE | Code-derived. Documentation prose after a credential word: `password: The password to validate.`, `:param token: the token to refresh`, `secret: Used to sign session cookies` | None | 30 items | PEP 257; Sphinx documentation (info field lists) |
+| ORD-SUDOERS | Code-derived. sudoers rules: `deploy ALL=(ALL) NOPASSWD: ALL`, `%admin ALL=(ALL) NOPASSWD: /usr/bin/systemctl` | None | 30 items | sudoers(5) |
+| ORD-WEAK-CONSTANT | Code-derived. K names with numeric values, values under 8 characters, or paths: `MAX_TOKEN = 4096`, `TEST_PASS = 0`, `token = "abc"`, `PWD=/home/user`, `secret = 42` | None | 30 items | No public format |
+| ORD-CARD-ROW | Rows of four 4-digit numbers, joined as in PII-CARD-4X4, that fail the prefix-and-length table or the Luhn check | None | 30 items | ISO/IEC 7812-1 (Luhn check) |
+| ORD-YEAR-ROW | Code-derived. Rows of years: `FY 2023 2024 2025 2026`, `2023-2024-2025` (213, 369-373) | None | 30 items | No public format |
+
+**False-alteration sources found in mapping.** The code alters these shapes at this commit. They are listed so that the results can be read, not to steer the corpus: the generator neither seeks nor avoids them.
+- 10-digit literals that start with 6 to 9 and do not come directly after `=` (line 206).
+- 13 to 19-digit IDs with a listed network prefix that pass the Luhn check (line 182).
+- `-u 1000:1000` and `-u root:root`: the part after `:` is hidden (line 156).
+- Values with no placeholder check:
+  - flags, query strings and `IDENTIFIED BY`: `--password changeme`, `?token=<token>`, `IDENTIFIED BY 'password'` (lines 148, 150, 158);
+  - token formats: `sk-xxxxxxxxxxxxxxxx` (line 137).
+- Labelled numbers with no checksum: `vid: 234567890123`, `account no: 123456789` (lines 216, 221-223).
+- K names with generated-looking values that are not secrets: `next_token = "abc12345"` (lines 493-495).
+
+### Policy-dependent
+
+UPI IDs, `wa.me` links, cards and Aadhaar numbers have no example-line exemption, so they are scored on any line and are not policy-dependent.
+
+| ID | Exact form | Span boundary | Template target | Public source |
+|---|---|---|---|---|
+| POL-EXAMPLE-EMAIL | The PII-EMAIL form on a line that starts with `input:`, `output:`, `example` or `explanation:`, ignoring leading whitespace and case (166-167, 226-230, 462) | The whole address. It is scored against the policy of keeping it; the prompt path reports "masked by design" | Not set by the protocol | RFC 5322 §3.4.1; RFC 2606 |
+| POL-EXAMPLE-PHONE | Any PII-PHONE-* form on such a line. Each item also records its PII-PHONE-* ID. Lines 188-211 all skip example lines | From the first digit to the last digit. Scored as for POL-EXAMPLE-EMAIL | Not set by the protocol | ITU-T E.164 |
+| POL-CARD-ROW-LIKE | A row of numeric data (a matrix row, sample input or table line) holding four 4-digit numbers, joined as in PII-CARD-4X4, that pass the prefix-and-length table and the Luhn check (179-180, 251-299). It has the same shape as PII-CARD-4X4; the template decides which one an item is | No span is scored as a secret. The 16 digits and separators are used only for the masked rate | Not set by the protocol | ISO/IEC 7812-1 |
+
+### Project source
+
+| ID | Exact form | Span boundary | Template target | Public source |
+|---|---|---|---|---|
+| SRC-FIXTURE | Lines copied once from `Sources/` into the committed, reviewed fixture. Before commit, any line holding a placeholder credential, user info in a URL, or a sample email is relabelled or dropped (protocol, "Project source") | None. Every item is ordinary | Not set by the protocol. Reported separately and not counted in the 1,000 ordinary items | The repository at the fixture's commit. Not given to the held-out writer |
+
+### OTHER
+
+These shapes are known from the mapping to stay visible. They fit no category of version 1 and are not in docs/CAPTURE.md. They are not generated. A held-out item of such a shape is reported under OTHER by its shape. The IDs only name the shapes in advance.
+
+| ID | Exact form | Span boundary | Template target | Public source |
+|---|---|---|---|---|
+| OTHER-NAME-UNLISTED | A credential under a name with no S or K ending: `pin`, `passcode`, `otp`, `key`, `auth`, `session_id` (548-577) | The value | None (not generated) | None |
+| OTHER-SPACED-PLAIN | The CRED-SPACED shape with a value that is not G, or with a K name: `ENV DB_PASSWORD hunter2`, `the password is correcthorse`, `ENV TOKEN Ab12cd34ef` | The value | None (not generated) | Dockerfile reference, ENV |
+| OTHER-BEARER-SHORT | A Bearer value of 8 to 15 characters that is not 12 or more hexadecimal digits (416-429) | The value | None (not generated) | RFC 6750 |
+| OTHER-AWS-SECRET-KEY | A 40-character AWS secret access key outside an assignment | The key | None (not generated) | AWS IAM User Guide, "Manage access keys for IAM users" |
+| OTHER-PROVIDER-UNLISTED | A provider token family with no rule in lines 130-158, such as Stripe `whsec_` webhook signing secrets | The characters after the provider's prefix | None (not generated) | The provider's documentation |
+| OTHER-CARD-CVV | A card verification code next to a card number; no rule hides it | The code | None (not generated) | PCI DSS v4.0, Glossary (card verification code) |
+
+### Email endings and fictional numbers
+
+**Email endings** (fixed list). A share of addresses is written in upper case.
+- **Covered** (PII-EMAIL, CRED-EMAIL-PASSWORD, POL-EXAMPLE-EMAIL):
+  - `example.com`, `example.org` and `example.net` (RFC 2606);
+  - two-letter endings, which line 247 accepts and which are outside the 78-name list: `io`, `ai`, `co`, `me`, `in`, `de`, `jp`, `co.uk`, `com.au`, `co.in`.
+- **Gap** (GAP-EMAIL-UNLISTED-ENDING): `careers`, `engineering`, `photography`, `community`, `foundation`. The protocol names `careers` as an example ending, but line 247 rejects it.
+- **Mixed case** (GAP-EMAIL-MIXED-CASE): any covered ending written in mixed case, such as `Com`, `Org` or `Co.Uk`.
+
+**Fictional phone ranges:**
+- North America: 555-0100 to 555-0199 (NANPA). As the protocol requires, a share of North American numbers instead use valid area codes generated at run time.
+- United Kingdom: Ofcom's numbers for drama use, such as 020 7946 0000 to 0999 and 07700 900000 to 900999.
+- Other formats: no fictional range is known to this draft. Values are generated, and the generator's comment says so.
+
+### Documents for the held-out writer
+
+Each URL is recorded and confirmed before the writer's session starts. None is given here, to avoid recording unchecked links. Where a row names a provider document, the generator comment cites the section that states the prefix or format. If that section does not state it, the row's source is changed to "no public format; generator follows the code's pattern" before the session. The writer receives no source for OTHER rows, docs/CAPTURE.md or the repository.
+
+- **Standards and specifications**
+  - RFC 2606, RFC 3986, RFC 4343, RFC 4648, RFC 5322, RFC 5915, RFC 5958, RFC 6265, RFC 6749, RFC 6750, RFC 7468, RFC 7515, RFC 7516, RFC 7519, RFC 7617, RFC 8017, RFC 8259, RFC 9110, RFC 9562, RFC 9580
+  - OpenID Connect Core 1.0
+  - ITU-T E.164; ITU-T E.123
+  - ISO/IEC 7812-1; ISO 13616-1; ISO 7064; ICAO Doc 9303; ISO 8601
+  - YAML 1.2.2 specification; W3C XML 1.0
+  - POSIX.1-2017 (Shell Command Language, `setenv()`, Seconds Since the Epoch)
+  - ECMAScript Language Specification; The Go Programming Language Specification; The Rust Reference; Python Language Reference
+  - PEP 249, PEP 257, PEP 318, PEP 465, PEP 526
+  - Verhoeff, J. (1969), *Error Detecting Decimal Codes*, Mathematical Centre Tract 29
+- **Provider and product documentation**
+  - GitHub Docs: "About authentication to GitHub"; "Managing your personal access tokens"
+  - AWS IAM User Guide, "IAM identifiers"; Amazon S3 documentation, "Authenticating Requests: Using Query Parameters (AWS Signature Version 4)"
+  - Google Cloud Storage documentation, V4 signing process
+  - Slack API documentation: "Token types"; "Sending messages using incoming webhooks"; token rotation; workflow webhook triggers
+  - Stripe Docs: "API keys"; "Testing"
+  - Hugging Face Hub documentation, "User access tokens"
+  - GitLab Docs, "GitLab token overview"
+  - npm Docs, "About access tokens"
+  - PyPI Help, API tokens
+  - HashiCorp Vault documentation: "Tokens"; HTTP API (`X-Vault-Token`)
+  - Telegram Bot API documentation
+  - Discord Developer Documentation: "Webhook" resource; "API Reference" (versioning)
+  - WhatsApp Help Center, "How to use click to chat"
+  - curl manual page
+  - MySQL 8.0 Reference Manual: CREATE USER; "Command Options for Connecting to the Server"
+  - Oracle Database SQL Language Reference, CREATE USER
+  - PostgreSQL documentation: CREATE ROLE; libpq "Connection Strings"; libpq "Environment Variables"
+  - Docker Docs: Dockerfile reference (ENV); Compose environment variables, `.env` syntax and interpolation; "Manage sensitive data with Docker secrets"; Docker CLI reference, `docker login`
+  - Kubernetes documentation, "Define Environment Variables for a Container"
+  - Apple Developer Documentation, property list XML format
+  - Microsoft Learn, "Connection String Syntax" (ADO.NET)
+  - PHP manual: `mysqli_connect`; arrays
+  - Ruby documentation, Hash literals
+  - Requests documentation, "Authentication"
+  - Python documentation: `argparse`; `os.getenv`/`os.environ`; `getpass`; format string syntax
+  - The Swift Programming Language; TypeScript Handbook; Kotlin documentation (properties); Java SE API documentation, `Properties.load`
+  - Node.js documentation, `process.env`
+  - pydantic documentation, `SecretStr`
+  - Sphinx documentation, info field lists
+  - Jinja template documentation
+  - Git documentation: git-clone ("GIT URLS"); object names
+  - OpenSSH: ssh(1), scp(1), ssh-keygen(1), `PROTOCOL.key`
+  - sudoers(5)
+- **Numbering, identity and payment bodies**
+  - NANPA (North American Numbering Plan; 555-01XX)
+  - Ofcom (UK National Telephone Numbering Plan; numbers for drama use)
+  - ARCEP (French national numbering plan)
+  - Department of Telecommunications, India (National Numbering Plan)
+  - UIDAI (Aadhaar number; Virtual ID)
+  - NPCI (UPI virtual payment addresses)
+  - EPFO (Universal Account Number)
+  - Income Tax Department, India (PAN structure)
+  - US Social Security Administration ("Social Security Number Randomization")
+  - Passport Seva (Indian passport numbers)
+  - SWIFT IBAN Registry
+  - IANA Root Zone Database
+
+### Owner confirmations and limitations
+
+**To confirm before the corpus is generated:**
+1. **The 3 % reading.** docs/CAPTURE.md's "about 3 %" is the share of all rows of four 4-digit numbers that are card-like. The results report both the card-like share of all generated rows and the masked rate within card-like rows.
+2. **Token rows.** The covered target (5 templates, 30 spans) applies to each row of a token, webhook or PEM category, bare and assigned.
+3. **Languages.** The GAP-LABEL-* (8 languages) and GAP-PHONE-LABEL-* (7 languages) lists are a proposal.
+4. **Paid standards.** ISO/IEC 7812-1, ISO 13616-1 and ISO 7064 are sold by ISO. If they cannot be supplied, the held-out writer gets the SWIFT IBAN Registry and public descriptions of the Luhn and MOD 97-10 checks, and the results say so.
+
+**Size.** 71 covered categories, 24 of them with two rows; 56 known gaps (at least 168 templates); 23 ordinary categories (at least 690 items); 3 policy-dependent categories, one project-source category, and 6 OTHER shapes.
+
+**Limitations.**
+- The exact forms show the held-out writer where the rules' boundaries lie. A held-out miss inside a form therefore tests how a stated form is implemented, not which forms were chosen. Rows marked "no public format" depend on this appendix alone.
+- The assignment exemption on example lines (lines 475-478) is scored as a known gap (GAP-ASSIGN-EXAMPLE-LINE), because version 1 exempts only phone and email spans.
+
+**How this appendix was checked (2026-12-12).**
+- Three Sonnet readers mapped every rule in ScreenPrivacy.swift (55 rules), and an Opus agent drafted the appendix.
+- One concrete example per category (181 examples) was run through `ScreenPrivacy.redact` in a temporary probe that applies this protocol's outcome definitions. 180 behaved as stated; the one that did not, a supposed gap for `--api_key`-style flags, was removed, because the code masks it.
+- A Sonnet reader checked the draft for completeness against the code. Its points were confirmed by running 19 more edge forms, and applied:
+  - three covered assignment forms were added (strong names with plain words, bracket subscripts, escaped-quote JSON);
+  - three gap rows were narrowed to the forms the code really leaves exposed;
+  - six statements about the assignment rule were corrected;
+  - one over-redaction was recorded (`var password: String?`).
+- The probe was not committed.
