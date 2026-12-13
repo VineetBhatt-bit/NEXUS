@@ -110,13 +110,13 @@ final class ItemCheckEdgeTests: XCTestCase {
         let mustAvoid = [
             "PII-EMAIL", "PII-PHONE-NANP", "PII-PHONE-INTL", "PII-PHONE-LABEL-EN", "PII-PHONE-LABEL-ZH",
             "GAP-EMAIL-MIXED-CASE", "GAP-EMAIL-OBFUSCATED", "GAP-EMAIL-UNLISTED-ENDING", "GAP-PHONE-IN-55",
-            "GAP-PHONE-LABEL-RU", "ASSIGN-ENV-STRONG", "ASSIGN-HEADER", "ASSIGN-YAML-WEAK", "GAP-ASSIGN-SHORT-NUMERIC",
+            "GAP-PHONE-LABEL-HI", "ASSIGN-ENV-STRONG", "ASSIGN-HEADER", "ASSIGN-YAML-WEAK", "GAP-ASSIGN-SHORT-NUMERIC",
             "GAP-ASSIGN-TRIPLE-QUOTED", "GAP-ASSIGN-REFERENCE-LOOKALIKE", "GAP-OCR-DIGIT-NAME", "GAP-OCR-SPLIT-NAME",
             "GAP-WEAK-PLAINWORD", "GAP-DATALINE-CAPITALISED"
         ]
         let free = [
             "PII-CARD-4X4", "PII-AADHAAR", "PII-IBAN", "TOK-GITHUB-CLASSIC", "TOK-BEARER", "CRED-FLAG", "CRED-QUERY",
-            "CRED-URL-PASSWORD", "GAP-LABEL-DE", "GAP-JWE", "GAP-XML-ELEMENT"
+            "CRED-URL-PASSWORD", "GAP-LABEL-HI", "GAP-JWE", "GAP-XML-ELEMENT"
         ]
         for category in mustAvoid {
             let item = markedItem("Input: ⟦k9⟧", [category])
@@ -183,11 +183,11 @@ final class ItemCheckEdgeTests: XCTestCase {
         for category in Categories.ordinary + Categories.policy {
             XCTAssertFalse(ItemChecks.holdsContextValue(category), category)
         }
-        for category in ["GAP-XML-ELEMENT", "GAP-CONNSTRING-PASSWORD", "GAP-FLAG-ATTACHED", "GAP-LABEL-ZH"] {
+        for category in ["GAP-XML-ELEMENT", "GAP-CONNSTRING-PASSWORD", "GAP-FLAG-ATTACHED", "GAP-LABEL-HI"] {
             XCTAssertTrue(ItemChecks.holdsContextValue(category), category)
         }
         for category in ["GAP-UPI-NAMED", "GAP-TOK-TELEGRAM-BARE", "GAP-WEBHOOK-SLACK-WORKFLOW", "GAP-PEM-NODASH",
-                         "GAP-EMAIL-OBFUSCATED", "GAP-PHONE-LABEL-DE", "GAP-ID-PAN"] {
+                         "GAP-EMAIL-OBFUSCATED", "GAP-PHONE-LABEL-HI", "GAP-ID-PAN"] {
             XCTAssertFalse(ItemChecks.holdsContextValue(category), category)
         }
     }
@@ -440,7 +440,7 @@ final class ItemCheckEdgeTests: XCTestCase {
             XCTAssertFalse(categoryChecks("Phone: ⟦98765 43210⟧", category), category)
             XCTAssertTrue(categoryChecks("Call ⟦98765 43210⟧", category), category)
         }
-        for category in ["PII-PHONE-LABEL-EN", "PII-PHONE-LABEL-DE", "PII-PHONE-LABEL-ZH", "GAP-PHONE-LABEL-RU"] {
+        for category in ["PII-PHONE-LABEL-EN", "PII-PHONE-LABEL-DE", "PII-PHONE-LABEL-ZH", "GAP-PHONE-LABEL-HI"] {
             XCTAssertTrue(categoryChecks("Phone: ⟦+44 20 7946 0123⟧", category), category)
         }
         for category in ["PII-CARD-4X4", "PII-CARD-4-6-X", "PII-CARD-PLAIN"] {

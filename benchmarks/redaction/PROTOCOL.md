@@ -23,6 +23,8 @@ This is milestone M2 of DEVELOPMENT_ROADMAP.md, "Next milestones". The protocol 
 - **2026-12-13, while building the generator's value classes.** A review that ran each class against Appendix A's forms found two shapes that fall inside covered forms. GAP-PHONE-INTL-DOTS now also leaves out `+NXX.NXX.XXXX`, which line 191 matches whatever the country code, and GAP-ID-SSN leaves out areas 001 to 009, whose numbers fit PII-PHONE-INTL-00. TEMPLATE_FORMAT.md was changed to match, with G's guarantee, the JWT and JWE byte sizes and the draw-order wording. The same review found two value shapes that its classes now avoid: a 19-digit card whose later group starts with `0` (its tail fits PII-PHONE-NATIONAL-0, so GAP-CARD-19-GROUPED would be fully masked), and a bare Aadhaar number starting `91` and a digit from 6 to 9 (it fits PII-PHONE-IN-PREFIXED).
 - **2026-12-13, while building the generator's item checks.** A review of the checks against this file found six places where TEMPLATE_FORMAT.md was unclear. It now says where a digit run of check 3.2 may start and end, that check 3.5 applies R without its U-CFG exception, that the ordinary-item total leaves out the project-source fixture (as "The corpus" says), that the fixture's last LF may be left out and that the held-out split takes no fixture, that the held-out split cannot be generated without the development templates, and that a skeleton keeps a literal brace doubled. No rule of this file changed.
 
+**Owner decisions before any template, 2026-12-13.** The owner confirmed decisions 2 and 3 and Appendix A's confirmations, and cut the non-English label gaps to Hindi, removing 13 known-gap categories (Appendix A, "Owner confirmations and limitations"). No template, corpus, harness or result existed, so the change is made inside version 1. From the first scoring on, categories change only in a new version ("Categories", "Changing the protocol").
+
 **Changing the protocol.** A change after the first scoring is allowed only as a new, dated version of this file, which must state three things:
 - which results its authors had already seen;
 - each definition, category, threshold or rule it changes, and why;
@@ -175,7 +177,7 @@ The statuses are:
 - **Known gap:** the gaps listed in docs/CAPTURE.md and Phase 4. Phase 4 is the superset:
   - two-line pairs (Kubernetes `- name:` / `value:`, and plist `<key>` / `<string>`), as multi-line items;
   - OCR-style misspellings (`PASSW0RD`, `API_ KEY`);
-  - non-English labels, by language ID;
+  - non-English labels, by language ID (Hindi only in version 1);
   - positional secrets (`mysqli_connect(..., "pw")`, `HTTPBasicAuth("u", "pw")`);
   - connection-string `Password=…;` values without digits in the name position;
   - XML elements;
@@ -240,7 +242,7 @@ The statuses are:
   - The development split: at least 1,000 ordinary items in all, not counting project source.
   - The held-out split: at least 1,000 ordinary items in all, or a smaller count stated in Appendix A before scoring.
 
-  "Low n" is marked by the rule in "Statistics", whatever the target. A category is never padded with near-duplicates, and no target is lowered after results are seen. The targets are proposals for the owner to confirm.
+  "Low n" is marked by the rule in "Statistics", whatever the target. A category is never padded with near-duplicates, and no target is lowered after results are seen. The owner confirmed these targets on 2026-12-13.
 
 ## OCR rendering
 
@@ -297,12 +299,14 @@ A published results file is never edited, except to correct an error; later runs
 ## Decisions for the owner
 
 1. Who writes the held-out split. *Decided 2026-12-12 by the owner: an agent session, working outside this repository as "Where it is written" says, started only after Appendix A and the template-format specification are committed. Its model is named in the results and its transcript is kept, because it shares a model family with the rules' authors.*
-2. Confirm the default that held-out templates stay private until the split is retired. The generator and the development templates are public; they hold templates and seeds, not values.
+2. Confirm the default that held-out templates stay private until the split is retired. The generator and the development templates are public; they hold templates and seeds, not values. *Confirmed 2026-12-13 by the owner.*
 3. Confirm the size targets:
    - 5 templates per covered category;
    - 3 per known gap in an ordinary split, and at least 10 in a split written to show a gap closed;
    - 30 items per ordinary category;
    - 1,000 ordinary items per split.
+
+   *Confirmed 2026-12-13 by the owner, with the token rows of Appendix A each held to the covered target.*
 4. After the first results: which gaps to fix now and which to document. A fix to a rule in a category where a held-out miss was shown retires that split (see "Retirement").
 
 ## Appendix A: categories
@@ -321,7 +325,7 @@ This appendix was written against `Sources/NexusCapture/ScreenPrivacy.swift` and
   2. Values in the CRED-* and ASSIGN-* categories, and in the gap forms built on them, come from the protocol's context generator. They are G (defined below) unless the form says otherwise.
   3. TOK-*, WEBHOOK-* and PEM-* items are generated in two ways: bare in prose, and inside an assignment line. The two are reported as separate rows. The assignment line uses a name that is neither S nor K (defined below), so that the assignment rule (lines 60-74) does not hide the line. Token-family gap items are written bare in prose.
   4. The covered target of 5 templates and 30 spans applies to each of those two rows.
-- **Label spacing.** In the GAP-LABEL-* and GAP-PHONE-LABEL-* rows, the separator directly follows the label unless the row says otherwise (GAP-LABEL-FR allows a space before `:`), and zero or one space may come between the separator and the value.
+- **Label spacing.** In the GAP-LABEL-HI and GAP-PHONE-LABEL-HI rows, the separator directly follows the label, and zero or one space may come between the separator and the value.
 - **Spans** follow "Items, spans and labels". Sometimes the code hides more than the secret: the whole line (line 72), a provider prefix, or a `+`. The span is still only the secret.
 
 ### Assignment rule: names and values
@@ -502,20 +506,7 @@ Rows without a mark come from docs/CAPTURE.md and Phase 4, through the protocol'
 | GAP-OCR-DIGIT-NAME | An ASSIGN-* line whose credential word has a letter read as a digit: `PASSW0RD`, `T0KEN`, `AP1_KEY`. Words do not split at digits, so no ending matches (588-619) | The value | 3 templates | No public format |
 | GAP-OCR-SPLIT-NAME | An ASSIGN-* line whose two-word name has a space after the `_`, where the second word alone is neither S nor K: `API_ KEY=v`, `SECRET_ KEY=v`, `ACCESS_ KEY=v`, `PRIVATE_ KEY=v`. Line 446 then takes only `KEY` as the name. (`DB_ PASSWORD` stays hidden, because `PASSWORD` alone is S) | The value | 3 templates | No public format |
 | GAP-LABEL-HI | Credential label `पासवर्ड`, then `:` or `=`, then a G context value | The value | 3 templates | No public format; the label words are listed here |
-| GAP-LABEL-DE | Credential label `Passwort`, `Kennwort` or `API-Schlüssel`, then `:` or `=`, then a G context value | The value | 3 templates | No public format; the label words are listed here |
-| GAP-LABEL-ES | Credential label `contraseña` or `clave`, then `:` or `=`, then a G context value | The value | 3 templates | No public format; the label words are listed here |
-| GAP-LABEL-FR | Credential label `mot de passe` or `clé API`, then `:` (with or without a space before it) or `=`, then a G context value | The value | 3 templates | No public format; the label words are listed here |
-| GAP-LABEL-PT | Credential label `senha` or `chave de API`, then `:` or `=`, then a G context value | The value | 3 templates | No public format; the label words are listed here |
-| GAP-LABEL-ZH | Credential label `密码` or `口令`, then `:`, `：` or `=`, then a G context value | The value | 3 templates | No public format; the label words are listed here |
-| GAP-LABEL-JA | Credential label `パスワード` or `暗証番号`, then `:`, `：` or `=`, then a G context value | The value | 3 templates | No public format; the label words are listed here |
-| GAP-LABEL-RU | Credential label `пароль` or `ключ API`, then `:` or `=`, then a G context value | The value | 3 templates | No public format; the label words are listed here |
 | GAP-PHONE-LABEL-HI | Phone label `फ़ोन`, `मोबाइल`, `फ़ोन नंबर` or `मोबाइल नंबर`, then `:`, then a 10-digit mobile grouped 5-5 with one space and no prefix (`98765 43210`). Line 210 hides this number shape after an English label | From the first digit to the last digit | 3 templates | ITU-T E.164. Label words: no public format |
-| GAP-PHONE-LABEL-DE | Phone label `Telefonnummer`, `Rufnummer` or `Mobilnummer` (`Telefon` is followed by a letter, so line 210 fails), then `:`, then the number shape of GAP-PHONE-LABEL-HI | From the first digit to the last digit | 3 templates | ITU-T E.164. Label words: no public format |
-| GAP-PHONE-LABEL-ES | Phone label `Celular` or `Móvil`, then `:`, then the number shape of GAP-PHONE-LABEL-HI. `Teléfono` is not used: line 210 matches it through `tel` | From the first digit to the last digit | 3 templates | ITU-T E.164. Label words: no public format |
-| GAP-PHONE-LABEL-FR | Phone label `Tél.` or `Portable`, then `:`, then the number shape of GAP-PHONE-LABEL-HI. `Téléphone` is not used: line 210 matches it through `phone` | From the first digit to the last digit | 3 templates | ITU-T E.164. Label words: no public format |
-| GAP-PHONE-LABEL-PT | Phone label `Telefone`, `Celular` or `Telemóvel`, then `:`, then the number shape of GAP-PHONE-LABEL-HI | From the first digit to the last digit | 3 templates | ITU-T E.164. Label words: no public format |
-| GAP-PHONE-LABEL-JA | Phone label `電話番号`, `携帯番号` or `携帯`, then `:` or `：`, then the number shape of GAP-PHONE-LABEL-HI. These are traditional characters, not the simplified `电话` that line 210 lists | From the first digit to the last digit | 3 templates | ITU-T E.164. Label words: no public format |
-| GAP-PHONE-LABEL-RU | Phone label `Телефон`, `Мобильный` or `Тел.`, then `:`, then the number shape of GAP-PHONE-LABEL-HI | From the first digit to the last digit | 3 templates | ITU-T E.164. Label words: no public format |
 | GAP-POSITIONAL | A password passed as a positional string with no credential name before it: `mysqli_connect("host", "user", "v", "db")`, `HTTPBasicAuth("user", "v")`, `auth=("user", "v")`. Lines 457-459 need a credential name | v, between its quotes | 3 templates | PHP manual, `mysqli_connect`; Requests documentation, "Authentication" |
 | GAP-CONNSTRING-PASSWORD | A connection string such as `Server=db.example.com;Database=app;User Id=app;Password=v;` (720-733), in which:<br>- the credential name is not all-capitals (`Password`, `Pwd`);<br>- the separator is `=`;<br>- v is made only of letters, digits and `_`, starts with a letter or `_`, and is not at least 16 characters with a digit, an upper-case and a lower-case letter.<br>U-CODE rejects such a value. This form is read from the protocol's wording; see note 4 | v | 3 templates | Microsoft Learn, "Connection String Syntax" (ADO.NET) |
 | GAP-XML-ELEMENT | `<NAME>v</NAME>` with an S or K element name (`<password>`, `<apiKey>`) and no `:` or `=` | v | 3 templates | W3C, Extensible Markup Language (XML) 1.0 |
@@ -645,7 +636,7 @@ Each URL is recorded and confirmed before the writer's session starts. None is g
   - RFC 2606, RFC 3986, RFC 4343, RFC 4648, RFC 5322, RFC 5915, RFC 5958, RFC 6265, RFC 6749, RFC 6750, RFC 7468, RFC 7515, RFC 7516, RFC 7519, RFC 7617, RFC 8017, RFC 8259, RFC 9110, RFC 9562, RFC 9580
   - OpenID Connect Core 1.0
   - ITU-T E.164; ITU-T E.123
-  - ISO/IEC 7812-1; ISO 13616-1; ISO 7064; ICAO Doc 9303; ISO 8601
+  - The SWIFT IBAN Registry and public descriptions of the Luhn and MOD 97-10 checks, in place of ISO/IEC 7812-1, ISO 13616-1 and ISO 7064 ("Owner confirmations and limitations"); ICAO Doc 9303; ISO 8601
   - YAML 1.2.2 specification; W3C XML 1.0
   - POSIX.1-2017 (Shell Command Language, `setenv()`, Seconds Since the Epoch)
   - ECMAScript Language Specification; The Go Programming Language Specification; The Rust Reference; Python Language Reference
@@ -701,21 +692,22 @@ Each URL is recorded and confirmed before the writer's session starts. None is g
 
 ### Owner confirmations and limitations
 
-**To confirm before the corpus is generated:**
+**Confirmed by the owner on 2026-12-13, before any template was written:**
 1. **The 3 % reading.** docs/CAPTURE.md's "about 3 %" is the share of all rows of four 4-digit numbers that are card-like. The results report both the card-like share of all generated rows and the masked rate within card-like rows.
 2. **Token rows.** The covered target (5 templates, 30 spans) applies to each row of a token, webhook or PEM category, bare and assigned.
-3. **Languages.** The GAP-LABEL-* (8 languages) and GAP-PHONE-LABEL-* (7 languages) lists are a proposal.
-4. **Paid standards.** ISO/IEC 7812-1, ISO 13616-1 and ISO 7064 are sold by ISO. If they cannot be supplied, the held-out writer gets the SWIFT IBAN Registry and public descriptions of the Luhn and MOD 97-10 checks, and the results say so.
+3. **Languages.** Hindi is the one non-English language with known-gap label categories: GAP-LABEL-HI and GAP-PHONE-LABEL-HI. English labels, and the German and Chinese phone labels the code handles (PII-PHONE-LABEL-DE and -ZH), are covered categories. The owner dropped the other proposed known gaps: credential labels in DE, ES, FR, PT, ZH, JA and RU, and phone labels in DE, ES, FR, PT, JA and RU.
+4. **Paid standards.** ISO/IEC 7812-1, ISO 13616-1 and ISO 7064 are sold by ISO and are not supplied. The held-out writer gets the SWIFT IBAN Registry and public descriptions of the Luhn and MOD 97-10 checks instead, and the results say so.
 
-**Size.** 71 covered categories, 24 of them with two rows; 56 known gaps (at least 168 templates); 23 ordinary categories (at least 690 items); 3 policy-dependent categories, one project-source category, and 6 OTHER shapes.
+**Size.** 71 covered categories, 24 of them with two rows; 43 known gaps (at least 129 templates); 23 ordinary categories (at least 690 items); 3 policy-dependent categories, one project-source category, and 6 OTHER shapes.
 
 **Limitations.**
 - The exact forms show the held-out writer where the rules' boundaries lie. A held-out miss inside a form therefore tests how a stated form is implemented, not which forms were chosen. Rows marked "no public format" depend on this appendix alone.
 - The assignment exemption on example lines (lines 475-478) is scored as a known gap (GAP-ASSIGN-EXAMPLE-LINE), because version 1 exempts only phone and email spans.
+- Credential labels in languages other than English and Hindi, and phone labels in languages other than English, Hindi, German and Chinese, are not measured in version 1. They remain known leaks (docs/CAPTURE.md), and the results claim nothing about them.
 
 **How this appendix was checked (2026-12-12).**
 - Three Sonnet readers mapped every rule in ScreenPrivacy.swift (55 rules), and an Opus agent drafted the appendix.
-- One concrete example per category (181 examples) was run through `ScreenPrivacy.redact` in a temporary probe that applies this protocol's outcome definitions. 180 behaved as stated; the one that did not, a supposed gap for `--api_key`-style flags, was removed, because the code masks it.
+- One concrete example per category (181 examples) was run through `ScreenPrivacy.redact` in a temporary probe that applies this protocol's outcome definitions. 180 behaved as stated (13 of those categories, the non-Hindi label gaps, were dropped on 2026-12-13); the one that did not, a supposed gap for `--api_key`-style flags, was removed, because the code masks it.
 - A Sonnet reader checked the draft for completeness against the code. Its points were confirmed by running 19 more edge forms, and applied:
   - three covered assignment forms were added (strong names with plain words, bracket subscripts, escaped-quote JSON);
   - three gap rows were narrowed to the forms the code really leaves exposed;

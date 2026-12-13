@@ -113,8 +113,7 @@ enum PhoneFormat: String, CaseIterable, Equatable {
             if style == "hyphen" {
                 return ["GAP-PHONE-IN-55"]
             }
-            let languages = ["HI", "DE", "ES", "FR", "PT", "JA", "RU"]
-            return ["GAP-PHONE-IN-55"] + languages.map { "GAP-PHONE-LABEL-\($0)" }
+            return ["GAP-PHONE-IN-55", "GAP-PHONE-LABEL-HI"]
         }
     }
 }

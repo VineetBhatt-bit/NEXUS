@@ -269,7 +269,7 @@ final class TemplateItemTests: XCTestCase {
     func testASpanMayNotStartOrEndWithWhitespace() {
         let bad = [
             "A=⟦ {G:8}⟧", "A=⟦{G:8} ⟧", "A=⟦{G:8}\t⟧", "A=⟦\n{G:8}⟧", "A=⟦{G:8}\n⟧", "A=⟦{CHOICE: a|b}{G:8}⟧",
-            "A=⟦{G:8}{CHOICE:a |b}⟧", "A=⟦{CAT:GAP-LABEL-DE} {G:8}⟧ B=⟦{G:8}⟧"
+            "A=⟦{G:8}{CHOICE:a |b}⟧", "A=⟦{CAT:GAP-LABEL-HI} {G:8}⟧ B=⟦{G:8}⟧"
         ]
         for text in bad {
             assertOnlyError(.spanEdgeWhitespace, secret(text))
@@ -300,7 +300,7 @@ final class TemplateItemTests: XCTestCase {
         assertOnlyError(.tagCategory, secret("A=⟦{CAT:NOPE}{G:8}⟧ B=⟦{G:8}⟧"))
         assertOnlyError(.tagCategory, secret("A=⟦{CAT:TOK-JWT}{JWT}⟧ B=⟦{G:8}⟧"))
         assertClean([T.line("TOK-BEARER", "Bearer ⟦{G:16}⟧ then ⟦{CAT:TOK-JWT}{JWT}⟧", row: "bare")])
-        assertClean(secret("A=⟦{CAT:GAP-LABEL-DE}{G:8}⟧ B=⟦{G:8}⟧"))
+        assertClean(secret("A=⟦{CAT:GAP-LABEL-HI}{G:8}⟧ B=⟦{G:8}⟧"))
         // A row given with a wrong value still counts as given, so the mistake is reported once.
         assertOnlyError(.rowValue, [T.line("TOK-BEARER", "Bearer ⟦{G:16}⟧ then ⟦{CAT:TOK-JWT}{JWT}⟧", row: "x")])
     }
@@ -309,7 +309,7 @@ final class TemplateItemTests: XCTestCase {
 
     func testASecretTemplateNeedsAnUntaggedSpan() {
         assertOnlyError(.spanRequirement, secret("export DB_PASSWORD={G:12}"))
-        assertOnlyError(.spanRequirement, secret("A=⟦{CAT:GAP-LABEL-DE}{G:8}⟧"))
+        assertOnlyError(.spanRequirement, secret("A=⟦{CAT:GAP-LABEL-HI}{G:8}⟧"))
     }
 
     func testAnOrdinaryTemplateHasNoSpan() {
@@ -379,7 +379,7 @@ final class TemplateItemTests: XCTestCase {
     }
 
     func testEveryPhoneFormatIsAllowedOnlyInItsCategories() {
-        let labelGaps = ["HI", "DE", "ES", "FR", "PT", "JA", "RU"].map { "GAP-PHONE-LABEL-\($0)" }
+        let labelGaps = ["GAP-PHONE-LABEL-HI"]
         let table: [(placeholder: String, allowed: [String])] = [
             ("PHONE:INTL", ["PII-PHONE-INTL"]),
             ("PHONE:INTL:short", ["PII-PHONE-INTL"]),

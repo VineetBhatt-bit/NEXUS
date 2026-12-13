@@ -65,7 +65,7 @@ final class ItemCheckTests: XCTestCase {
     // MARK: - 3. Context values
 
     func testContextValueCategories() {
-        for category in ["CRED-FLAG", "ASSIGN-ENV-STRONG", "TOK-BEARER", "GAP-LABEL-DE", "GAP-ASSIGN-SHORT-NUMERIC"] {
+        for category in ["CRED-FLAG", "ASSIGN-ENV-STRONG", "TOK-BEARER", "GAP-LABEL-HI", "GAP-ASSIGN-SHORT-NUMERIC"] {
             XCTAssertTrue(ItemChecks.holdsContextValue(category), category)
         }
         for category in ["GAP-PHONE-IN-55", "GAP-JWE", "GAP-ID-SSN", "TOK-GITHUB-CLASSIC", "PII-EMAIL", "ORD-ID"] {

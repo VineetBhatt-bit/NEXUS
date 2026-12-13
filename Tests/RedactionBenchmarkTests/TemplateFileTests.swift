@@ -202,6 +202,17 @@ final class TemplateFileTests: XCTestCase {
         XCTAssertEqual(afterInvalid.errors.map(\.rule), [.badPlaceholder, .duplicateID])
     }
 
+    func testTheDroppedLabelLanguagesAreUnknownCategories() {
+        // The owner kept Hindi as the one non-English label language (PROTOCOL.md, Appendix A, 2026-12-13).
+        assertClean([T.line("GAP-LABEL-HI", "पासवर्ड: ⟦{G:12}⟧")])
+        for language in ["DE", "ES", "FR", "PT", "ZH", "JA", "RU"] {
+            assertOnlyError(.unknownCategory, [T.line("GAP-LABEL-" + language, "x: ⟦{G:12}⟧")])
+        }
+        for language in ["DE", "ES", "FR", "PT", "JA", "RU"] {
+            assertOnlyError(.unknownCategory, [T.line("GAP-PHONE-LABEL-" + language, "x: ⟦{G:12}⟧")])
+        }
+    }
+
     func testOnlyAppendixATemplateCategoriesAreAccepted() {
         assertOnlyError(.unknownCategory, [T.line("ORD-NOPE", "id 42")])
         assertOnlyError(.unknownCategory, [T.line("SRC-FIXTURE", "id 42")])
@@ -284,7 +295,7 @@ final class TemplateFileTests: XCTestCase {
     }
 
     func testACategoryTagIsNotAPlaceholderForInstances() throws {
-        let tagOnly = "⟦{CAT:GAP-LABEL-DE}abcdefgh⟧ and ⟦ijklmnop⟧"
+        let tagOnly = "⟦{CAT:GAP-LABEL-HI}abcdefgh⟧ and ⟦ijklmnop⟧"
         let template = try XCTUnwrap(assertClean([T.line("ASSIGN-ENV-STRONG", tagOnly)]).first)
         XCTAssertEqual(template.instances, 1)
         assertOnlyError(.instances, [T.line("ASSIGN-ENV-STRONG", tagOnly, extra: ", \"instances\": 3")])
@@ -292,7 +303,7 @@ final class TemplateFileTests: XCTestCase {
 
     func testSourceIsRequiredForCoveredAndKnownGapCategoriesOnly() {
         assertOnlyError(.sourceRequired, [T.line("ASSIGN-ENV-STRONG", "export DB_PASSWORD=⟦{G:12}⟧", source: nil)])
-        assertOnlyError(.sourceRequired, [T.line("GAP-LABEL-DE", "Passwort: ⟦{G:12}⟧", source: nil)])
+        assertOnlyError(.sourceRequired, [T.line("GAP-LABEL-HI", "पासवर्ड: ⟦{G:12}⟧", source: nil)])
         assertClean([T.line("ORD-ID", "id 42", source: nil)])
         assertClean([T.line("POL-EXAMPLE-EMAIL", "Input: ⟦{EMAIL:example.com}⟧", source: nil)])
     }

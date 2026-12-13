@@ -181,7 +181,7 @@ A phone placeholder is written as the whole content of its span, after an option
 | `NANP-SPACED` | `plain`, `paren`, `one` | `415 555 0132`, `(415) 555 0132`, `1 415 555 0132` | `(` in `paren` | GAP-PHONE-NANP-SPACED |
 | `INTL-DOTS` | (none) | `+33.1.23.45.67.89` | `+` | GAP-PHONE-INTL-DOTS |
 | `NANP-BARE` | (none) | `4155550132` | none | GAP-PHONE-NANP-BARE |
-| `IN-55` | `space`, `hyphen` | `98765 43210`, `98765-43210` | none | `space`: GAP-PHONE-IN-55 and GAP-PHONE-LABEL-*. `hyphen`: GAP-PHONE-IN-55 only |
+| `IN-55` | `space`, `hyphen` | `98765 43210`, `98765-43210` | none | `space`: GAP-PHONE-IN-55 and GAP-PHONE-LABEL-HI. `hyphen`: GAP-PHONE-IN-55 only |
 
 The examples show shapes, not drawn values. For IN-55 the style is the separator. Every covered format may also appear in POL-EXAMPLE-PHONE, in a span tagged with the format's category.
 
