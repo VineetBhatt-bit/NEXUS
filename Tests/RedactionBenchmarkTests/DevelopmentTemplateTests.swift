@@ -1,7 +1,8 @@
 // Copyright (c) 2026 Vineet Bhatt
 // Reads and generates the development templates, benchmarks/redaction/dev-templates.jsonl (TEMPLATE_FORMAT.md,
 // "Files"). Every template must read cleanly, every item must pass its checks under several seeds, and every
-// category and row that has templates must meet Appendix A's target. The report is printed for review.
+// category and row that has templates must meet Appendix A's target and the upper-case email share. The report is
+// printed for review.
 //
 // NEXUS_TEMPLATE_FILE names another file to check the same way, such as a writer's draft.
 
@@ -56,6 +57,10 @@ final class DevelopmentTemplateTests: XCTestCase {
             XCTAssertTrue(target.meetsTarget, "\(target.category)\(row): \(counts)")
         }
         XCTAssertEqual(report.duplicateSkeletons, [], "templates whose skeletons are equal count once")
+        // TEMPLATE_FORMAT.md, "EMAIL": at least one template in five writes its ending in upper case.
+        for share in report.emailShares {
+            XCTAssertTrue(share.meetsShare, "\(share.category): \(share.upperCase) of \(share.templates) upper case")
+        }
     }
 
     /// One line per written category and row, then every template with failed attempts.
@@ -70,6 +75,10 @@ final class DevelopmentTemplateTests: XCTestCase {
         for entry in result.report.failedAttemptsByTemplate {
             let counts = ItemCheck.allCases.map { "\($0.rawValue):\(entry.count($0))" }.joined(separator: " ")
             lines.append("TEMPLATE-REPORT redraws \(entry.key) \(counts)")
+        }
+        for share in result.report.emailShares {
+            let mark = share.meetsShare ? "meets" : "BELOW"
+            lines.append("TEMPLATE-REPORT email \(share.category) \(share.upperCase) of \(share.templates) upper case \(mark)")
         }
         for group in result.report.duplicateSkeletons {
             lines.append("TEMPLATE-REPORT duplicate skeletons " + group.joined(separator: ", "))
