@@ -199,6 +199,7 @@ final class TemplateItemTests: XCTestCase {
         let bad = [
             "{CARD:discover:15}", "{CARD:visa:4-4-4}", "{CARD:visa:4-4-4-4:bare}", "{CARD:visa:4--4}", "{CARD:Visa}",
             "{CARD:visa:4-4-4-4:-}", "{CARD:mastercard:4-4-4-3}", "{CARD:visa:016}", "{CARD:visa:04-4-4-4}",
+            "{CARD:amex:4-6-5:space2}", "{CARD:visa:4-4-4-4-3:space2}",
             "{CARD:visa:9223372036854775807-1}", "{CARD:visa:5000000000000000000-5000000000000000000}"
         ]
         for text in bad {

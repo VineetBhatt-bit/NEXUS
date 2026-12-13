@@ -113,7 +113,7 @@ Each takes one length, n.
 | `HEX:n` and `HEX:n:upper` | 2 or more | 0–9 and a–f (with `upper`, A–F), with at least one digit and one letter. |
 | `B64URL:n` | 1 or more | A–Z, a–z, 0–9, `-` and `_`. |
 | `B64:n` | 1 or more | A–Z, a–z, 0–9, `+` and `/`. No padding: write any `=` as literal text. |
-| `G:n` | 8 or more | A generated-looking value (Appendix A's G), drawn from a narrower set that every value class of the assignment rule accepts. It holds letters and digits only, starts with a lower-case letter, and has at least one upper-case letter, one lower-case letter and one digit, with no run of 8 or more digits, so it always passes item check 3. Such a value is never R or P and never a type name. At 16 characters or more it passes U-CODE's identifier rule. |
+| `G:n` | 8 or more | A generated-looking value (Appendix A's G), drawn from a narrower set that every value class of the assignment rule accepts, except U-CODE (directly or through Typed), which accepts it only at 16 characters or more. It holds letters and digits only, starts with a lower-case letter, and has at least one upper-case letter, one lower-case letter and one digit. It has no run of 8 or more digits and none of item check 3's letter-and-digit token markers (`AIza`, `AKIA`, `ASIA`, `xox`, `eyJ`, `bot` and a digit), so it always passes item check 3. Such a value is never R or P and never a type name. At 16 characters or more it passes U-CODE's identifier rule. |
 | `W:n` | 8 to 14 | A plain word (Appendix A's W): exactly n lower-case letters, from the generator's fixed English word list. |
 
 `WORDS:k` gives k plain lower-case English words of 4 to 7 letters each, from the same list, separated by single spaces. k is a whole number from 1 to 8. A range is an error.
@@ -134,17 +134,17 @@ Each value passes its own check. Where a class takes a separator, it is named ra
 
 | Class | Value |
 |---|---|
-| `JWT` | `H.P.S`: three base64url segments without padding, from JSON written with no spaces.<br>- H encodes `{"alg":"A","typ":"JWT"}`, with A drawn from `HS256`, `HS384`, `HS512`, `ES256` and `RS256`.<br>- P encodes an object of 2 to 5 claims, a subset of `iss`, `sub`, `aud`, `iat`, `exp` and `jti`, in that order. `iss` and `aud` are `https://` and a `LOWER:4-8` name under `example.com`, `example.org` or `example.net`. `sub` and `jti` are `ALNUM:8-16`. `iat` and `exp` are `NUM:1700000000-1900000000`. No claim holds an email address, a phone number or a name.<br>- S is base64url of the algorithm's signature length: 43 characters for HS256, 64 for HS384, 86 for HS512 and ES256, and 342 for RS256.<br>H and P therefore start with `eyJ`, and no segment contains a `.`. |
+| `JWT` | `H.P.S`: three base64url segments without padding, from JSON written with no spaces.<br>- H encodes `{"alg":"A","typ":"JWT"}`, with A drawn from `HS256`, `HS384`, `HS512`, `ES256` and `RS256`.<br>- P encodes an object of 2 to 5 claims, a subset of `iss`, `sub`, `aud`, `iat`, `exp` and `jti`, in that order. `iss` and `aud` are `https://` and a `LOWER:4-8` name under `example.com`, `example.org` or `example.net`. `sub` and `jti` are `ALNUM:8-16`. `iat` and `exp` are `NUM:1700000000-1900000000`. No claim holds an email address, a phone number or a name.<br>- S is the base64url of as many random bytes as the algorithm's signature has: 32 for HS256 (43 characters), 48 for HS384 (64), 64 for HS512 and ES256 (86), and 256 for RS256 (342).<br>H and P therefore start with `eyJ`, and no segment contains a `.`. |
 | `JWT:unsecured` | As `JWT`, but H encodes `{"alg":"none","typ":"JWT"}` and S is empty, so the value is `H.P.` and ends with the `.`. |
-| `JWE` | `H.K.IV.C.T`: five base64url segments.<br>- H encodes `{"alg":"A","enc":"E"}`, with A from `RSA-OAEP`, `A256KW` and `dir`, and E from `A128GCM` and `A256GCM`.<br>- K is 342 characters for `RSA-OAEP`. For `A256KW` it is 54 with `A256GCM` and 32 with `A128GCM`, the wrapped key's length. It is empty for `dir`, so the value then has `..` after H.<br>- IV is 16 characters, C is 20 to 80 and T is 22.<br>No segment after H starts with `eyJ`. |
+| `JWE` | `H.K.IV.C.T`: five base64url segments.<br>- H encodes `{"alg":"A","enc":"E"}`, with A from `RSA-OAEP`, `A256KW` and `dir`, and E from `A128GCM` and `A256GCM`.<br>- Every later segment is the base64url of random bytes. K is 256 bytes (342 characters) for `RSA-OAEP`; for `A256KW` it is the wrapped key, 40 bytes (54 characters) with `A256GCM` and 24 (32) with `A128GCM`. It is empty for `dir`, so the value then has `..` after H.<br>- IV is 12 bytes (16 characters), C is 15 to 60 bytes (20 to 80 characters) and T is 16 bytes (22 characters).<br>No segment after H starts with `eyJ`. |
 | `EMAIL:ending` | `local@label.ending`. See "EMAIL". |
 | `PHONE:format` and `PHONE:format:style` | A phone number. See "PHONE". |
 | `CARD:network…` | A payment card number. See "CARD". |
-| `AADHAAR` and `AADHAAR:sep` | 12 digits, the first 2–9, that pass the Verhoeff check, in groups of 4. sep is `space` (the default), `hyphen` or `bare`. The three groups are never all years from 1900 to 2099. |
+| `AADHAAR` and `AADHAAR:sep` | 12 digits, the first 2–9, that pass the Verhoeff check, in groups of 4. sep is `space` (the default), `hyphen` or `bare`. The three groups are never all years from 1900 to 2099. A `bare` value never starts with `91` and a digit from 6 to 9, which PII-PHONE-IN-PREFIXED would take as `91` and a mobile number. |
 | `IBAN:CC` and `IBAN:CC:sep` | An IBAN for the upper-case country code CC.<br>- CC must be in the generator's IBAN table. The table holds every country in the SWIFT IBAN Registry release that the held-out writer is given (PROTOCOL.md, "Documents for the held-out writer"), with each country's length and BBAN pattern (which positions are letters and which are digits). The generator source names that release. An unknown CC is an error.<br>- The check digits are computed by MOD 97-10.<br>- sep is `space` (the default: groups of 4, then any shorter last group) or `bare`. |
 | `UAN` | 12 digits, the first 1–9. |
 | `PAN` | Three upper-case letters, then a holder-type letter (`P`, `C`, `H`, `F`, `A`, `T`, `B`, `L`, `J` or `G`), one upper-case letter, four digits and one upper-case letter. |
-| `SSN` | `AAA-GG-SSSS`, always a number the SSA never issues.<br>- For each item, one of three conditions is drawn with equal probability: an area of 000, 666 or 900–999, drawn uniformly from those 102 values; a group of 00; or a serial of 0000.<br>- The other parts are drawn from issuable values: an area from 001 to 899 other than 666, a group from 01 to 99, and a serial from 0001 to 9999.<br>No template may build an issuable SSN from other classes or literal text. |
+| `SSN` | `AAA-GG-SSSS`, always a number the SSA never issues.<br>- For each item, one of three conditions is drawn with equal probability: an area of 000, 666 or 900–999, drawn uniformly from those 102 values; a group of 00; or a serial of 0000.<br>- The other parts are drawn from issuable values: an area from 010 to 899 other than 666, a group from 01 to 99, and a serial from 0001 to 9999. Areas 001 to 009 are left out, because `00N-GG-SSSS` reads as an international number after `00` (PII-PHONE-INTL-00).<br>No template may build an issuable SSN from other classes or literal text. |
 | `PASSPORT:IN` | One upper-case letter and seven digits. |
 | `CHOICE:…` | One of the listed literal options ("Placeholders"). |
 
@@ -191,6 +191,7 @@ The examples show shapes, not drawn values. For IN-55 the style is the separator
 - **Formats in detail.**
   - INTL's standard form has 10 to 15 digits: a country code, then 2 to 4 groups of 2 to 5 digits. `short` has 8 or 9 digits. In both, a digit comes directly after the `+`, and at least one separator (a space or `-`) comes between the digits.
   - INTL, INTL-00 and INTL-DOTS take their country codes from a fixed list in the generator. The list excludes 1 and 91, which belong to the North American and Indian formats.
+  - INTL-DOTS never gives digits that read `NXX.NXX.XXXX` after the `+`: PII-PHONE-NANP's form covers that shape, so the item would not be a gap item.
   - `LABEL` gives PII-PHONE-LABEL-EN's number form, from its first digit:
     - `grouped`: a group of 2 to 5 digits, then 1 to 4 groups, each a space or `-` and 2 to 8 digits, with 10 to 15 digits in all;
     - `plus`: 10 to 15 contiguous digits, after the `+` head;
@@ -228,7 +229,8 @@ The card networks, with the prefixes and lengths a number must match. The 16-dig
 Three forms:
 - `CARD:network` gives bare digits, with the length drawn uniformly from the network's lengths.
 - `CARD:network:L` gives bare digits of length L, which must be one of the network's lengths.
-- `CARD:network:GROUPS` and `CARD:network:GROUPS:sep` give the digits in groups. GROUPS is two or more group sizes joined by `-`, such as `4-4-4-4` or `4-6-5`, and must add up to one of the network's lengths. sep is `space` (the default), `space2` or `hyphen`. Only CARD reads a group list, so `4-4-4-4` is never a length range.
+- `CARD:network:GROUPS` and `CARD:network:GROUPS:sep` give the digits in groups. GROUPS is two or more group sizes joined by `-`, such as `4-4-4-4` or `4-6-5`, and must add up to one of the network's lengths. sep is `space` (the default), `space2` or `hyphen`; `space2` is allowed only with `4-4-4-4`, the one layout whose forms allow two spaces. Only CARD reads a group list, so `4-4-4-4` is never a length range.
+- With more than four groups, as in `4-4-4-4-3`, no group after the first starts with `0`: otherwise the tail can read as a UK national number (PII-PHONE-NATIONAL-0), and the whole card is masked.
 
 Every number passes the Luhn check, and its digits are not all the same. Its prefix is drawn uniformly from the network's list (a range counts as one entry), then uniformly within a range. GAP-CARD-19-GROUPED uses, for example, `CARD:visa:4-4-4-4-3`, and PII-CARD-4-6-X uses `CARD:diners:4-6-4` or `CARD:amex:4-6-5`.
 
@@ -269,7 +271,7 @@ A writer who needs another shape builds it from the classes above and literal te
   - `<split>` is `development` or `held-out`, `<seed>` is in decimal, and `<k>` is the item's number.
 
   So adding, removing or editing one template changes no other template's items, except through item check 7: when an item of it equals an item of a later template, that later item is drawn again.
-- **Draw order.** Placeholders are drawn from left to right in the item text. Each class makes its own draws in an order fixed by the generator source, its length first. A `CAT` tag draws nothing.
+- **Draw order.** Placeholders are drawn from left to right in the item text. Each class makes its own draws in an order fixed by the generator source; a character class draws its length first. A `CAT` tag draws nothing.
 - **Attempts.** The generator makes an item and then checks it ("Item checks"). If any check fails, it makes the item again from the same stream, continuing it, and draws every placeholder afresh. After 20 failed attempts the template is an error.
 - **Order.** Items come out in file order, and within a template in order of k. Nothing is shuffled.
 - **Code.** The generator uses its own SplitMix64, range selection and word list, never the standard library's random APIs. It never iterates a hash-ordered collection, because Swift's `Dictionary`, `Set` and `hashValue` change order from run to run. The range method and the word list are not given here: the corpus-hash test pins them.

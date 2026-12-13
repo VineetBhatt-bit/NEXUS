@@ -422,6 +422,10 @@ enum Placeholders {
             guard let named = Separator(rawValue: arguments[2]), named != .bare else {
                 return .failure(ItemIssue(.argument, "CARD separators are space, space2 and hyphen"))
             }
+            // Only the four groups of 4 (PII-CARD-4X4 and the card rows) may be joined by two spaces.
+            guard named != .space2 || sizes == [4, 4, 4, 4] else {
+                return .failure(ItemIssue(.argument, "space2 joins only the groups 4-4-4-4"))
+            }
             separator = named
         }
         return .success(.card(network, .groups(sizes, separator)))
