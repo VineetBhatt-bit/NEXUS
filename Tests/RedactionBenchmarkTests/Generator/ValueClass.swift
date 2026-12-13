@@ -453,6 +453,11 @@ enum Placeholders {
         guard scalars.count == 2, scalars.allSatisfy({ ("A"..."Z").contains($0) }) else {
             return .failure(ItemIssue(.argument, "{IBAN:\(country)} needs a two-letter upper-case country code"))
         }
+        // An unknown country is an argument error, found with the file's other errors, not while drawing.
+        guard IbanTable.country(country) != nil else {
+            let loaded = IbanTable.countries.isEmpty ? " (the table is not loaded yet)" : ""
+            return .failure(ItemIssue(.argument, "{IBAN:\(country)} is not in the IBAN table\(loaded)"))
+        }
         var separator = Separator.space
         if arguments.count == 2 {
             guard let named = Separator(rawValue: arguments[1]), named == .space || named == .bare else {

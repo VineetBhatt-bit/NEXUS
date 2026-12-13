@@ -66,6 +66,12 @@ enum TemplateTestSupport {
         return "{" + fields.joined(separator: ", ") + extra + "}"
     }
 
+    /// Development templates for held-out runs whose overlap is not under test. Their skeleton matches no other
+    /// template in the tests.
+    static var unrelatedDevelopment: [Template] {
+        read([line("ORD-ID", "unrelated development {DIGITS:5}", id: "ORD-ID/unrelated")]).templates
+    }
+
     static func read(_ lines: [String], split: TemplateSplit = .development) -> TemplateFile {
         TemplateFile.read(Data(lines.joined(separator: "\n").utf8), split: split)
     }

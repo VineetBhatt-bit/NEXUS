@@ -302,10 +302,10 @@ Every generated item must pass all of these checks. They are run in the order li
 
    The span's value must not:
    1. contain any of these, with case as written: `ghp_`, `gho_`, `ghu_`, `ghs_`, `ghr_`, `github_pat_`, `sk-`, `sk_live_`, `sk_test_`, `rk_live_`, `rk_test_`, `gsk_`, `hf_`, `glpat-`, `AIza`, `npm_`, `pypi-`, `SG.`, `hvs.`, `hvb.`, `ya29.`, `GOCSPX-`, `AKIA`, `ASIA`, `xox`, `eyJ`, `hooks.slack.com`, `discord.com/api`, `discordapp.com/api`, or `bot` followed by a digit; nor `wa.me/` in any case;
-   2. contain a run of 8 or more digits in which each digit is followed by the next directly or after only spaces, `-`, `.`, `(`, `)` or `+`, with no letter or `_` directly before the run's first digit or after its last. This covers the unlabelled phone, card and Aadhaar shapes, the shortest of which is an 8-digit international number, and which the code finds only at word boundaries;
+   2. contain a run of 8 or more digits in which each digit is followed by the next directly or after only spaces, `-`, `.`, `(`, `)` or `+`, with no letter or `_` directly before the run's first digit or after its last. A run never starts or ends between two adjacent digits, so `x1 23456789` holds the run `23456789` and `x123456789` holds none. This covers the unlabelled phone, card and Aadhaar shapes, the shortest of which is an 8-digit international number, and which the code finds only at word boundaries;
    3. contain an IBAN shape: 2 upper-case letters, 2 digits, then 11 to 30 upper-case letters or digits, optionally in groups joined by single spaces, with no letter, digit or `_` directly before or after it;
    4. contain an email shape: a letter, digit or `_`; then letters, digits or `. _ % + -`; up to 2 spaces or tabs, `@`, and up to 2 spaces or tabs; then dot-separated labels of letters, digits and `-`; then `.` and 2 or more letters;
-   5. be R or P, as Appendix A defines them. GAP-ASSIGN-REFERENCE-LOOKALIKE is the reverse: its value must be R or P.
+   5. be R or P, as Appendix A defines them. GAP-ASSIGN-REFERENCE-LOOKALIKE is the reverse: its value must be R or P. R is applied without its "except in U-CFG" clause, so no context value contains `{` identifier `}`, whatever its value class.
 
    These shapes come from Appendix A, never from the redaction code, so a change to the code cannot change the corpus.
 4. **Category checks.**
@@ -331,12 +331,12 @@ Every generated item must pass all of these checks. They are run in the order li
 - **Errors.** It reports every error it finds, not only the first, in file order. Each report gives the line number, the template ID and the rule. If there is any error, the generator writes no corpus and no corpus hash, and a corpus with an error is never scored.
 - **Redraws.** A failed attempt is not an error, but it is never silent. The report gives, for each template and each category, the number of failed attempts per item check.
 - **Other reports.** These never stop the generator:
-  - **Targets.** For each category and row, the report gives the number of templates (counting equal skeletons once, "Skeleton") and spans, against Appendix A's targets: 5 templates and 30 spans per covered row, 3 templates per known gap, and 30 items per ordinary category. It also gives the ordinary items in all, against PROTOCOL.md's 1,000. An ordinary category may have more than 30 items.
+  - **Targets.** For each category and row, the report gives the number of templates (counting equal skeletons once, "Skeleton") and spans, against Appendix A's targets: 5 templates and 30 spans per covered row, 3 templates per known gap, and 30 items per ordinary category. It also gives the ordinary items in all, not counting the project-source fixture, against PROTOCOL.md's 1,000. An ordinary category may have more than 30 items.
   - **Duplicates.** The templates whose skeletons are equal.
   - **Shares.** The upper-case EMAIL share, and the number of fictional and generated North American numbers.
   - **Indentation.** Each ordinary category without an item that starts with a space or tab, which Appendix A asks for ("Ordinary").
 - **IDs across files.** An `id` need be unique only within its file, because each split is generated, hashed and scored on its own.
-- **Overlap with development.** To generate the held-out split, the generator also reads the development file. It skips every held-out template whose skeleton equals a development template's, makes no items from it, and reports the skipped IDs and their number. The held-out hash covers the remaining templates. This is PROTOCOL.md's "No overlap with development".
+- **Overlap with development.** To generate the held-out split, the generator also reads the development file; generating it without that file's templates is an error. It skips every held-out template whose skeleton equals a development template's, makes no items from it, and reports the skipped IDs and their number. The held-out hash covers the remaining templates. This is PROTOCOL.md's "No overlap with development".
 - **Held-out errors.** Errors in the held-out file go back to the writer, who fixes them before the held-out hash is recorded. The number of fixes is recorded with the hash. No result exists at that point, so this is not the editing that PROTOCOL.md forbids.
 
 **What the generator does not check.** These are the writer's responsibility:
@@ -369,7 +369,7 @@ The stream, in order:
 
 Every string and list carries its own length, so the stream is unambiguous. Any change to this serialisation is a new corpus version.
 
-**The project-source fixture.** The fixture is `benchmarks/redaction/source-fixture.txt`, used by the development split only. It is UTF-8 with no byte-order mark, and its lines end with LF; a final LF ends the last line and does not start another. It has no header and no comments. Each line is one ordinary SRC-FIXTURE item, kept exactly as written, leading spaces and tabs included, with the item ID `SRC-FIXTURE#<n>`, where n is the line number counted from 1. A blank line, and any character this file forbids in an item ("Characters"), is an error. Each line must be in NFC form.
+**The project-source fixture.** The fixture is `benchmarks/redaction/source-fixture.txt`, used by the development split only. It is UTF-8 with no byte-order mark, and its lines end with LF; a final LF ends the last line and does not start another, and may be left out. It has no header and no comments. Each line is one ordinary SRC-FIXTURE item, kept exactly as written, leading spaces and tabs included, with the item ID `SRC-FIXTURE#<n>`, where n is the line number counted from 1. A blank line, and any character this file forbids in an item ("Characters"), is an error. Each line must be in NFC form. Fixture lines given to the held-out split are an error.
 
 ## Skeleton
 
@@ -380,7 +380,7 @@ A template's skeleton is used in two places:
 The skeleton is the template's category and row, with its item text changed in these steps:
 1. Every placeholder, with its arguments, is replaced by its class name in braces. `{ALNUM:36}` and `{ALNUM:40}` both become `{ALNUM}`, and every `CHOICE` becomes `{CHOICE}`. `CAT` tags are kept whole.
 2. Every space, tab and line break is removed, so templates that differ only in whitespace, indentation and line breaks included, have equal skeletons.
-3. Everything else is kept as written: span markers, literal text and case.
+3. Everything else is kept as written: span markers, literal text and case. A literal brace stays doubled, as the file writes it, so a literal `{{DIGITS}}` never equals a `DIGITS` placeholder.
 
 Two templates whose skeletons are equal, character for character, count as one template. Templates that differ only in an interchangeable neutral word have different skeletons, so finding those remains a human check.
 

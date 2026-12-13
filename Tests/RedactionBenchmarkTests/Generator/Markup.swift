@@ -49,6 +49,10 @@ enum TemplateRule: String, Equatable {
     case emailPlacement
     case phonePlacement
     case pemCutEnd
+    // Generation (TEMPLATE_FORMAT.md, "Item checks"): an item that failed every one of its 20 attempts
+    case itemCheck
+    // The project-source fixture (TEMPLATE_FORMAT.md, "Corpus hash")
+    case blankLine
 }
 
 /// A problem in one template's item text, before its line and ID are known.

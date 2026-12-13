@@ -87,7 +87,6 @@ final class TemplateItemTests: XCTestCase {
             ("{SSN}", .ssn),
             ("{PASSPORT:IN}", .passportIndia),
             ("{AADHAAR}", .aadhaar(.space)),
-            ("{IBAN:DE}", .iban(country: "DE", separator: .space)),
             ("{CARD:amex}", .card(.amex, .anyLength))
         ]
         for (text, expected) in cases {
@@ -180,14 +179,19 @@ final class TemplateItemTests: XCTestCase {
         assertOnlyError(.argument, [T.line("PII-IBAN", "⟦{IBAN:de}⟧")])
         assertOnlyError(.argument, [T.line("PII-IBAN", "⟦{IBAN:DEU}⟧")])
         assertOnlyError(.argument, [T.line("PII-IBAN", "⟦{IBAN:DE:hyphen}⟧")])
-        assertClean([T.line("PII-IBAN", "⟦{IBAN:DE:bare}⟧")])
     }
 
-    func testAnUnknownIBANCountryIsAnError() throws {
+    func testAnUnknownIBANCountryIsAnErrorWhenTheTemplateIsRead() throws {
         // TEMPLATE_FORMAT.md: "CC must be in the generator's IBAN table ... An unknown CC is an error."
-        // The table comes from the SWIFT IBAN Registry release given to the held-out writer. It arrives with the
-        // generator's value classes (step 2 of the generator plan), so until then only the code's shape is checked.
-        throw XCTSkip("The IBAN country table arrives in the generator's next step; {IBAN:ZZ} is not rejected yet.")
+        // ZZ is no country, so it is an error whatever the table holds.
+        assertOnlyError(.argument, [T.line("PII-IBAN", "wire to ⟦{IBAN:ZZ}⟧")])
+        assertOnlyError(.argument, [T.line("PII-IBAN", "wire to ⟦{IBAN:ZZ:bare}⟧")])
+        guard IbanTable.countries.isEmpty else {
+            assertClean([T.line("PII-IBAN", "wire to ⟦{IBAN:DE:bare}⟧")])
+            return
+        }
+        // Until the SWIFT IBAN Registry is supplied, the table is empty and every country is unknown.
+        assertOnlyError(.argument, [T.line("PII-IBAN", "wire to ⟦{IBAN:DE}⟧")])
     }
 
     func testCardArguments() throws {
