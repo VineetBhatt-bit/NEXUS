@@ -1,8 +1,9 @@
 // Copyright (c) 2026 Vineet Bhatt
 // Reads and generates the development templates, benchmarks/redaction/dev-templates.jsonl (TEMPLATE_FORMAT.md,
 // "Files"). Every template must read cleanly, every item must pass its checks under several seeds, and every
-// category and row that has templates must meet Appendix A's target and the upper-case email share. The report is
-// printed for review.
+// category and row that has templates must meet Appendix A's target and the upper-case email share. Each written
+// ordinary category must have an indented item, and once every ordinary category is written there must be at least
+// 1,000 ordinary items. The report is printed for review.
 //
 // NEXUS_TEMPLATE_FILE names another file to check the same way, such as a writer's draft.
 
@@ -56,6 +57,18 @@ final class DevelopmentTemplateTests: XCTestCase {
             let counts = "\(target.templates) templates, \(target.spans) spans, \(target.items) items"
             XCTAssertTrue(target.meetsTarget, "\(target.category)\(row): \(counts)")
         }
+        // Appendix A, "Ordinary": each ordinary category includes at least one indented item.
+        let writtenOrdinary = Set(report.targets.filter { target in
+            target.templates > 0 && Categories.kind(of: target.category) == .ordinary
+        }.map(\.category))
+        for category in report.unindentedOrdinaryCategories where writtenOrdinary.contains(category) {
+            XCTFail("\(category) has no item that starts with a space or tab")
+        }
+        // PROTOCOL.md, "Size": at least 1,000 ordinary items in the development split, once every ordinary
+        // category is written.
+        if writtenOrdinary.count == Categories.ordinary.count {
+            XCTAssertGreaterThanOrEqual(report.ordinaryItems, 1_000, "ordinary items in all")
+        }
         XCTAssertEqual(report.duplicateSkeletons, [], "templates whose skeletons are equal count once")
         // TEMPLATE_FORMAT.md, "EMAIL": at least one template in five writes its ending in upper case.
         for share in report.emailShares {
@@ -71,6 +84,14 @@ final class DevelopmentTemplateTests: XCTestCase {
             let mark = target.meetsTarget ? "meets" : "BELOW"
             let counts = "\(target.templates) templates \(target.spans) spans \(target.items) items"
             lines.append("TEMPLATE-REPORT target \(target.category) \(row) \(counts) \(mark)")
+        }
+        let writtenOrdinary = Set(templates.map(\.category).filter { Categories.kind(of: $0) == .ordinary })
+        if !writtenOrdinary.isEmpty {
+            let mark = result.report.ordinaryItems >= 1_000 ? "meets" : "BELOW"
+            lines.append("TEMPLATE-REPORT ordinary items \(result.report.ordinaryItems) of 1000 \(mark)")
+        }
+        for category in result.report.unindentedOrdinaryCategories where writtenOrdinary.contains(category) {
+            lines.append("TEMPLATE-REPORT unindented \(category)")
         }
         for entry in result.report.failedAttemptsByTemplate {
             let counts = ItemCheck.allCases.map { "\($0.rawValue):\(entry.count($0))" }.joined(separator: " ")
