@@ -1,0 +1,300 @@
+            try await store.save(SessionEntry(mode: "Fixture", question: "What is a queue?", answer: "First in, first out.", model: "fixture", firstTokenMS: nil, elapsedMS: 0))
+            let sorted = values.sorted()
+        if ocrErrors > 0 { throw NSError(domain:"Fixture OCR assertion",code:1) }
+                        try engine.start()
+    func contentSharingPicker(_ picker: SCContentSharingPicker, didUpdateWith filter: SCContentFilter, for stream: SCStream?) { select(filter, stream) }
+    private var revision: Int
+            }
+    /// OCR text from the selected region. Tests set it through `@testable import`.
+            try await stream.startCapture()
+            updated[index].text = update.text
+import CoreGraphics
+            summaries.append("Likely source language: " + match.0)
+            summaries.append("Diagnostics: " + diagnostics.prefix(3).joined(separator: " • "))
+        let extent = source.extent
+        if let digest, digest == previousDigest, previousCrop == crop, previousRevision == revision {
+        request.automaticallyDetectsLanguage = true
+                    continue
+                beforeName: nsText.substring(with: NSRange(location: line.location, length: nameRange.location - line.location)),
+        // American Express (4-6-5) and Diners (4-6-4), and ungrouped card numbers.
+        Pattern(#"(?<![\w.\-+])(?:0\d{2,4}|\(0\d{1,4}\))[ \-]?\d{3,4}[ \-]?\d{3,4}(?![\w\-]|\.\d)"#,
+    private static let genericTopLevelDomains: Set<String> = [
+        if prefix(1) == 4 {
+        let longCard = (16...19).contains(length)
+        ]
+            [0, 1, 2, 3, 4, 5, 6, 7, 8, 9], [1, 5, 7, 6, 2, 8, 3, 0, 9, 4], [5, 8, 0, 3, 7, 9, 6, 1, 4, 2],
+            case .strong:
+        /// Names such as `token` and `secret` that also label ordinary program variables.
+    private static func isQualifier(_ word: String) -> Bool {
+        dataLine: Bool
+        }
+        }
+        }
+    private static func isIdentifier(_ text: String) -> Bool {
+        let cleaned = token.filter { $0 != "?" && $0 != "!" }
+    }
+            return .append
+            return .begin
+        case .pcm(let buffer): request.append(buffer)
+                if Task.isCancelled { break }
+        }
+private actor Decoder {
+        active = nil
+        self.isFinal = isFinal
+        "क्या ", "कैसे ", "क्यों ", "बताइए "
+        let content = AnswerPanelView(capture: workspace.capture,
+    func show(for workspace: Workspace) {
+        showStudio?()
+    }
+                            backing: .buffered,
+    /// The newest transcript lines that have text, oldest first.
+    var answer: String
+    /// implies both, because withdrawing consent discards it and only ending the session clears
+/// not relay capture changes. Speech and model output are untrusted, so they are shown verbatim.
+///
+        return VStack(alignment: .leading, spacing: 8) {
+                }
+                unfinishedNote
+    let mode: InterviewMode
+/// `AnswerEngine`, and saving through `SavedData`, so this model can be unit-tested.
+    private var generation: Task<Void, Never>?
+    private var cloudBound: InferenceConfiguration?
+    var runInProgress: Task<Void, Never>? {
+    }
+            // Once the local model streams, a Hybrid answer can no longer fall back to the cloud.
+    /// context source no longer shared (CRIT-1). A changed model does not stop it, and a
+        guard busy, runKind == .live, cloudBound != nil else {
+            return
+    }
+    /// Remove a deleted answer so it is not sent as an earlier turn again.
+        conversation.removeAll { $0.id == id }
+    @Published var draftCode = ""
+        checkTask
+}
+            Text(Date.now, format: .dateTime.weekday(.wide).month(.wide).day())
+                    SectionLabel("Interview studio", tint: NexusTheme.accent)
+            HairlineDivider()
+    }
+                    .padding(.leading, 4)
+                    Text("\(studio.current.count) in session")
+                          value: studio.consentToSave ? "Encrypted local storage" : "In memory only",
+                    HStack(spacing: 8) {
+                        }
+                                   highContrastLight: NSColor(white: 0, alpha: 0.45),
+    /// A sunken area inside a card, for text fields, transcripts, code and quoted text.
+        .padding(20)
+                        .opacity(step == index ? 1 : 0.3)
+    var body: some View {
+                .fill(dot)
+            HStack(spacing: 6) {
+        .padding(.vertical, 4)
+            }
+                do {
+            }
+                .focused($searchFocused)
+                .onExitCommand {
+                    search = ""
+                }
+        let access = url.startAccessingSecurityScopedResource()
+    }
+/// Metric tiles side by side across the card's width, or in a grid when the window is too narrow
+                }
+        reviews = []
+            ]
+        case .cybersecurity:
+        .defaultSize(width: 1180, height: 790)
+        .commands {
+                    .environmentObject(studio)
+        }
+                .padding(.horizontal, Self.sidebarInset)
+                        Dashboard()
+            Text(studio.message)
+            if studio.busy {
+        .padding(.horizontal, 12)
+            return "Request counts for this app run, and answer latency for this session."
+        }
+        static let localContext = "localContextTokens"
+    /// they are chosen. The cloud endpoint and model are remembered only by `saveProvider`.
+        guard let url = URL(string: endpoint), url.scheme == "https", url.host != nil, url.user == nil,
+    /// End of session: withdraw cloud consent and the cloud context scope, and return to
+    func saveProfile(_ text: String) async throws
+protocol VaultService: Sendable {
+    /// The key turned up after the warning that led to the confirmation, so nothing was
+        static let saveHistory = "saveHistory"
+    private var vault: (any SessionStore)?
+    func database() async throws -> any SessionStore {
+    }
+                    return
+            if unchanged(since: generation) {
+            }
+        report("Confirmed profile saved in the encrypted vault.")
+            guard unchanged(since: generation) else { return }
+                let keyAbsent = try await Task.detached { try service.keyIsAbsent() }.value
+        do {
+            throw StorageError.eraseIncomplete(reason)
+enum SessionExit: Equatable {
+    /// The answer on screen, including partial text left by a cancel or a failure.
+    static func message(for exit: SessionExit) -> String {
+        switch exit {
+            return "Closing the studio window ends the session. " + cleared
+        switch exit {
+        return alert
+        self.label = label
+                        Spacer(minLength: 8)
+            TextEditor(text: $text)
+                .wellBackground(cornerRadius: 10)
+                            .font(.caption)
+                    }
+                            Button {
+                Spacer(minLength: 12)
+    private func latencyPill(entry: SessionEntry) -> some View {
+                        }
+                    }
+    @State private var visible = true
+                } label: {
+                .buttonStyle(ChipButtonStyle())
+        let capturing = capture.isMicrophoneActive || capture.isScreenActive || capture.isSystemAudioActive
+                Text("Capture controls")
+                }
+    /// The pill's words. While an answer is generated during capture, both are named.
+                    .controlSize(.small)
+                    toggleAndButton {
+    }
+            return .unavailable
+        Button(action: action) {
+        .frame(height: 22)
+            var left: CGFloat = 0
+                        removeCaseButton(id: row.id)
+            HStack(spacing: 12) {
+                            .textSelection(.enabled)
+    }
+    private static func reportSymbol(_ status: VerificationStatus) -> (name: String, tint: Color) {
+            Button("Cancel", role: .cancel) {}
+                     + "item afterwards will not recover it. This also ends the current session.")
+                SettingRow("Answer length") {
+                    Text(studio.modelStatus)
+                fieldRow("Model ID") {
+                    .padding(.leading, Self.fieldInset)
+                .padding(.leading, Self.fieldInset)
+    private func fieldRow<Field: View>(_ label: String, @ViewBuilder field: () -> Field) -> some View {
+                        .font(.system(size: 22, weight: .bold))
+            }
+        }
+                        + "cannot be read on this Mac. Some files could not be deleted. Choose Delete again "
+                    }
+            control
+    }
+            Text("Frozen at \(frozen). Speech after this is not included.")
+            }
+                EmptyView()
+                            tag("left out to fit")
+                    }
+            }
+                            .frame(maxHeight: 56)
+            return "Enter the question to send."
+        Text(text)
+            content()
+    private func tag(_ text: String, tint: Color? = nil) -> some View {
+            .padding(.vertical, 1)
+}
+    /// Whether there is a question and a transcript to send.
+    /// only, so the candidate's own microphone speech is usually left out.
+                return false
+final class StudioCloseView: NSView {
+    var onClose: @MainActor () -> Void
+/// AppKit calls window delegates on the main thread. `responds(to:)` and
+        case .about: return "info.circle"
+    }
+/// The app's view model. It holds page and editing state, and composes the models with
+            .sink { [weak self] _ in self?.objectWillChange.send() }
+    var profile: String {
+                    : "Saved answers and profile deleted from this Mac, and their encryption key destroyed."
+        } catch {
+    /// The OCR text a Live request would attach now: the selected region's text, if its switch is on.
+        guard config.cloudConsent else {
+        if let note = Self.withheldTurnsNote(Array(withheld), context: context, hybrid: hybrid) {
+            page: origin,
+    }
+    func cancelCheck() {
+import Foundation
+        request.timeoutInterval = 6
+    /// Pass the window later requests will use: a different `num_ctx` makes Ollama reload the model.
+                try Task.checkCancellation()
+        let subject = fallbackReason.map { $0 + " The cloud fallback" } ?? "Cloud inference"
+    }
+        var body = Data()
+            // start of the context to keep going. With them it refuses the prompt (HTTP 400)
+        if cacheEnabled, let hit = cache.first(where: { $0.key == cacheKey }) {
+        self.mode = mode
+        self.spokenQuestion = spokenQuestion
+    var derivedSources: Set<ContextSource> {
+        if start - earliest > room / 8 {
+    }
+    /// it carries. An answer on this route is derived from these and no others (DATA-9).
+    }
+    /// Ollama refused a prompt longer than the whole window, with its exact counts.
+    public var errorDescription: String? {
+}
+struct ModelRecord: Decodable {
+    // not; a value after a blank line, or a shorter wrapped one, is no longer masked.
+    // "@" is scanned once.
+    /// The first two-thirds and last third of `input` within about `limit` bytes. Input that the
+        let bytes = input.utf8
+        while head > bytes.startIndex && bytes[head] & 0xc0 == 0x80 {
+        let transcriptShortened: Bool
+    /// The messages of `build`.
+        // Preserve the full candidate question. Shorten the optional references fairly and visibly.
+        let withheldTurns = cloudScope.map { scope in
+        }
+        var divisor = 1
+            // transcript alone shrinks, past the old floor once more, so for ordinary speech it
+        guard inputTokens > 0 else {
+        )
+/// Rules:
+/// - It came to about half the one-token-per-byte count for English and snake_case code.
+        static func wordCost(_ letters: ArraySlice<UInt8>) -> Int {
+                        words.append(letters[index..<(end - 1)])
+                        end = index + 1
+                words.append(letters[index..<end])
+}
+            if done, let reason = object["done_reason"] as? String, reason != "stop" {
+            if line.last == 13 { line.removeLast() }
+        }
+/// Ollama's refusal of a prompt longer than the context window, sent when a request sets
+                + "\(records) encrypted \(noun) on disk, including any saved profile, are unchanged. Restore the "
+                + "of its files could not be deleted (\(reason)). Choose Delete saved data again to retry."
+        }
+        var q = query(account)
+        let status = SecItemCopyMatching(q as CFDictionary, &result)
+        return key
+    public static func deleteEncryptionKey() throws {
+        let status = SecItemDelete(query(vaultKeyAccount) as CFDictionary)
+import CSQLite
+                model: String, firstTokenMS: Double?, elapsedMS: Double) {
+    /// Generate and store a new key.
+            if code != ENOENT {
+    private func put(_ plain: Data, id: String, date: Date) throws {
+                case SQLITE_DONE:
+            }
+            throw POSIXError(.EIO)
+            guard fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK) != -1 else { throw POSIXError(.EIO) }
+        while inputOpen || outOpen || errOpen || child.isRunning {
+    }
+                    .trimmingCharacters(in: .whitespacesAndNewlines),
+        do { return try await invoke(arguments, seconds: seconds) }
+        let selected = "the selected Docker socket " + displayed(tilde(socket, home: home))
+            return Check(outcome: .shared, text: rows)
+            let rows = configured.map { share in
+            }
+            let fileSystem = String(fields[divider + 1])
+            } else {
+    /// so an escaped backslash followed by digits stays literal.
+    /// Quotes `text` and writes every control, format, line or paragraph separator character as
+        func next(_ upperBound: Int) -> Int {
+        switch self {
+    public let expectsEmptyOutput: Bool
+    }
+        guard !source.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, source.utf8.count <= 65_536 else {
+        let casesFit = cases.allSatisfy { $0.input.utf8.count <= 16_384 && $0.expectedOutput.utf8.count <= 16_384 }
+        if result.last == "\n" { result.removeLast() }
+    func runCase(image: String, payload: Data) async throws -> CLIResult

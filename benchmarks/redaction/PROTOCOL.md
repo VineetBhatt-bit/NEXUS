@@ -26,6 +26,8 @@ This is milestone M2 of DEVELOPMENT_ROADMAP.md, "Next milestones". The protocol 
 
 **Owner decisions before any template, 2026-12-13.** The owner confirmed decisions 2 and 3 and Appendix A's confirmations, and cut the non-English label gaps to Hindi, removing 13 known-gap categories (Appendix A, "Owner confirmations and limitations"). No template, corpus, harness or result existed, so the change is made inside version 1. From the first scoring on, categories change only in a new version ("Categories", "Changing the protocol").
 
+**Owner decisions on the first corpus version, 2026-12-15.** The project-source fixture holds 300 lines from `Sources/` at commit 398e2fc. Every line of every Swift file there that is not empty or only spaces and tabs was ranked by the SHA-256 of `nexus-redaction-fixture-v1|<path>|<line number>`, and candidates were screened in rank order for the three reasons "Project source" names. One was dropped: a comment holding the literal form `scheme://user@host`. The first 300 kept lines are stored in path and line order, and the owner reviewed and approved each one on 2026-12-15. The development seed, the first corpus hash and the default-run hash test are recorded only once PII-IBAN has its templates, so that version 1 meets every size rule ("The corpus", "Size, fixed now"). Before the hash is recorded, a temporary probe ran the development items through the text path under three trial seeds, to find any template outside its form. It found none: every covered span was masked, and every known-gap span stayed visible apart from GAP-URL-PASSWORD-RAW's raw `@` variant, which its row says is partly hidden. The ordinary items' outcomes were seen; no template was changed because of them (Appendix A, "False-alteration sources found in mapping"). The probe is not kept.
+
 **Changing the protocol.** A change after the first scoring is allowed only as a new, dated version of this file, which must state three things:
 - which results its authors had already seen;
 - each definition, category, threshold or rule it changes, and why;
@@ -600,7 +602,7 @@ UPI IDs, `wa.me` links, cards and Aadhaar numbers have no example-line exemption
 
 | ID | Exact form | Span boundary | Template target | Public source |
 |---|---|---|---|---|
-| SRC-FIXTURE | Lines copied once from `Sources/` into the committed, reviewed fixture. Before commit, any line holding a placeholder credential, user info in a URL, or a sample email is relabelled or dropped (protocol, "Project source") | None. Every item is ordinary | Not set by the protocol. Reported separately and not counted in the 1,000 ordinary items | The repository at the fixture's commit. Not given to the held-out writer |
+| SRC-FIXTURE | Lines copied once from `Sources/` into the committed, reviewed fixture. Before commit, any line holding a placeholder credential, user info in a URL, or a sample email is relabelled or dropped (protocol, "Project source") | None. Every item is ordinary | Not set by the protocol; the fixture holds 300 lines (owner decision, 2026-12-15). Reported separately and not counted in the 1,000 ordinary items | The repository at the fixture's commit. Not given to the held-out writer |
 
 ### OTHER
 

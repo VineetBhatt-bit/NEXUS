@@ -45,6 +45,27 @@ final class DevelopmentTemplateTests: XCTestCase {
         }
     }
 
+    /// The committed project-source fixture (TEMPLATE_FORMAT.md, "The project-source fixture") must read cleanly
+    /// and generate with the development templates, so that the first corpus hash can include it.
+    func testTheProjectSourceFixtureReadsAndGeneratesCleanly() throws {
+        let path = T.repositoryRoot.appendingPathComponent(Fixture.relativePath).path
+        guard FileManager.default.fileExists(atPath: path) else {
+            throw XCTSkip("No project-source fixture at \(path) yet.")
+        }
+        let fixture = Fixture.read(try Data(contentsOf: URL(fileURLWithPath: path)))
+        XCTAssertEqual(fixture.errors, [], fixture.errors.map(\.description).joined(separator: "\n"))
+        XCTAssertFalse(fixture.lines.isEmpty)
+        print("TEMPLATE-REPORT fixture \(fixture.lines.count) lines")
+        let (file, _) = try templateFile()
+        guard file.errors.isEmpty, fixture.errors.isEmpty else {
+            return
+        }
+        let result = CorpusGenerator.generate(file, split: .development, seed: Self.seeds[0], development: [],
+                                              fixture: fixture)
+        XCTAssertEqual(result.errors, [], result.errors.map(\.description).joined(separator: "\n"))
+        XCTAssertNotNil(result.hash)
+    }
+
     func testEveryWrittenCategoryAndRowMeetsItsTarget() throws {
         let (file, _) = try templateFile()
         guard file.errors.isEmpty else {
