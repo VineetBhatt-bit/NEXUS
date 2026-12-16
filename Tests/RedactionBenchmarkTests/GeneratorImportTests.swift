@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Vineet Bhatt
 // A source check of the generator's independence from the redaction code (harness step 5). No file under
 // Tests/RedactionBenchmarkTests/Generator/ may import NexusCapture or NexusIntelligence, and in the whole target only
-// Harness/RealPaths.swift and BenchmarkRunTests.swift may.
+// Harness/RealPaths.swift, BenchmarkRunTests.swift and Harness/OCRReading.swift (harness step 6) may.
 //
 // What it cannot prove: in Swift 5 language mode, a module imported by any one file of a target makes that module's
 // extensions visible in every file of the target, so a generator file could still call a redaction module's extension
@@ -20,7 +20,9 @@ final class GeneratorImportTests: XCTestCase {
     private static let redactionModules = ["NexusCapture", "NexusIntelligence"]
 
     /// The files of the target that may import a redaction module, relative to the target's folder.
-    private static let allowedImporters = ["Harness/RealPaths.swift", "BenchmarkRunTests.swift"]
+    private static let allowedImporters = [
+        "Harness/RealPaths.swift", "BenchmarkRunTests.swift", "Harness/OCRReading.swift"
+    ]
 
     private var targetFolder: URL {
         T.repositoryRoot.appendingPathComponent("Tests/RedactionBenchmarkTests")

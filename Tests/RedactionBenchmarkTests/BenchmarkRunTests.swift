@@ -321,7 +321,7 @@ final class BenchmarkRunTests: XCTestCase {
 
 /// The development corpus of the shipped templates and fixture with the development seed, generated once per test
 /// process.
-private struct DevelopmentCorpus {
+struct DevelopmentCorpus {
     static let shared = Result { try DevelopmentCorpus() }
 
     let templates: [Template]
@@ -409,7 +409,7 @@ private struct PathRun {
 /// Shorter texts are counted, not checked: a short value such as a 3-digit code is found in any count, and the
 /// structure of the printed lines (IDs, shapes and counts, checked on the test corpus by FailureListTests and
 /// GateTests) is the guard for them.
-private enum GeneratedTextCheck {
+enum GeneratedTextCheck {
     static let length = 8
 
     struct Result {

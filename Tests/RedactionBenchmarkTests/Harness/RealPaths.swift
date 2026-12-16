@@ -1,8 +1,9 @@
 // Copyright (c) 2026 Vineet Bhatt
 // The app's redaction functions as the benchmark's redactors (harness step 5; PROTOCOL.md, "What is measured"). This
-// file and BenchmarkRunTests.swift are the only files of the target that may import the redaction modules
-// (GeneratorImportTests checks it). Nothing here changes or reimplements a redaction rule: each path calls the app's
-// own function, and `Prompt.redact`, which is internal, is reached through `@testable import`.
+// file, BenchmarkRunTests.swift and Harness/OCRReading.swift (the OCR path's reader, step 6) are the only files of the
+// target that may import the redaction modules (GeneratorImportTests checks it). Nothing here changes or reimplements
+// a redaction rule: each path calls the app's own function, and `Prompt.redact`, which is internal, is reached through
+// `@testable import`.
 
 import NexusCapture
 @testable import NexusIntelligence
