@@ -46,6 +46,7 @@ This is milestone M2 of DEVELOPMENT_ROADMAP.md, "Next milestones". The protocol 
 11. **Merged templates** (clarification). Templates with equal skeletons count as one (TEMPLATE_FORMAT.md, "Skeleton"). A merged secret unit is all masked only if every span of its own category, which is every untagged span, of every member is masked; a merged ordinary unit has an altered item if any member has one.
 12. **The project-source fixture** (clarification). SRC-FIXTURE has no templates. Its table shows "no templates", n items, altered and the rate with its interval, and low n is judged by items.
 13. **The reference text for policy-dependent items** (pre-scoring amendment). A policy-dependent item is altered or kept against the same reference text as an ordinary item on the same path: Vision's joined text on the OCR path, and the trimmed input on the `TranscriptExcerpt.redacted` row.
+14. **Figures without an interval** (clarification). Three figures are reported with their counts only, and the report says why: the pooled collateral share, because it is counted over characters, which are not independent; the corpus card-like share, because the templates written set it; and the exact card-like share of random rows, because it is exact. Every other proportion keeps its Wilson interval. The owner settled this while the report was being written, still before any scoring.
 
 **Changing the protocol.** A change after the first scoring is allowed only as a new, dated version of this file, which must state three things:
 - which results its authors had already seen;
@@ -151,7 +152,7 @@ The **OCR character error rate** is the Levenshtein distance between Vision's jo
 
 - **Templates.** The counting unit is the **template**: one fixed item shape for one category, with only generated values and whitespace left free. Two templates that differ only in values, whitespace or an interchangeable neutral word are near-duplicates and count as one.
 - **Intervals.**
-  - Every proportion is reported with its counts and a 95 % Wilson score interval (z = 1.96).
+  - Every proportion is reported with its counts and a 95 % Wilson score interval (z = 1.96), except three that are counts only: the pooled collateral share, the corpus card-like share and the exact card-like share of random rows (owner decision, 2026-12-16).
   - Primary result 1 is template recall, with its interval computed over templates, the unit of independence.
   - Primary result 2 is a rate over items, because an ordinary item has no span to mask. Its interval is over items, so it is descriptive about independence: items from one template are correlated. It is reported with the number of templates, and with the share of templates that have at least one altered item.
   - Intervals over spans are given as descriptive; they are narrower than the evidence supports when templates are few.
