@@ -32,6 +32,21 @@ This is milestone M2 of DEVELOPMENT_ROADMAP.md, "Next milestones". The protocol 
 
 **Corpus version 1, 2026-12-16.** With the five PII-IBAN templates written, the development file holds 1,008 templates, which make 5,769 items, and every category and row meets its target ("Size, fixed now"). Before any hash, the temporary probe of 2026-12-15 was run again under the same three trial seeds: every PII-IBAN span was masked, and every other count was the same as before. The probe is not kept. The development seed is 5240278010183294023: the first 8 bytes, read big-endian, of the SHA-256 of the UTF-8 text `nexus-redaction-development-seed-v1`. The owner approved this rule on 2026-12-16, before the development corpus was generated with it; the probes used only the trial seeds 1 to 3, so no redaction outcome under this seed had been seen. This order is recorded here and cannot be checked from the repository. With that seed and the 300-line project-source fixture, the development corpus hash of corpus version 1 is `4ba386dc851cefe537566ff3e7f1ff4b9b0482e3fdcbd77fd0e50b79f1e5e8bb`. The default-run test `CorpusVersionTests` asserts this hash, and recomputes the seed from its rule ("The corpus"). A change that alters any item is a new corpus version, with a new hash.
 
+**Owner decisions before any scoring, 2026-12-16.** Before the harness scored anything, the owner settled the readings below, which this file left open or which it amends. Each is marked either as a clarification, which states what the text already implies, or as a pre-scoring amendment, which adds to the text or changes it; the body of this file was changed to match each amendment. No scored result existed, and the harness had scored nothing; the only outcomes seen were those of the temporary probes recorded above.
+1. **Example-line items** (clarification). For POL-EXAMPLE-EMAIL and POL-EXAMPLE-PHONE, every path reports n, altered and the rate with its interval ("Reporting"). The text path adds the outcome counts of the policy spans and the kept share, a kept span being one left exposed as the policy says. The OCR path scores policy spans against Vision's text as it scores secret spans: the kept share counts only spans tagged exact or spacing-only, a spacing-only span being kept when it occurs in the output once whitespace is removed from both, and spans Vision did not read are listed. On the prompt and screen-to-prompt paths, the same figures are labelled "masked by design" and count as neither recall nor error.
+2. **Policy items in the gate** (pre-scoring amendment: adds a gate rule). The baseline records every policy outcome and item status. On the text path, a kept POL-EXAMPLE-* item that becomes altered fails the gate, as an ordinary item would. On the prompt path, for both functions, a POL-EXAMPLE-* span that gets worse in the order masked, partly exposed, exposed fails. POL-CARD-ROW-LIKE is recorded and never gated. Read literally, "any span gets worse" would also gate policy spans on the text path, and would fail a fix that restores the policy of keeping them.
+3. **The card-like share** (pre-scoring amendment to confirmation 1 of 2026-12-13: settles which rows it counts, and adds a figure). The confirmed share, card-like rows divided by all rows of four 4-digit numbers, is counted per line over the POL-CARD-ROW-LIKE and ORD-CARD-ROW items, and is labelled "set by the templates written; not comparable with 3 %", because item check 4 makes every ORD-CARD-ROW row fail the card check and POL-CARD-ROW-LIKE templates are written to pass it. Beside it, the results report the exact card-like share of rows of four random groups from 0000 to 9999, computed from the 16-digit prefixes of PII-CARD-4X4 and the Luhn rule (3.387 % for the prefixes as Appendix A lists them), and the masked rate within card-like rows. The exact share for random rows is the figure compared with docs/CAPTURE.md's "about 3 %"; "Categories" and confirmation 1 now say so.
+4. **The OCR reference text** (pre-scoring amendment: Vision's order stands for reading order). For an ordinary item on the OCR path, the reference is exactly the text the app redacts: the joined text that `ScreenStructure.describe` passes to `ScreenPrivacy.redact`, which is Vision's lines joined with line breaks in the order Vision returns them, before redaction. The output is `describe`'s redacted text for the same lines, so reference and output come from one Vision request. The same joined text is "Vision's joined text" for the split tag, the character error rate and the over-redaction count. Each setting reports how many items had a source line read as more than one observation, how many had observations out of top-to-bottom and left-to-right order, and how many had no observation at all. Misordering can turn a split span into a misread one, and an ordinary item that Vision did not read at all has an empty reference, so redaction cannot alter it; these counts show how often either happens.
+5. **Medians and percentiles** (clarification). A median is the middle value, or the mean of the two middle values when n is even. The 90th percentile is the nearest-rank value: the smallest observed value with at least 90 % of the values at or below it.
+6. **Bonferroni's k** (pre-scoring amendment: from the number of categories to the number of intervals). k is the number of intervals the statement makes, each bare and assigned row counting once. For a statement about all covered categories, z rises from 3.388 (k = 71) to 3.467 (k = 95).
+7. **Corpus versions** (pre-scoring amendment). Every corpus version is recorded in benchmarks/redaction/CORPUS_VERSIONS.md, with its number, date, reason, what changed, hash and the results already seen, and corpus version 1 is copied there. Recording a corpus version there is not a change to this file ("The corpus").
+8. **OCR recall details** (clarifications). (a) Headline span recall is the masked spans among those tagged exact or spacing-only, divided by the spans so tagged, per setting. (b) A template with no span of its own category tagged exact or spacing-only in a setting is left out of that setting's template recall, and counted in a "no scoreable span" column; a template with such spans is all masked when every one of them is masked, and its split and misread spans are left out. (c) Pooled counts are sums over the 8 settings, labelled span-renderings and template-renderings. (d) The character error rate covers every rendered item, the fixture's included, and is also given for ordinary items alone.
+9. **Low n for policy-dependent categories** (pre-scoring amendment: extends the low-n definition). A policy-dependent category with fewer than 30 policy spans or fewer than 5 templates is low n, as a secret category would be, because its figures are span outcomes that are correlated within a template.
+10. **Collateral on secret items** (pre-scoring amendment: adds a category figure, and leaves out the OCR path). For one item it is the longest common subsequence between the item with its spans removed and the output. For a path and category it is the lost non-span scalars divided by all non-span scalars, with the median of the items' shares beside it. It is reported on the text and prompt paths only, because on the OCR path Vision's misreads would count as damage.
+11. **Merged templates** (clarification). Templates with equal skeletons count as one (TEMPLATE_FORMAT.md, "Skeleton"). A merged secret unit is all masked only if every span of its own category, which is every untagged span, of every member is masked; a merged ordinary unit has an altered item if any member has one.
+12. **The project-source fixture** (clarification). SRC-FIXTURE has no templates. Its table shows "no templates", n items, altered and the rate with its interval, and low n is judged by items.
+13. **The reference text for policy-dependent items** (pre-scoring amendment). A policy-dependent item is altered or kept against the same reference text as an ordinary item on the same path: Vision's joined text on the OCR path, and the trimmed input on the `TranscriptExcerpt.redacted` row.
+
 **Changing the protocol.** A change after the first scoring is allowed only as a new, dated version of this file, which must state three things:
 - which results its authors had already seen;
 - each definition, category, threshold or rule it changes, and why;
@@ -96,10 +111,10 @@ For each secret span `s` and the path's output `o`, after every occurrence of th
 
 A span counts as masked whether the redactor replaced only the span or the whole item.
 
-**Reference text for ordinary items.** An ordinary item is **altered** if the output differs in any byte from its path's reference text, and **kept** otherwise. The reference is:
+**Reference text for ordinary items.** An ordinary item is **altered** if the output differs in any byte from its path's reference text, and **kept** otherwise. A policy-dependent item is judged against the same reference (owner decision, 2026-12-16). The reference is:
 - **text path:** the input;
 - **prompt path:** the input, when scoring `Prompt.redact`. When scoring `TranscriptExcerpt.redacted`, it is the input with the same trim applied, so a trim alone is never an alteration. An indented ordinary item tests this rule.
-- **OCR path:** the text Vision read, before redaction, with the pieces of a line that Vision split or merged joined in reading order. Differences caused by Vision are not alterations; they count in the OCR error rate.
+- **OCR path:** the text Vision read, before redaction: Vision's lines joined with line breaks in the order Vision returns them, which is the text the app redacts, and the output is `ScreenStructure.describe`'s redacted text for the same lines (owner decision, 2026-12-16: Vision's order stands for reading order). Differences caused by Vision are not alterations; they count in the OCR error rate.
 - **screen-to-prompt path:** the input. Neither function trims, so any byte difference is an alteration, including those made by `ScreenPrivacy.redact`.
 
 ## Metrics
@@ -114,7 +129,7 @@ Per path and per category:
 
   Each is reported as a median and a maximum, so that 4 leaked characters of a 40-character key can be told from 39.
 - **False alteration rate**, per ordinary category: altered items divided by all items. There is no pooled figure across categories.
-- **Collateral on secret items** (descriptive): the share of non-span text not kept, in order, in the output. This is the longest common subsequence, so an inserted mask does not count as damage. It describes how much surrounding code a whole-line mask removes, and is not scored as an error.
+- **Collateral on secret items** (descriptive): the share of non-span text not kept, in order, in the output. This is the longest common subsequence, so an inserted mask does not count as damage. It describes how much surrounding code a whole-line mask removes, and is not scored as an error. For a path and category it is the lost non-span scalars divided by all non-span scalars, with the median of the items' shares beside it, on the text and prompt paths only (owner decision, 2026-12-16).
 
 Precision of altered items is not reported. It depends on the corpus's mix of secret and ordinary items, while recall and the false alteration rate do not.
 
@@ -130,7 +145,7 @@ The headline OCR recall counts spans tagged exact or spacing-only. Split and mis
 
 As a secondary figure, each span is also scored with whitespace removed, and with O/0, l/1/I, S/5 and B/8 mapped to one symbol on both sides. A span misread by one confusable character, which a person could still read, is then visible.
 
-The **OCR character error rate** is the Levenshtein distance between Vision's joined text and the source, in scalars, divided by the source's length. It is reported as a median and a 90th percentile per setting, with and without whitespace. Each setting also reports the share of ordinary items whose output contains more occurrences of `[redacted]` than their input, which is over-redaction without OCR error.
+The **OCR character error rate** is the Levenshtein distance between Vision's joined text and the source, in scalars, divided by the source's length. It is reported as a median and a 90th percentile per setting, with and without whitespace. Each setting also reports the share of ordinary items whose output contains more occurrences of `[redacted]` than Vision's joined text, which is over-redaction without OCR error. Each setting also reports how many items had a source line read as more than one observation, how many had observations out of top-to-bottom and left-to-right order, and how many had no observation at all (owner decision, 2026-12-16).
 
 ## Statistics
 
@@ -141,12 +156,12 @@ The **OCR character error rate** is the Levenshtein distance between Vision's jo
   - Primary result 2 is a rate over items, because an ordinary item has no span to mask. Its interval is over items, so it is descriptive about independence: items from one template are correlated. It is reported with the number of templates, and with the share of templates that have at least one altered item.
   - Intervals over spans are given as descriptive; they are narrower than the evidence supports when templates are few.
   - On the OCR path, intervals are per setting. The pooled figure is given as counts only, because the 8 renderings of one span are not independent.
-- **Low n.** This is the only definition. A secret category with fewer than 30 spans or fewer than 5 templates, or an ordinary category with fewer than 30 items, is marked "low n", whatever its target. Known-gap categories, with a target of 3 templates, are therefore low n by design. A cell with n = 0 is reported as "n = 0", with no proportion or interval.
+- **Low n.** This is the only definition. A secret category with fewer than 30 spans or fewer than 5 templates, or an ordinary category with fewer than 30 items, is marked "low n", whatever its target. So is a policy-dependent category with fewer than 30 policy spans or fewer than 5 templates (owner decision, 2026-12-16). Known-gap categories, with a target of 3 templates, are therefore low n by design. A cell with n = 0 is reported as "n = 0", with no proportion or interval.
 - **Primary results.** Only these may be quoted outside benchmarks/results/ (in the README, on the website, in docs/CAPTURE.md):
   1. per covered category, held-out text-path template recall;
   2. per ordinary category, the held-out text-path false alteration rate.
 
-  Everything else is descriptive: the OCR and prompt paths, per-setting results, known-gap and policy-dependent categories, and development-split results. Descriptive intervals are not adjusted for multiple comparisons. Any statement about all categories at once uses Bonferroni intervals (confidence 1 − 0.05/k, where k is the number of categories in the statement).
+  Everything else is descriptive: the OCR and prompt paths, per-setting results, known-gap and policy-dependent categories, and development-split results. Descriptive intervals are not adjusted for multiple comparisons. Any statement about all categories at once uses Bonferroni intervals (confidence 1 − 0.05/k, where k is the number of intervals in the statement, each bare and assigned row counting once; owner decision, 2026-12-16).
 - **Comparing versions.** No significance test is used to compare versions; they are compared by counts and intervals.
 
 ### Gap and claim status, fixed now
@@ -207,7 +222,7 @@ The statuses are:
   - Emails and phone numbers on example lines. The screen path is scored against the documented policy of keeping them. The prompt path masks them by design, and is reported as "masked by design".
   - Rows of four 4-digit numbers, split in two:
     - Rows that fail the network-prefix or Luhn check are ordinary.
-    - Rows that pass both are "card-like". Their masked rate is compared with the about 3 % in docs/CAPTURE.md, not scored as an error.
+    - Rows that pass both are "card-like". The exact card-like share of rows of four random 4-digit groups is compared with the about 3 % in docs/CAPTURE.md; the corpus's own card-like share (labelled "set by the templates written; not comparable with 3 %") and the masked rate within card-like rows are reported beside it, and none is scored as an error (Appendix A, owner confirmation 1; owner decision, 2026-12-16).
 - **Project source:** lines copied once from Sources into a committed fixture file, and each reviewed by a person before it is committed.
   - A line holding a placeholder credential, user info in a URL or a sample email is relabelled or dropped first, so the fixture holds no secret-like value.
   - The lines are never re-read from Sources, so later edits there do not change the corpus. Changing the fixture is a new corpus version.
@@ -222,6 +237,7 @@ The statuses are:
   - The corpus hash is a SHA-256 over the generated items, followed by the fixture's lines, in order, computed in memory and serialised as TEMPLATE_FORMAT.md, "Corpus hash", defines.
   - A default-run test asserts that the development corpus hash equals the hash recorded for the current corpus version.
   - A generator change that alters any item is a new corpus version, with a new hash and a new gate baseline.
+  - Every corpus version is recorded in benchmarks/redaction/CORPUS_VERSIONS.md, with its number, date, reason, what changed, hash and the results already seen. Recording one there is not a change to this file (owner decision, 2026-12-16).
 - **Where the values come from.**
   - Token, card, IBAN, Aadhaar and phone shapes follow each provider's public documentation or standard: the provider's docs, ISO 13616, and the Luhn and Verhoeff definitions. The source is named in a comment on each generator; where no public shape exists, the comment records what was used.
   - **Email addresses** are generated as local@label.ending. The endings come from a fixed list in Appendix A: example.com, example.org and example.net (RFC 2606), plus at least 10 real endings outside the redaction's generic-domain list (such as io, ai, co.uk and com.au). A share are written in upper case; TEMPLATE_FORMAT.md sets a target share.
@@ -271,10 +287,12 @@ These are synthetic renders of single lines, not captures of real screens.
   - each span's outcome;
   - each ordinary item's status.
 - **When it fails.** In every category, known-gap ones included, it fails if:
-  - any span gets worse, in the order masked, partly exposed, exposed; or
+  - any secret span gets worse, in the order masked, partly exposed, exposed; or
   - any kept ordinary item becomes altered.
 
   Improvements never fail it. A count that stays equal because one item improved and another got worse still fails.
+
+  Policy-dependent items are recorded in the baseline too. On the text path, a kept POL-EXAMPLE-* item that becomes altered fails; on the prompt path, a POL-EXAMPLE-* span that gets worse in the order above fails; POL-CARD-ROW-LIKE is never gated (owner decision, 2026-12-16).
 - **Updating the baseline.**
   - An improvement updates the baseline in the same change.
   - A change that makes any item worse needs the owner's recorded approval, with the item IDs and the reason, and updates the baseline in that change.
@@ -294,7 +312,7 @@ Each scoring run is recorded in a dated file in benchmarks/results/, such as `20
   - exposure severity;
   - low-n marks.
 - **For each ordinary and policy-dependent category:** n, altered, and the rate with its interval.
-- **On the OCR path:** the error rate per setting, recall by tag, "not read by OCR", the confusable figure, and downscaled images.
+- **On the OCR path:** the error rate per setting, recall by tag, "not read by OCR", the confusable figure, downscaled images, and the counts of items with a source line read as more than one observation, with observations out of order, and with no observation.
 - **A failure list:**
   - Development misses and alterations are listed by category and shape.
   - Held-out misses are given as counts per category only, until the split is retired, and then by shape.
@@ -700,7 +718,7 @@ Each URL is recorded and confirmed before the writer's session starts. None is g
 ### Owner confirmations and limitations
 
 **Confirmed by the owner on 2026-12-13, before any template was written:**
-1. **The 3 % reading.** docs/CAPTURE.md's "about 3 %" is the share of all rows of four 4-digit numbers that are card-like. The results report both the card-like share of all generated rows and the masked rate within card-like rows.
+1. **The 3 % reading.** docs/CAPTURE.md's "about 3 %" is the share of all rows of four 4-digit numbers that are card-like. The results report both the card-like share of all generated rows and the masked rate within card-like rows. On 2026-12-16 the owner settled "all generated rows" as the rows of the POL-CARD-ROW-LIKE and ORD-CARD-ROW items, counted per line, and added the exact card-like share of rows of four random 4-digit groups as the figure compared with the about 3 %, because the corpus's own share is set by the templates written ("Owner decisions before any scoring, 2026-12-16", at the top of this file).
 2. **Token rows.** The covered target (5 templates, 30 spans) applies to each row of a token, webhook or PEM category, bare and assigned.
 3. **Languages.** Hindi is the one non-English language with known-gap label categories: GAP-LABEL-HI and GAP-PHONE-LABEL-HI. English labels, and the German and Chinese phone labels the code handles (PII-PHONE-LABEL-DE and -ZH), are covered categories. The owner dropped the other proposed known gaps: credential labels in DE, ES, FR, PT, ZH, JA and RU, and phone labels in DE, ES, FR, PT, JA and RU.
 4. **Paid standards.** ISO/IEC 7812-1, ISO 13616-1 and ISO 7064 are sold by ISO and are not supplied. The held-out writer gets the SWIFT IBAN Registry and public descriptions of the Luhn and MOD 97-10 checks instead, and the results say so. On 2026-12-16 the owner replaced the registry file with a public file that says it was generated from release 101, which the writer gets instead ("Owner decision on the IBAN table, 2026-12-16", at the top of this file).

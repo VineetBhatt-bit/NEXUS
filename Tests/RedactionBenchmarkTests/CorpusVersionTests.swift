@@ -2,8 +2,9 @@
 // The default-run corpus-hash test (PROTOCOL.md, "The corpus": "A default-run test asserts that the development
 // corpus hash equals the hash recorded for the current corpus version"). It generates the development split from
 // benchmarks/redaction/dev-templates.jsonl and benchmarks/redaction/source-fixture.txt with the development seed,
-// in memory, and compares the hash with a copy of the one PROTOCOL.md records, which it also checks is still
-// recorded there. No generated value is written anywhere.
+// in memory, and compares the hash with a copy of the one recorded for the current corpus version. It also checks
+// that benchmarks/redaction/CORPUS_VERSIONS.md records that hash in the version's row and, for corpus version 1,
+// that PROTOCOL.md does too. No generated value is written anywhere.
 //
 // A change to the templates, the fixture or the generator that alters any item changes the hash. That is a new
 // corpus version, with a new recorded hash and a new gate baseline; this test is not to be updated on its own.
@@ -37,5 +38,8 @@ final class CorpusVersionTests: XCTestCase {
         XCTAssertEqual(hash, Self.versionOneHash)
         let protocolText = try T.text("benchmarks/redaction/PROTOCOL.md")
         XCTAssertTrue(protocolText.contains("hash of corpus version 1 is `\(Self.versionOneHash)`"))
+        let log = try T.text("benchmarks/redaction/CORPUS_VERSIONS.md")
+        let row = log.split(separator: "\n").first { $0.hasPrefix("| 1 | 2026-12-16 |") }
+        XCTAssertTrue(row?.contains("`\(Self.versionOneHash)`") == true, "the log's version-1 row records the hash")
     }
 }
