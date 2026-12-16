@@ -68,6 +68,35 @@ enum ScreenStructure {
     }
 }
 
+/// The one place the app asks Vision for screen text. `ScreenFrameAnalyzer.read` uses it; the redaction
+/// benchmark's OCR path will use it to get Vision's lines before redaction (benchmarks/redaction/PROTOCOL.md,
+/// "What is measured", item 2). The lines are unredacted: code that sends them outside this module must first
+/// pass them through ScreenPrivacy.
+enum ScreenText {
+    /// The app's text request: accurate recognition, no language correction, automatic language detection.
+    static func makeRequest() -> VNRecognizeTextRequest {
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = .accurate
+        request.usesLanguageCorrection = false // Preserve punctuation and identifiers in source code.
+        request.automaticallyDetectsLanguage = true
+        return request
+    }
+
+    /// Vision's lines for `image`, in the order Vision returns them, each with its top candidate and bounding box,
+    /// and the revision of the request that read them.
+    static func recognize(_ image: CIImage) throws -> (lines: [ScreenLine], revision: Int) {
+        let request = makeRequest()
+        try VNImageRequestHandler(ciImage: image).perform([request])
+        let lines = (request.results ?? []).compactMap { observation -> ScreenLine? in
+            guard let candidate = observation.topCandidates(1).first else {
+                return nil
+            }
+            return ScreenLine(text: candidate.string, bounds: observation.boundingBox)
+        }
+        return (lines, request.revision)
+    }
+}
+
 /// One instance per capture, used on the ordered screen-output queue. Region changes carry a revision
 /// so results that complete after the user narrows the selection can be discarded at the UI.
 public final class ScreenFrameAnalyzer {
@@ -127,15 +156,7 @@ public final class ScreenFrameAnalyzer {
             if let boxes = latest?.1 { latest = (selected, boxes) }
             return nil
         }
-        let request = VNRecognizeTextRequest()
-        request.recognitionLevel = .accurate
-        request.usesLanguageCorrection = false // Preserve punctuation and identifiers in source code.
-        request.automaticallyDetectsLanguage = true
-        try VNImageRequestHandler(ciImage: selected).perform([request])
-        let lines = (request.results ?? []).compactMap { observation -> ScreenLine? in
-            guard let candidate = observation.topCandidates(1).first else { return nil }
-            return ScreenLine(text: candidate.string, bounds: observation.boundingBox)
-        }
+        let lines = try ScreenText.recognize(selected).lines
         let (text, summary) = ScreenStructure.describe(lines)
         latest = (selected, ScreenPrivacy.sensitiveBounds(in: lines))
         previousRevision = revision
