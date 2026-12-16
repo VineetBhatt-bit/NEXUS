@@ -88,18 +88,30 @@ final class CorpusGeneratorTests: XCTestCase {
     }
 
     func testAnUnknownIbanCountryStopsGeneration() throws {
-        // ZZ is no country; while the SWIFT registry is not supplied, DE is unknown too.
-        var codes = ["ZZ"]
-        if IbanTable.countries.isEmpty {
-            codes.append("DE")
-        }
-        for code in codes {
-            let file = T.read([T.line("PII-IBAN", "wire to ⟦{IBAN:\(code)}⟧ today", id: "PII-IBAN/x")])
-            XCTAssertEqual(file.errors.map(\.rule), [.argument], code)
-            let result = CorpusGenerator.generate(file, split: .development, seed: 5, development: [], fixture: .none)
-            XCTAssertEqual(result.errors, file.errors, code)
-            XCTAssertEqual(result.items, [], code)
-            XCTAssertNil(result.hash, code)
+        // ZZ is in no IBAN table.
+        let file = T.read([T.line("PII-IBAN", "wire to ⟦{IBAN:ZZ}⟧ today", id: "PII-IBAN/x")])
+        XCTAssertEqual(file.errors.map(\.rule), [.argument])
+        let result = CorpusGenerator.generate(file, split: .development, seed: 5, development: [], fixture: .none)
+        XCTAssertEqual(result.errors, file.errors)
+        XCTAssertEqual(result.items, [])
+        XCTAssertNil(result.hash)
+    }
+
+    func testATableCountryGeneratesTheWholeIbanAsItsSpan() throws {
+        // PII-IBAN's span is the whole IBAN, including its spaces (PROTOCOL.md, Appendix A). A German IBAN has 22
+        // characters, written in groups of 4, 4, 4, 4, 4 and 2.
+        let result = generate([T.line("PII-IBAN", "wire to ⟦{IBAN:DE}⟧ today", id: "PII-IBAN/de")])
+        XCTAssertEqual(result.errors, [])
+        XCTAssertEqual(result.items.count, 6)
+        for item in result.items {
+            let span = try XCTUnwrap(item.spans.first)
+            let scalars = Array(item.text.unicodeScalars)
+            let value = String(String.UnicodeScalarView(scalars[span.start..<span.end]))
+            XCTAssertEqual(span.start, "wire to ".unicodeScalars.count, item.text)
+            XCTAssertEqual(span.end, scalars.count - " today".unicodeScalars.count, item.text)
+            XCTAssertTrue(value.hasPrefix("DE"), item.text)
+            let groups = value.split(separator: " ", omittingEmptySubsequences: false).map(\.count)
+            XCTAssertEqual(groups, [4, 4, 4, 4, 4, 2], item.text)
         }
     }
 

@@ -454,8 +454,7 @@ enum Placeholders {
         }
         // An unknown country is an argument error, found with the file's other errors, not while drawing.
         guard IbanTable.country(country) != nil else {
-            let loaded = IbanTable.countries.isEmpty ? " (the table is not loaded yet)" : ""
-            return .failure(ItemIssue(.argument, "{IBAN:\(country)} is not in the IBAN table\(loaded)"))
+            return .failure(ItemIssue(.argument, "{IBAN:\(country)} is not in the IBAN table"))
         }
         var separator = Separator.space
         if arguments.count == 2 {

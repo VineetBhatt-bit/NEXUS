@@ -750,7 +750,7 @@ final class ValueDrawingTests: XCTestCase {
                 XCTAssertEqual(bare.count, country.length)
                 XCTAssertTrue(bare.hasPrefix(country.code))
                 XCTAssertEqual(mod97(bare), 1, bare)
-                let groups = spaced.split(separator: " ").map(\.count)
+                let groups = spaced.split(separator: " ", omittingEmptySubsequences: false).map(\.count)
                 XCTAssertTrue(groups.dropLast().allSatisfy { $0 == 4 } && (1...4).contains(groups.last ?? 0), spaced)
                 for (kind, scalar) in zip(country.bban, bare.unicodeScalars.dropFirst(4)) {
                     switch kind {
@@ -779,15 +779,49 @@ final class ValueDrawingTests: XCTestCase {
         return remainder
     }
 
-    func testTheIbanTableNamesItsReleaseWhenItHasCountries() throws {
-        XCTAssertEqual(IbanTable.release == nil, IbanTable.countries.isEmpty)
-        guard IbanTable.countries.isEmpty else {
-            return
+    func testEveryTableCountryDrawsAnIbanThatFollowsItsPattern() throws {
+        // Each of the table's countries through the IBAN:CC class, in both separators.
+        XCTAssertFalse(IbanTable.countries.isEmpty)
+        var alphanumericPositions = Set<Unicode.Scalar>()
+        for country in IbanTable.countries {
+            for itemNumber in 1...20 {
+                var spacedStream = DrawStream(split: .development, seed: 5, templateID: "TEST/x",
+                                              itemNumber: itemNumber)
+                var bareStream = DrawStream(split: .development, seed: 5, templateID: "TEST/x",
+                                            itemNumber: itemNumber)
+                let spacedClass = ValueClass.iban(country: country.code, separator: .space)
+                let bareClass = ValueClass.iban(country: country.code, separator: .bare)
+                let spaced = try ValueDrawer.draw(spacedClass, stream: &spacedStream).text
+                let bare = try ValueDrawer.draw(bareClass, stream: &bareStream).text
+                XCTAssertEqual(spaced.replacingOccurrences(of: " ", with: ""), bare)
+                XCTAssertEqual(bare.unicodeScalars.count, country.length, bare)
+                XCTAssertTrue(bare.hasPrefix(country.code), bare)
+                XCTAssertEqual(mod97(bare), 1, bare)
+                let groups = spaced.split(separator: " ", omittingEmptySubsequences: false).map(\.count)
+                XCTAssertTrue(groups.dropLast().allSatisfy { $0 == 4 } && (1...4).contains(groups.last ?? 0), spaced)
+                for (kind, scalar) in zip(country.bban, bare.unicodeScalars.dropFirst(4)) {
+                    switch kind {
+                    case "n":
+                        XCTAssertTrue(decimalDigits.contains(scalar), bare)
+                    case "a":
+                        XCTAssertTrue(upperLetters.contains(scalar), bare)
+                    default:
+                        XCTAssertTrue(upperLetters.union(decimalDigits).contains(scalar), bare)
+                        alphanumericPositions.insert(scalar)
+                    }
+                }
+            }
         }
+        // A `c` position draws from letters and digits both, not from one of them alone.
+        XCTAssertFalse(alphanumericPositions.isDisjoint(with: upperLetters))
+        XCTAssertFalse(alphanumericPositions.isDisjoint(with: decimalDigits))
+    }
+
+    func testAnIbanCountryOutsideTheTableIsAnError() throws {
         var stream = DrawStream(state: 1)
-        let iban = ValueClass.iban(country: "DE", separator: .space)
+        let iban = ValueClass.iban(country: "ZZ", separator: .space)
         XCTAssertThrowsError(try ValueDrawer.draw(iban, stream: &stream)) { error in
-            XCTAssertEqual(error as? DrawError, .unknownIbanCountry("DE"))
+            XCTAssertEqual(error as? DrawError, .unknownIbanCountry("ZZ"))
         }
     }
 }

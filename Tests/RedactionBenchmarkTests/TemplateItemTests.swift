@@ -186,12 +186,9 @@ final class TemplateItemTests: XCTestCase {
         // ZZ is no country, so it is an error whatever the table holds.
         assertOnlyError(.argument, [T.line("PII-IBAN", "wire to ⟦{IBAN:ZZ}⟧")])
         assertOnlyError(.argument, [T.line("PII-IBAN", "wire to ⟦{IBAN:ZZ:bare}⟧")])
-        guard IbanTable.countries.isEmpty else {
-            assertClean([T.line("PII-IBAN", "wire to ⟦{IBAN:DE:bare}⟧")])
-            return
-        }
-        // Until the SWIFT IBAN Registry is supplied, the table is empty and every country is unknown.
-        assertOnlyError(.argument, [T.line("PII-IBAN", "wire to ⟦{IBAN:DE}⟧")])
+        // A country in the table reads cleanly, with either separator.
+        assertClean([T.line("PII-IBAN", "wire to ⟦{IBAN:DE:bare}⟧")])
+        assertClean([T.line("PII-IBAN", "wire to ⟦{IBAN:DE}⟧")])
     }
 
     func testCardArguments() throws {
