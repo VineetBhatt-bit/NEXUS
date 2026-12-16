@@ -1,0 +1,20 @@
+# The redaction benchmark's gate approvals (PROTOCOL.md, "The harness and the regression gate").
+# Copyright (c) 2026 Vineet Bhatt.
+#
+# A change that makes a gated record worse fails the gate unless the owner approves it here, with the item ID and
+# the reason, in the same change that updates gate-baseline.txt. Removing a masked or kept record in a new corpus
+# version needs an approval too. Improvements need none.
+#
+# One approval per line, fields separated by single spaces:
+#   <date> <path> <item ID> <span index|item> <from>-><to> <reason...>
+# - date: the day of the owner's approval, YYYY-MM-DD.
+# - path: text, promptRedact or transcriptExcerpt (screenToPrompt is never gated).
+# - item ID: the template ID and instance number, such as TOK-GITHUB-CLASSIC/bare-log#3, or SRC-FIXTURE#n.
+# - span index: the span's position in its item, from 0, for a span record; `item` for an item record.
+# - from->to: the baseline's state and the current state. For a span, masked, partly or exposed; for an item, kept
+#   or altered; `removed` as the current state for a record a new corpus version leaves out.
+# - reason: free text to the end of the line. The gate never prints it. Never write a value, an item's text or a
+#   redactor's output here.
+#
+# An approval covers only the transition it names, so a later further change of the same record needs its own line.
+# Lines starting with # and blank lines are skipped. Lines end with LF only.

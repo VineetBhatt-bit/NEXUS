@@ -34,6 +34,7 @@ The bundle carries `packaging/Info.plist`. macOS needs its usage strings before 
 - The live inference benchmark is `scripts/benchmark-inference.sh [trials]`. It needs a running Ollama.
 - The Swift package does not build that benchmark, so `swift build` and `swift test` miss a change that breaks it. After changing a `NexusIntelligence` type it uses, such as `InferenceEvent`, run `scripts/benchmark-inference.sh --check`. It only compiles the benchmark and needs no Ollama.
 - `bash scripts/test-runner.sh` runs the unit tests of the verification container's runner (`packaging/verification/runner.py`, VERI-1). They need Python 3 and no Docker: every launch is a test double.
+- The redaction benchmark's run test, `BenchmarkRunTests`, scores the development corpus on the text and prompt paths and checks the regression gate against `benchmarks/redaction/gate-baseline.txt`. It adds about 35 s to a debug `swift test`; run it alone with `bash scripts/swift.sh test --filter BenchmarkRunTests`. Rewrite the baseline only with `NEXUS_GATE_WRITE=1`, and only with the owner's recorded approval for any regression (`benchmarks/redaction/gate-approvals.txt`; PROTOCOL.md, "Updating the baseline").
 
 ## Layout
 
