@@ -66,7 +66,7 @@ The development build was never launched (HANDOVER.md). 19 on-screen checks are 
 Redaction is privacy-critical (CLAUDE.md). Its recorded figures cannot be rerun: after the CAP-2/17/18 commit, 134 of 207 leak lines were caught, and 0 of 252, 12 of 448 and 55 of 3,000 ordinary lines were damaged (PROJECT_STATUS.md, update log). They came from probe corpora that were never committed, because those contained realistic fake secrets (Phase 4).
 
 - **Protocol first.** Commit it before any scoring: metrics, categories, span labels and the reporting format. *Done 2026-12-12: benchmarks/redaction/PROTOCOL.md, version 1. Its Appendix A of categories followed on 2026-12-12 (71 covered, 56 known gaps, 23 ordinary; on 2026-12-13 the owner cut the known gaps to 43, keeping Hindi as the one non-English label-gap language), checked by running one example per category, and so did the template format, benchmarks/redaction/TEMPLATE_FORMAT.md, tested by an implementer's and a held-out writer's reads.*
-- **Corpus.**
+- **Corpus.** *Development split: corpus version 1 recorded on 2026-12-16 (1,008 templates, 5,769 items and the 300-line project-source fixture; seed and hash in PROTOCOL.md, "Corpus version 1, 2026-12-16"). The held-out split is not written yet.*
   - A generator builds the corpus, with secrets assembled by string concatenation so that no literal token is committed.
   - It has a development split, and a held-out split written by someone who did not write the rules. Its hash is committed before the first scoring run, and it is never edited after results are seen.
 - **What is scored.**

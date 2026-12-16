@@ -97,6 +97,12 @@ struct CorpusResult {
 enum CorpusGenerator {
     static let maximumAttempts = 20
 
+    /// The development split's seed (TEMPLATE_FORMAT.md, "Generation"). Owner decision, 2026-12-16: the first 8
+    /// bytes, read big-endian, of the SHA-256 of the UTF-8 text `nexus-redaction-development-seed-v1`, approved
+    /// before the development corpus was generated with it. CorpusVersionTests recomputes it and pins the corpus
+    /// hash it gives.
+    static let developmentSeed: UInt64 = 5_240_278_010_183_294_023
+
     /// Generates a split. For the held-out split, `development` is the development file's templates: a held-out
     /// template with the same skeleton as one of them is skipped and reported (PROTOCOL.md, "No overlap"). The
     /// development split ignores it. `fixture` is the project-source fixture as read, errors included; the held-out

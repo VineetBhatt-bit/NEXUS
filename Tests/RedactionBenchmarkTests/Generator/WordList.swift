@@ -3,7 +3,7 @@
 // It holds at least 20 words of every length from 4 to 14, all lower-case a-z. It holds no word that is P under
 // Appendix A, none of Appendix A's code words, none of bearer, basic, token and digest, which Q rejects, and no
 // word that starts an example line or reads as a credential word. WordListTests checks all of this.
-// Changing the list changes the corpus, so it is a new corpus version.
+// ValuePinTests pins the whole list. Changing it changes the corpus, so it is a new corpus version.
 
 enum WordList {
     static let words: [String] = [

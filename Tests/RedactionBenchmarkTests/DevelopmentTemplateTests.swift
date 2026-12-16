@@ -13,8 +13,9 @@ import XCTest
 final class DevelopmentTemplateTests: XCTestCase {
     private typealias T = TemplateTestSupport
 
-    /// The development seed is fixed with the first corpus version. Until then, and as a guard afterwards, the
-    /// templates must generate under several seeds, so that none passes by the luck of one stream.
+    /// Trial seeds. The development seed itself is CorpusGenerator.developmentSeed, and CorpusVersionTests pins the
+    /// corpus it makes; as a guard, the templates must also generate under these, so that none passes by the luck
+    /// of one stream.
     private static let seeds: [UInt64] = [1, 2, 3]
 
     private func templateFile() throws -> (file: TemplateFile, path: String) {
