@@ -9,8 +9,10 @@ every page that had refused access; the rows checked on 2026-12-17 or 2026-12-18
 "States" column or are the three rows version 2 adds. Only web fetches were used, and long pages were read in part.
 The "States" column says, in our words, what the cited section was seen to state, for the rows whose source names a
 format; "document only" means only the document itself was to be confirmed. Documents marked "not obtained" or "sold" are not given to the writer
-(PROTOCOL.md, "Version 2", item 4). No document is saved in the repository; the copies given to the writer are
-made later, and their SHA-256 values will be recorded here then.
+(PROTOCOL.md, "Version 2", item 4). No document is saved in the repository. The copies given to the writer were
+saved on 2026-12-18 and are listed with their SHA-256 in benchmarks/redaction/HELDOUT_WRITER_FILES.sha256; S3-PRESIGN
+could not be saved with its content, and SWIFTBOOK is given as the book's source chapter (HELDOUT_WRITER.md, "What the
+writer gets").
 
 ## RFCs and OpenID Connect
 

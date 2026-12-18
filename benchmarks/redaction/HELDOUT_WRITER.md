@@ -48,9 +48,18 @@ The owner decided on 2026-12-12 that an agent session writes the split (PROTOCOL
 - `BRIEF.md`, a byte-for-byte copy of benchmarks/redaction/HELDOUT_BRIEF.md (SHA-256
   `6a5bec6ce42f661599168dc6f188eb46451122b11920521469deaf3b8f36b2f6`). The writer's session opens with the message
   "Read BRIEF.md and do the task."
-- The documents benchmarks/redaction/HELDOUT_SOURCES.md marks "confirmed", each saved as a file, and `SOURCES.md`, a
-  list of each file's name, document, URL and SHA-256 and nothing else. The SHA-256 values are recorded here when the
-  files are saved (step 4).
+- The documents benchmarks/redaction/HELDOUT_SOURCES.md marks "confirmed", each saved as a file in `sources/` as its
+  publisher served it on 2026-12-18, and `SOURCES.md`, a list of each file's name, document, URL and SHA-256 and
+  nothing else. Two exceptions:
+  - AWS's S3 pages on query-parameter authentication (S3-PRESIGN) are built by script, so a saved copy holds no
+    content, and AWS's S3 API Reference PDF does not contain that section. They are not supplied; GAP-QUERY-NAMES also
+    cites RFC 6749, OpenID Connect Core and Google Cloud Storage's V4 signing pages, which are supplied.
+  - The Swift book's web pages are built by script too, so the writer gets the book's source chapter "The Basics" from
+    the swiftlang/swift-book repository at commit 16a2a4caa408c86fc85bde1e1dfff4745b6e454c instead.
+- `.claude/settings.json`, the folder's permission settings (step 4).
+
+Every file of the writer's folder, 124 in all, is listed with its SHA-256 in
+benchmarks/redaction/HELDOUT_WRITER_FILES.sha256.
 - `iban.dat`: python-stdnum's `stdnum/iban.dat` at commit 6070c60af5d4eb747551963105d8a12e3e1d24ff.
 
 `BRIEF.md` and `SOURCES.md` are additions to the folder's contents that PROTOCOL.md lists ("Where it is written").
@@ -76,3 +85,4 @@ or the documents HELDOUT_SOURCES.md marks "not obtained" or "sold".
 | Step | Date | What |
 |---|---|---|
 | 3 | 2026-12-18 | This record, the seed and the brief, committed before anything is written. |
+| 4 | 2026-12-18 | The owner approved the downloads. The writer's folder was prepared in `/Users/Shared/nexus-heldout-staging/writer-folder/`: 119 documents and `iban.dat` (49 MB), the protocol files, the brief, `SOURCES.md` and the settings, listed in HELDOUT_WRITER_FILES.sha256. The account, the exchange folder and the isolation probe follow. |
