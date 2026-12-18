@@ -2,7 +2,7 @@
 # (PROTOCOL.md, "The harness and the regression gate").
 # Records by item ID and span index, never a value.
 # S secret span, O ordinary item, P policy item, Q policy span.
-protocol 1
+protocol 2
 corpus 1 4ba386dc851cefe537566ff3e7f1ff4b9b0482e3fdcbd77fd0e50b79f1e5e8bb
 path text
 S TOK-GITHUB-CLASSIC/bare-chat-revoke#1 0 TOK-GITHUB-CLASSIC masked

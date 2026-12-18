@@ -199,8 +199,9 @@ enum GateFileError: Error, Equatable, CustomStringConvertible {
 
 /// The baseline: the protocol version, the corpus version and hash, and the records of each gated path.
 struct GateBaseline: Equatable {
-    /// The protocol version this harness implements.
-    static let currentProtocol = 1
+    /// The protocol version this harness implements. Version 2 (2026-12-18) changed only Appendix A's public sources,
+    /// so its scoring and its gate records are version 1's (PROTOCOL.md, "Version 2").
+    static let currentProtocol = 2
 
     struct PathRecords: Equatable {
         let path: HarnessPath

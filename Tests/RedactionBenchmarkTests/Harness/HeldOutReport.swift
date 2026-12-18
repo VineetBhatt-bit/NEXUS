@@ -224,8 +224,9 @@ enum HeldOutReport {
             "# Redaction benchmark, held-out split: run \(run.number)" + label,
             "",
             labelLine,
-            "- Protocol version 1. Run \(run.number) of the run log \(HeldOutLog.relativePath); its entry was "
-                + "appended before any result was computed, so an aborted run still counts.",
+            "- Protocol version \(GateBaseline.currentProtocol). Run \(run.number) of the run log "
+                + "\(HeldOutLog.relativePath); its entry was appended before any result was computed, so an aborted "
+                + "run still counts.",
             "- Date: \(run.date). Commit: `\(run.commit)`; working tree clean.",
             "- Held-out corpus hash asserted: `\(corpus.hash)`, the hash recorded in the run log.",
             "- Seed: \(corpus.seed). Generator commit recorded with the hash: `\(corpus.generatorCommit)`. "

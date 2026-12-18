@@ -112,7 +112,8 @@ final class GateTests: XCTestCase {
         XCTAssertTrue(text.hasSuffix("\n"))
         XCTAssertFalse(text.unicodeScalars.contains("\r"))
         let lines = text.split(separator: "\n").map(String.init).filter { !$0.hasPrefix("#") }
-        XCTAssertEqual(Array(lines.prefix(3)), ["protocol 1", "corpus 1 \(corpus.hash)", "path text"])
+        let protocolLine = "protocol \(GateBaseline.currentProtocol)"
+        XCTAssertEqual(Array(lines.prefix(3)), [protocolLine, "corpus 1 \(corpus.hash)", "path text"])
         let pathLines = lines.filter { $0.hasPrefix("path ") }
         XCTAssertEqual(pathLines, ["path text", "path promptRedact", "path transcriptExcerpt"])
         XCTAssertEqual(lines.count, 2 + 3 + 3 * 74)
@@ -613,14 +614,15 @@ final class GateTests: XCTestCase {
         let before = run(corpus, [:])
         let sameHashNewVersion = editing(before, version: 2) { _, _ in }
         let newHashSameVersion = editing(before, hash: Self.otherHash) { _, _ in }
-        let newProtocol = GateBaseline(protocolVersion: 2, corpusVersion: 1, corpusHash: corpus.hash,
+        let current = GateBaseline.currentProtocol
+        let newProtocol = GateBaseline(protocolVersion: current + 1, corpusVersion: 1, corpusHash: corpus.hash,
                                        paths: before.paths)
         XCTAssertEqual(Gate.compare(baseline: before, current: sameHashNewVersion, approvals: []).errors,
                        ["the corpus hash is the same, but the corpus version is 1 in the baseline and 2 in the run"])
         XCTAssertEqual(Gate.compare(baseline: before, current: newHashSameVersion, approvals: []).errors,
                        ["the corpus hash differs, but both name corpus version 1"])
         XCTAssertEqual(Gate.compare(baseline: before, current: newProtocol, approvals: []).errors,
-                       ["the baseline is for protocol 1, the run for protocol 2"])
+                       ["the baseline is for protocol \(current), the run for protocol \(current + 1)"])
         XCTAssertTrue(Gate.compare(baseline: before, current: before, approvals: []).passes)
     }
 
