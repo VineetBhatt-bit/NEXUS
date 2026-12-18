@@ -57,6 +57,16 @@ final class HeldOutCheckTests: XCTestCase {
             T.line("ORD-ID", "unrelated development {DIGITS:5}", id: "ORD-ID/unrelated")
         ]
 
+        /// A development split for the public documents: a covered row with one template, a known gap with 3, as the
+        /// development split has for every gap, and the development file's ordinary template.
+        static let publicDevelopmentLines = [
+            T.line("TOK-GITHUB-CLASSIC", "DEV_RELAY_AUTH=\(githubPrefix)⟦{ALNUM:36}⟧",
+                   id: "TOK-GITHUB-CLASSIC/dev-assigned", row: "assigned"),
+            T.line("GAP-ID-SSN", "dev ssn one: ⟦{SSN}⟧", id: "GAP-ID-SSN/dev-one", extra: one),
+            T.line("GAP-ID-SSN", "dev ssn two: ⟦{SSN}⟧", id: "GAP-ID-SSN/dev-two", extra: one),
+            T.line("GAP-ID-SSN", "dev ssn three: ⟦{SSN}⟧", id: "GAP-ID-SSN/dev-three", extra: one)
+        ] + developmentLines
+
         static let one = ", \"instances\": 1"
 
         static func shape(_ text: String) -> String {
@@ -797,6 +807,204 @@ final class HeldOutCheckTests: XCTestCase {
                       notice: "a console line would hold held-out text")
     }
 
+    // MARK: - The public documents (owner decision, 2026-12-18)
+
+    /// Synthetic; mocked git and date. A template whose literal piece is the held-out documents' own fixed wording is a
+    /// dry-check collision when no public document holds the piece, or when the public documents hold only part of it.
+    /// When they hold it, it is public, the dry check finds nothing and the report says so. The public documents are
+    /// asked for with the provisional run log's commit (40 zeros when rev-parse fails) and today's date. A literal
+    /// piece that a console line holds refuses the check unless the public documents hold it.
+    func testALiteralPieceThePublicDocumentsHoldIsPublicInTheDryCheckAndOnTheConsole() throws {
+        let piece = ": counts per category only"
+        let wording = T.line("ORD-ID", "{DIGITS:7}" + piece, id: "ORD-ID/h-wording")
+        let setup = try makeSetup(lines: Synthetic.lines + [wording])
+        let unrelated: (String, String) -> [String]? = { _, _ in ["public\ncounts per category", "only"] }
+        for publicDocuments in [nil, unrelated] {
+            let printer = Printer()
+            let outcome = HeldOutCheck.run(environment(setup, printer: printer, publicDocuments: publicDocuments))
+            XCTAssertEqual(outcome, .checked(hashPrinted: false))
+            let privacy = try XCTUnwrap(printer.lines.first { $0.hasPrefix("HELDOUT-CHECK privacy: ") })
+            XCTAssertTrue(privacy.hasPrefix("HELDOUT-CHECK privacy: control passes; dry check hits: "), privacy)
+            XCTAssertNotEqual(privacy, "HELDOUT-CHECK privacy: control passes; dry check hits: 0")
+            XCTAssertTrue(printer.lines.last?.hasSuffix(", dry-check") == true)
+            let report = try String(contentsOf: setup.report, encoding: .utf8)
+            XCTAssertTrue(report.contains("\n- `ORD-ID/h-wording`: literal piece "), "the writer is told the template")
+        }
+        var asked: [[String]] = []
+        let printer = Printer()
+        let made = environment(setup, printer: printer, publicDocuments: { commit, date in
+            asked.append([commit, date])
+            return ["a public document\n- Wording" + piece + "."]
+        })
+        XCTAssertEqual(HeldOutCheck.run(made), .checked(hashPrinted: false))
+        XCTAssertEqual(asked, [[Self.commit, Self.today]])
+        XCTAssertTrue(printer.lines.contains("HELDOUT-CHECK privacy: control passes; dry check hits: 0"))
+        XCTAssertEqual(printer.lines.last, "HELDOUT-CHECK hash withheld: size-targets, ordinary-items, indentation")
+        let report = try String(contentsOf: setup.report, encoding: .utf8)
+        XCTAssertTrue(report.components(separatedBy: "\n").contains("The dry document check found no collision."))
+        // With another template that collides, the report names that one only: the search for the colliding
+        // templates treats the public piece as public too.
+        let cvv = T.line("OTHER", "a cvv ⟦{DIGITS:3}⟧ by the card", id: "OTHER/h-cvv", source: nil,
+                         extra: Synthetic.shape("OTHER-CARD-CVV"))
+        let mixed = try makeSetup(lines: Synthetic.lines + [wording, cvv])
+        let wordingPublic: (String, String) -> [String]? = { _, _ in ["- Wording" + piece] }
+        let mixedPrinter = Printer()
+        let mixedEnvironment = environment(mixed, printer: mixedPrinter, publicDocuments: wordingPublic)
+        XCTAssertEqual(HeldOutCheck.run(mixedEnvironment), .checked(hashPrinted: false))
+        XCTAssertTrue(mixedPrinter.lines.last?.hasSuffix(", dry-check") == true)
+        let mixedReport = try String(contentsOf: mixed.report, encoding: .utf8)
+        let named = mixedReport.components(separatedBy: "\n").filter { $0.hasPrefix("- `") }
+        XCTAssertEqual(named.count, 1)
+        XCTAssertTrue(named.first?.hasPrefix("- `OTHER/h-cvv`: shape sentence ") == true, "\(named)")
+        asked = []
+        let failedHead = environment(setup, printer: Printer(), head: nil, publicDocuments: { commit, date in
+            asked.append([commit, date])
+            return ["- Wording" + piece]
+        })
+        XCTAssertEqual(HeldOutCheck.run(failedHead), .checked(hashPrinted: false))
+        XCTAssertEqual(asked, [[HeldOutCheck.unknownCommit, Self.today]])
+        // On the console: the piece " hash withheld" is on the last line.
+        let console = T.line("ORD-ID", "{DIGITS:4} hash withheld", id: "ORD-ID/h-console")
+        let clash = try makeSetup(lines: Synthetic.lines + [console])
+        let consolePrefix = HeldOutCheck.noticePrefix + "a console line would hold held-out text (document "
+        assertRefused(clash, { self.environment($0, printer: $1) }, consolePrefix, prefixOnly: true,
+                      notice: "a console line would hold held-out text")
+        let partly: (String, String) -> [String]? = { _, _ in ["hash withheld"] }
+        assertRefused(clash, { self.environment($0, printer: $1, publicDocuments: partly) }, consolePrefix,
+                      prefixOnly: true, notice: "a console line would hold held-out text")
+        let whole = Printer()
+        let wholePublic: (String, String) -> [String]? = { _, _ in ["public: hash withheld"] }
+        let wholeEnvironment = environment(clash, printer: whole, publicDocuments: wholePublic)
+        XCTAssertEqual(HeldOutCheck.run(wholeEnvironment), .checked(hashPrinted: false))
+        XCTAssertEqual(whole.lines.last, "HELDOUT-CHECK hash withheld: size-targets, ordinary-items, indentation")
+    }
+
+    /// Synthetic. The search for the colliding templates counts a literal piece that the public documents hold as
+    /// public, as the dry check does: on a line that holds both a template's ID and its public piece, only the ID
+    /// counts; with no public document, both do.
+    func testTheCollidingTemplatesCountAPublicPieceAsPublic() throws {
+        let piece = ": counts per category only"
+        let file = T.read([T.line("ORD-ID", "{DIGITS:7}" + piece, id: "ORD-ID/h-wording")], split: .heldOut)
+        XCTAssertEqual(file.errors, [])
+        let documents = ["heading\n- Wording" + piece + " beside ORD-ID/h-wording"]
+        let publicText = HeldOutPrivacy.PublicText(documents: ["- Wording" + piece])
+        let check = HeldOutPrivacy.check(documents: documents, items: [], templates: file.templates, outputs: [],
+                                         publicText: publicText)
+        XCTAssertEqual(check.findings, [.init(document: 0, line: 1, kind: .templateID)])
+        var expected = [Int](repeating: 0, count: HeldOutPrivacy.Kind.allCases.count)
+        expected[HeldOutPrivacy.Kind.templateID.rawValue] = 1
+        let colliding = HeldOutCheck.collidingTemplates(documents: documents, findings: check.findings, items: [],
+                                                        templates: file.templates, publicText: publicText)
+        XCTAssertEqual(colliding.map(\.template.id), ["ORD-ID/h-wording"])
+        XCTAssertEqual(colliding.first?.counts, expected)
+        let strict = HeldOutCheck.collidingTemplates(documents: documents, findings: check.findings, items: [],
+                                                     templates: file.templates, publicText: .none)
+        expected[HeldOutPrivacy.Kind.literalPiece.rawValue] = 1
+        XCTAssertEqual(strict.first?.counts, expected)
+    }
+
+    /// Synthetic; mocked. The public documents are laid out at most once per check, and only when a check needs them:
+    /// once for a delivery without errors, whose privacy checks run; never for a delivery with errors whose console
+    /// lines hold no literal piece; and once for one whose console lines hold a piece, which they then make public.
+    /// When they cannot be laid out where they are needed, the check refuses with a notice.
+    func testThePublicDocumentsAreLaidOutOnlyWhenACheckNeedsThem() throws {
+        var calls = 0
+        let counted: (String, String) -> [String]? = { _, _ in
+            calls += 1
+            return ["public: hash withheld"]
+        }
+        let clean = try makeSetup()
+        XCTAssertEqual(HeldOutCheck.run(environment(clean, printer: Printer(), publicDocuments: counted)),
+                       .checked(hashPrinted: false))
+        XCTAssertEqual(calls, 1)
+        let broken = try makeSetup(lines: Synthetic.lines + [Synthetic.broken])
+        calls = 0
+        let brokenPrinter = Printer()
+        XCTAssertEqual(HeldOutCheck.run(environment(broken, printer: brokenPrinter, publicDocuments: counted)),
+                       .checked(hashPrinted: false))
+        XCTAssertTrue(brokenPrinter.lines.contains("HELDOUT-CHECK privacy: not run (the file has errors)"))
+        XCTAssertEqual(calls, 0)
+        let console = T.line("ORD-ID", "{DIGITS:4} hash withheld", id: "ORD-ID/h-console")
+        let both = try makeSetup(lines: Synthetic.lines + [Synthetic.broken, console])
+        let consolePrefix = HeldOutCheck.noticePrefix + "a console line would hold held-out text (document "
+        assertRefused(both, { self.environment($0, printer: $1) }, consolePrefix, prefixOnly: true,
+                      notice: "a console line would hold held-out text")
+        calls = 0
+        let bothPrinter = Printer()
+        XCTAssertEqual(HeldOutCheck.run(environment(both, printer: bothPrinter, publicDocuments: counted)),
+                       .checked(hashPrinted: false))
+        XCTAssertEqual(calls, 1)
+        XCTAssertTrue(bothPrinter.lines.last?.hasPrefix("HELDOUT-CHECK hash withheld: errors, ") == true)
+        // Not laid out where they are needed: a refusal with a notice; where they are not needed, nothing changes.
+        let reason = "the public documents could not be laid out from the development split"
+        let none: (String, String) -> [String]? = { _, _ in nil }
+        for setup in [clean, both] {
+            assertRefused(setup, { self.environment($0, printer: $1, publicDocuments: none) },
+                          HeldOutCheck.noticePrefix + reason, notice: reason)
+        }
+        XCTAssertEqual(HeldOutCheck.run(environment(broken, printer: Printer(), publicDocuments: none)),
+                       .checked(hashPrinted: false))
+    }
+
+    /// Synthetic; mocked git and date; the public documents laid out by the real function from a synthetic development
+    /// split in a temporary stand-in repository. The dry check lays the documents out from the stand-in that masks
+    /// every item as well as from the one that leaves every item as it is, so a literal piece equal to wording that
+    /// only masked templates print is checked before the hash is recorded. A known gap with 10 templates prints "every
+    /// one of 10 templates masked; closed only if…", which the development split (3 templates per gap) never prints:
+    /// the check withholds the hash for the dry check and names that template, and only it, in the report. A piece
+    /// equal to the covered wording "no template missed in 1 templates", which the development split's masked layout
+    /// also prints, is public with the public documents, and a collision without them.
+    func testWordingThatOnlyMaskedTemplatesPrintIsCheckedBeforeTheHash() throws {
+        let claimed = " no template missed in 1 templates"
+        let closed = "; closed only if this split was written after the fix"
+        let claimedLine = T.line("ORD-ID", "{DIGITS:7}" + claimed, id: "ORD-ID/h-claimed")
+        let moreSSN = ["delta", "echo", "foxtrot", "golf", "hotel", "india", "juliet"].map { word in
+            T.line("GAP-ID-SSN", "ssn \(word): ⟦{SSN}⟧", id: "GAP-ID-SSN/h-\(word)", extra: Synthetic.one)
+        }
+        let lines = Synthetic.lines + moreSSN + [
+            claimedLine,
+            T.line("ORD-ID", "{DIGITS:7}" + closed, id: "ORD-ID/h-closed")
+        ]
+        let setup = try makeSetup(lines: lines)
+        XCTAssertEqual(setup.file.errors, [])
+        let root = try makePublicRoot(Synthetic.publicDevelopmentLines)
+        let publicDocuments: (String, String) -> [String]? = { commit, date in
+            HeldOutRun.publicDocuments(repositoryRoot: root, commit: commit, date: date)
+        }
+        let laidOut = try XCTUnwrap(publicDocuments(Self.commit, Self.today))
+        XCTAssertTrue(laidOut.contains { HarnessFixtures.containsScalars($0, claimed) })
+        XCTAssertFalse(laidOut.contains { HarnessFixtures.containsScalars($0, "closed only if") })
+        let printer = Printer()
+        let outcome = HeldOutCheck.run(environment(setup, printer: printer, publicDocuments: publicDocuments))
+        XCTAssertEqual(outcome, .checked(hashPrinted: false))
+        let privacy = try XCTUnwrap(printer.lines.first { $0.hasPrefix("HELDOUT-CHECK privacy: ") })
+        XCTAssertEqual(privacy, "HELDOUT-CHECK privacy: control passes; dry check hits: 1")
+        XCTAssertEqual(printer.lines.last, "HELDOUT-CHECK hash withheld: size-targets, ordinary-items, indentation, "
+            + "dry-check")
+        let generated = generate(lines, development: Synthetic.developmentLines)
+        assertConsoleHoldsCountsOnly(printer.lines, templates: setup.file.templates, items: generated.items)
+        let report = try String(contentsOf: setup.report, encoding: .utf8)
+        let named = report.components(separatedBy: "\n").filter { $0.hasPrefix("- `") }
+        XCTAssertEqual(named, ["- `ORD-ID/h-closed`: literal piece 1."])
+        // The covered wording alone: public with the public documents, so the dry check passes; a collision, named in
+        // the report, without them.
+        let claimedOnly = try makeSetup(lines: Synthetic.lines + [claimedLine])
+        let publicPrinter = Printer()
+        let publicOutcome = HeldOutCheck.run(environment(claimedOnly, printer: publicPrinter,
+                                                         publicDocuments: publicDocuments))
+        XCTAssertEqual(publicOutcome, .checked(hashPrinted: false))
+        XCTAssertTrue(publicPrinter.lines.contains("HELDOUT-CHECK privacy: control passes; dry check hits: 0"))
+        XCTAssertEqual(publicPrinter.lines.last, "HELDOUT-CHECK hash withheld: size-targets, ordinary-items, "
+            + "indentation")
+        let strictPrinter = Printer()
+        XCTAssertEqual(HeldOutCheck.run(environment(claimedOnly, printer: strictPrinter)), .checked(hashPrinted: false))
+        XCTAssertTrue(strictPrinter.lines.last?.hasSuffix(", dry-check") == true)
+        let strictReport = try String(contentsOf: claimedOnly.report, encoding: .utf8)
+        let strictNamed = strictReport.components(separatedBy: "\n").filter { $0.hasPrefix("- `") }
+        XCTAssertEqual(strictNamed.count, 1)
+        XCTAssertTrue(strictNamed.first?.hasPrefix("- `ORD-ID/h-claimed`: literal piece ") == true, "\(strictNamed)")
+    }
+
     func testTheReportEscapesLineBreaksAndControlCharacters() {
         XCTAssertEqual(HeldOutCheck.escaped("a\nb\tc\u{2028}d\u{85}e"), "a\\u{a}b\\u{9}c\\u{2028}d\\u{85}e")
         XCTAssertEqual(HeldOutCheck.escaped("ORD-ID/plain é"), "ORD-ID/plain é")
@@ -934,6 +1142,20 @@ final class HeldOutCheckTests: XCTestCase {
         )
     }
 
+    /// A temporary stand-in repository root holding `developmentLines` as its development templates and a one-line
+    /// project-source fixture, at their fixed places, for `HeldOutRun.publicDocuments`.
+    private func makePublicRoot(_ developmentLines: [String]) throws -> URL {
+        let root = temporary.appendingPathComponent("public-root-" + UUID().uuidString, isDirectory: true)
+        let templatesURL = root.appendingPathComponent(HeldOutRunTests.developmentTemplatesPath)
+        let fixtureURL = root.appendingPathComponent(Fixture.relativePath)
+        for folder in [templatesURL, fixtureURL].map({ $0.deletingLastPathComponent() }) {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        }
+        try Data(Self.text(developmentLines).utf8).write(to: templatesURL)
+        try Data("let total = items.count\n".utf8).write(to: fixtureURL)
+        return root
+    }
+
     private func makeSetup(
         lines: [String] = Synthetic.lines,
         developmentLines: [String] = Synthetic.developmentLines
@@ -972,9 +1194,11 @@ final class HeldOutCheckTests: XCTestCase {
         previousPath: String? = nil,
         status: String? = "",
         head: String? = HeldOutCheckTests.commit + "\n",
-        today: String = HeldOutCheckTests.today
+        today: String = HeldOutCheckTests.today,
+        /// nil keeps the environment's default, no public document.
+        publicDocuments: ((String, String) -> [String]?)? = nil
     ) -> HeldOutCheck.Environment {
-        HeldOutCheck.Environment(
+        var made = HeldOutCheck.Environment(
             repositoryRoot: setup.root,
             developmentTemplates: setup.development,
             templatesPath: templatesPath ?? setup.templates.path,
@@ -992,6 +1216,10 @@ final class HeldOutCheckTests: XCTestCase {
             today: { today },
             output: { printer.lines.append($0) }
         )
+        if let publicDocuments {
+            made.publicDocuments = publicDocuments
+        }
+        return made
     }
 
     /// Runs the check and asserts that it refused with `expected` (or a message starting with it), printed that one

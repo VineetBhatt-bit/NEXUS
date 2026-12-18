@@ -10,6 +10,19 @@
 //
 // Privacy: nothing here prints, writes or puts in a message a held-out template ID, shape, item, span, redactor output
 // or piece of template markup. Refusals are fixed messages with counts and line numbers.
+//
+// The public documents (owner decision, 2026-12-18): the privacy check treats a literal piece of template markup that
+// occurs inside a public document as public (HeldOutPrivacy.swift). `publicDocuments` lays those documents out from
+// the development split, the run's commit and date only; its signature takes no held-out input. The control, the dry
+// check and the check after scoring all use the same public documents.
+//
+// The stand-ins: the dry check and the public documents are laid out twice, once from a stand-in scoring that leaves
+// every item as it is and once from one that masks every item whole, and the two layouts are concatenated. Some
+// wording follows from the outcomes: the claim lines "no template missed in N templates", "no miss observed in N
+// templates" and "every one of N templates masked; closed only if…" are printed only for masked templates, and
+// "fails its documented claim" and "still open" only for unmasked ones. With one stand-in, a held-out literal piece
+// equal to the other kind's wording would pass the dry check, would not be public, and would collide only in the
+// check after scoring, failing the run after its entry and using up the split's only counted run.
 
 import Foundation
 
@@ -81,6 +94,11 @@ enum HeldOutRun {
         /// Scores the held-out corpus on every harness path, in harness order.
         let score: (HarnessCorpus) throws -> [HeldOutPathRun]
         let output: (String) -> Void
+        /// The public documents for the run's HEAD commit and today's date, or nil when they cannot be laid out, which
+        /// refuses the run before its entry. A literal piece of template markup found in them is public, and the
+        /// privacy check does not search for it. The opt-in run gives `publicDocuments(repositoryRoot:commit:date:)`;
+        /// the default, no document, leaves every piece to be searched, and the default tests give their own.
+        var publicDocuments: (_ commit: String, _ date: String) -> [String]? = { _, _ in [] }
         /// `HeldOutLog.append`; the default tests give a fake that throws, to check each outcome.
         var append: Appender = { run, url, bytes, log in
             try HeldOutLog.append(run, to: url, readBytes: bytes, readLog: log)
@@ -172,12 +190,26 @@ enum HeldOutRun {
         }
         let corpus = HarnessCorpus(generated: generated, templates: file.templates, fixtureLines: [])
         let items = corpus.items.map(\.corpusItem)
-        // 4b. Before the entry is appended: the privacy check's control, and a dry check of the documents' fixed text.
-        let control = HeldOutPrivacy.control(items: items, templates: file.templates)
+        // 4b. Before the entry is appended: the public documents, laid out from the development split, whose text
+        // makes a literal piece public in every check of this run; the privacy check's control; and a dry check of the
+        // documents' fixed text, laid out from both stand-in scorings (`dryCheck`).
+        guard let publicDocuments = environment.publicDocuments(commit, date) else {
+            return refuse("the public documents could not be laid out from the development split")
+        }
+        let publicText = HeldOutPrivacy.PublicText(documents: publicDocuments)
+        let control = HeldOutPrivacy.control(items: items, templates: file.templates, publicText: publicText)
         guard control.passes else {
             return refuse("the privacy check's control did not find every kind it was given")
         }
-        if let message = dryCheck(corpus: corpus, log: log, date: date, commit: commit, templates: file.templates) {
+        let dry = dryCheck(
+            corpus: corpus,
+            log: log,
+            date: date,
+            commit: commit,
+            templates: file.templates,
+            publicText: publicText
+        )
+        if let message = dry {
             return refuse(message)
         }
         // 5. The run entry, appended before any result exists.
@@ -215,7 +247,8 @@ enum HeldOutRun {
             documents: documents,
             items: items,
             templates: file.templates,
-            outputs: pathRuns.map(\.outputs)
+            outputs: pathRuns.map(\.outputs),
+            publicText: publicText
         )
         guard check.findings.isEmpty else {
             return .failedAfterAppend(afterAppend(entry) + "the documents hold held-out text, so nothing was "
@@ -249,21 +282,23 @@ enum HeldOutRun {
         return (CardLike.corpusShare(rows), CardLike.exactShareCount())
     }
 
-    /// The documents laid out from a stand-in scoring that leaves every item as it is (no redactor, the app's or any
-    /// other), checked like the real ones. A held-out text that collides with the documents' fixed words, category
-    /// IDs or layout is found here, before the entry is appended, rather than after it, when the run could only fail
-    /// safe. Its numbers differ from the real run's, so the check after scoring still runs. Nil when it passes.
+    /// The documents laid out from the two stand-in scorings (`standIns`: every item left as it is, and every item
+    /// masked whole; no redactor, the app's or any other), checked like the real ones. A held-out text that collides
+    /// with the documents' fixed words, category IDs, layout, or the wording that masked or unmasked outcomes print
+    /// (the claim lines) is found here, before the entry is appended, rather than after it, when the run could only
+    /// fail safe. Its numbers differ from the real run's, so the check after scoring still runs. Nil when it passes.
     /// Internal, with its two parts, so that the held-out check (HeldOutCheck.swift) runs the same check before the
-    /// hash is recorded, laying out the documents once.
+    /// hash is recorded, laying out the documents once. A literal piece that `publicText` holds is public.
     static func dryCheck(
         corpus: HarnessCorpus,
         log: HeldOutLog.Log,
         date: String,
         commit: String,
-        templates: [Template]
+        templates: [Template],
+        publicText: HeldOutPrivacy.PublicText
     ) -> String? {
         let documents = dryDocuments(corpus: corpus, log: log, date: date, commit: commit, templates: templates)
-        let check = dryFindings(documents, corpus: corpus, templates: templates)
+        let check = dryFindings(documents, corpus: corpus, templates: templates, publicText: publicText)
         guard !check.findings.isEmpty else {
             return nil
         }
@@ -271,22 +306,27 @@ enum HeldOutRun {
             + check.indices
     }
 
-    /// The dry check's search: every held-out item, template ID, shape and literal piece against the documents.
+    /// The dry check's search: every held-out item, template ID, shape and literal piece against the documents, except
+    /// the literal pieces that `publicText` holds.
     static func dryFindings(
         _ documents: [String],
         corpus: HarnessCorpus,
-        templates: [Template]
+        templates: [Template],
+        publicText: HeldOutPrivacy.PublicText
     ) -> HeldOutPrivacy.Result {
         HeldOutPrivacy.check(
             documents: documents,
             items: corpus.items.map(\.corpusItem),
             templates: templates,
-            outputs: []
+            outputs: [],
+            publicText: publicText
         )
     }
 
-    /// The documents the dry check checks: those a run would print, from the stand-in scoring that leaves every item
-    /// as it is. The held-out check also reads them, to say which kind of text and which template collide.
+    /// The documents the dry check checks: those a run would print, laid out from each stand-in scoring in `standIns`
+    /// order and concatenated, so the documents of the stand-in that leaves every item as it is come first, then those
+    /// of the stand-in that masks every item whole: twice the documents a run prints. The held-out check also reads
+    /// them, to say which kind of text and which template collide.
     static func dryDocuments(
         corpus: HarnessCorpus,
         log: HeldOutLog.Log,
@@ -295,15 +335,102 @@ enum HeldOutRun {
         templates: [Template]
     ) -> [String] {
         let entry = HeldOutLog.nextRun(after: log, date: date, commit: commit, paths: HarnessPath.allCases)
-        let pathRuns = HeldOutScoring.scoreAll(corpus) { _ in { $0 } }
-        let input = HeldOutReport.Input(
-            run: entry,
-            corpus: log.corpus,
-            pathRuns: pathRuns,
-            templates: templates,
-            cardLike: cardLike(corpus)
+        let figures = cardLike(corpus)
+        return standIns(corpus).flatMap { pathRuns in
+            let input = HeldOutReport.Input(
+                run: entry,
+                corpus: log.corpus,
+                pathRuns: pathRuns,
+                templates: templates,
+                cardLike: figures
+            )
+            return HeldOutReport.documents(input)
+        }
+    }
+
+    /// The dry check's two stand-in scorings, each of every path, in this order: one that leaves every item as it is,
+    /// so that every span is exposed, and one that masks every item whole (its output is the mask string alone, which
+    /// scoring replaces before it compares), so that every span is masked. No redactor runs, the app's or any other.
+    /// Between them they print both kinds of the wording that follows from the outcomes, such as the claim lines of
+    /// unmasked and of all-masked templates; one alone would leave the other kind out of the dry check and the public
+    /// documents. Each is scored once.
+    private static func standIns(_ corpus: HarnessCorpus) -> [[HeldOutPathRun]] {
+        let unchanged = HeldOutScoring.scoreAll(corpus) { _ in { $0 } }
+        let masked = HeldOutScoring.scoreAll(corpus) { _ in { _ in SpanScoring.maskString } }
+        return [unchanged, masked]
+    }
+
+    // MARK: The public documents
+
+    /// The documents a held-out run prints, laid out from public data only (owner decision, 2026-12-18): the
+    /// development split as DevelopmentCorpus generates it (the development templates and the project-source fixture
+    /// of the repository at `root`, with the development seed), scored with each of the dry check's two stand-ins
+    /// (`standIns`: every item left as it is, then every item masked whole), with a provisional run log (the
+    /// development hash and seed, `commit` as the generator commit, no template skipped, no writer fix, recorded on
+    /// `date`). Each stand-in's scoring is rendered as run 1 (`held-out`) and again as run 2 (`re-used, run 2`), so
+    /// that both labels' wording is held, and the two stand-ins' documents are concatenated: twenty documents in all,
+    /// the unchanged stand-in's run 1 and run 2, then the masked stand-in's run 1 and run 2. Both stand-ins are needed
+    /// because some wording, such as the claim lines, depends on whether templates were masked. Their text is the
+    /// documents' fixed wording, category IDs, numbers, the development hash, `commit` and `date`, and nothing
+    /// held-out, so a literal piece of template markup found in them is public (HeldOutPrivacy.PublicText).
+    ///
+    /// It takes no held-out input, by construction: it reads those two files at their fixed places in the repository,
+    /// which the held-out templates never lie in, and nothing else, and it writes and caches nothing. Held-out mode
+    /// and the held-out check give the commit and date of their dry check's run log. Nil when either file cannot be
+    /// read, or the templates, the fixture or the generation have an error, or there is no template.
+    static func publicDocuments(repositoryRoot root: URL, commit: String, date: String) -> [String]? {
+        let templatesURL = root.appendingPathComponent(HeldOutRunTests.developmentTemplatesPath)
+        let fixtureURL = root.appendingPathComponent(Fixture.relativePath)
+        guard let templatesData = try? Data(contentsOf: templatesURL),
+              let fixtureData = try? Data(contentsOf: fixtureURL) else {
+            return nil
+        }
+        let file = TemplateFile.read(templatesData, split: .development)
+        let fixture = Fixture.read(fixtureData)
+        let seed = CorpusGenerator.developmentSeed
+        let generated = CorpusGenerator.generate(
+            file,
+            split: .development,
+            seed: seed,
+            development: [],
+            fixture: fixture
         )
-        return HeldOutReport.documents(input)
+        let clean = file.errors.isEmpty && fixture.errors.isEmpty && generated.errors.isEmpty
+        guard clean, !file.templates.isEmpty, let hash = generated.hash else {
+            return nil
+        }
+        let corpus = HarnessCorpus(generated: generated, templates: file.templates, fixtureLines: fixture.lines)
+        let section = HeldOutLog.Corpus(
+            hash: hash,
+            seed: seed,
+            generatorCommit: commit,
+            skippedForOverlap: 0,
+            writerFixes: 0,
+            recorded: date
+        )
+        // Each stand-in is scored once, for both runs: only the run number and label differ between them.
+        let figures = cardLike(corpus)
+        var documents: [String] = []
+        for pathRuns in standIns(corpus) {
+            for number in 1...2 {
+                let run = HeldOutLog.Run(
+                    number: number,
+                    date: date,
+                    commit: commit,
+                    corpusHash: hash,
+                    paths: HarnessPath.allCases
+                )
+                let input = HeldOutReport.Input(
+                    run: run,
+                    corpus: section,
+                    pathRuns: pathRuns,
+                    templates: file.templates,
+                    cardLike: figures
+                )
+                documents += HeldOutReport.documents(input)
+            }
+        }
+        return documents
     }
 
     // MARK: The templates' location

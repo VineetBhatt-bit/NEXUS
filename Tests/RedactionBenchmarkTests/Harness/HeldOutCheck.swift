@@ -15,7 +15,9 @@
 //
 // Privacy: before anything is written or printed, the console lines are checked with HeldOutPrivacy's strict check
 // against the generated items and the delivery's templates, and the report against the generated item texts, span
-// texts and span runs. Any finding refuses, with indices only.
+// texts and span runs. Any finding refuses, with indices only. As in held-out mode, a literal piece of the delivery's
+// markup that occurs inside a public document (laid out from the development split only; HeldOutRun.publicDocuments)
+// is public: the dry check and the console check do not search for it (owner decision, 2026-12-18).
 //
 // The report file: the check replaces an existing file only when it is empty or starts with the report's heading
 // line, so it never overwrites a file it did not write. A refusal while the inputs are checked touches no file; a
@@ -59,6 +61,12 @@ enum HeldOutCheck {
         /// Today's date, YYYY-MM-DD.
         let today: () -> String
         let output: (String) -> Void
+        /// The public documents for the dry check's commit and today's date, or nil when they cannot be laid out,
+        /// which refuses the check. A literal piece of the delivery's markup found in them is public, and neither the
+        /// dry check nor the console check searches for it. The opt-in check gives
+        /// `HeldOutRun.publicDocuments(repositoryRoot:commit:date:)`; the default, no document, leaves every piece to
+        /// be searched, and the default tests give their own.
+        var publicDocuments: (_ commit: String, _ date: String) -> [String]? = { _, _ in [] }
         /// A file's bytes, or nil when it cannot be read.
         var read: (URL) -> Data? = { url in
             try? Data(contentsOf: url)
@@ -246,8 +254,34 @@ enum HeldOutCheck {
         // 3. Git, whose HEAD the dry check's provisional run log carries.
         let treeClean = environment.git(.statusPorcelain).map(\.isEmpty)
         let commit = environment.git(.head).flatMap(HeldOutRun.commitHash)
-        // 4. Held-out mode's privacy checks, so that a clash goes back to the writer before the hash is recorded.
-        let privacy = privacyFindings(generated, file: file, seed: inputs.seed, commit: commit, date: date)
+        // 4. Held-out mode's privacy checks, so that a clash goes back to the writer before the hash is recorded. A
+        // literal piece that the public documents (for the provisional run log's commit and today's date) hold is
+        // public, in these checks and in the console check below. Laying them out takes about as long as the dry
+        // check's documents, so it is done once, and only when a check needs them: for the privacy checks, which run
+        // on a delivery without errors, and otherwise only when the console check finds a literal piece, the one kind
+        // of finding they can remove. The checks find what they would find with the documents laid out every time.
+        var laidOut: HeldOutPrivacy.PublicText?
+        func publicText() -> HeldOutPrivacy.PublicText? {
+            if laidOut == nil, let documents = environment.publicDocuments(commit ?? unknownCommit, date) {
+                laidOut = HeldOutPrivacy.PublicText(documents: documents)
+            }
+            return laidOut
+        }
+        let notLaidOut = "the public documents could not be laid out from the development split"
+        var privacy: PrivacyFindings?
+        if generated.errors.isEmpty, generated.hash != nil {
+            guard let text = publicText() else {
+                return refuse(notLaidOut, notice: notLaidOut)
+            }
+            privacy = privacyFindings(
+                generated,
+                file: file,
+                seed: inputs.seed,
+                commit: commit,
+                date: date,
+                publicText: text
+            )
+        }
         // 5. The changes since the previous delivery, and the conditions.
         let known = facts(generated, privacy: privacy, treeClean: treeClean, commit: commit)
         let summary = Summary(
@@ -266,7 +300,22 @@ enum HeldOutCheck {
         let lines = consoleLines(summary)
         let report = reportText(summary)
         let items = generated.items
-        let consoleCheck = HeldOutPrivacy.check(documents: lines, items: items, templates: file.templates, outputs: [])
+        func checkConsole(_ text: HeldOutPrivacy.PublicText) -> HeldOutPrivacy.Result {
+            HeldOutPrivacy.check(
+                documents: lines,
+                items: items,
+                templates: file.templates,
+                outputs: [],
+                publicText: text
+            )
+        }
+        var consoleCheck = checkConsole(laidOut ?? .none)
+        if laidOut == nil, consoleCheck.findings.contains(where: { $0.kind == .literalPiece }) {
+            guard let text = publicText() else {
+                return refuse(notLaidOut, notice: notLaidOut)
+            }
+            consoleCheck = checkConsole(text)
+        }
         guard consoleCheck.findings.isEmpty else {
             return refuse("a console line would hold held-out text (" + consoleCheck.indices + ")",
                           notice: "a console line would hold held-out text")
@@ -454,19 +503,21 @@ enum HeldOutCheck {
         let byTemplate: [(id: String, counts: [Int])]
     }
 
-    /// Nil when the delivery has errors: then no item is kept, and there is nothing to check.
+    /// Nil when the delivery has errors: then no item is kept, and there is nothing to check. A literal piece that
+    /// `publicText` holds is public, in the control, the dry check and the search for the colliding templates.
     static func privacyFindings(
         _ generated: CorpusResult,
         file: TemplateFile,
         seed: UInt64,
         commit: String?,
-        date: String
+        date: String,
+        publicText: HeldOutPrivacy.PublicText
     ) -> PrivacyFindings? {
         guard generated.errors.isEmpty, let hash = generated.hash else {
             return nil
         }
         let corpus = HarnessCorpus(generated: generated, templates: file.templates, fixtureLines: [])
-        let control = HeldOutPrivacy.control(items: generated.items, templates: file.templates)
+        let control = HeldOutPrivacy.control(items: generated.items, templates: file.templates, publicText: publicText)
         // The provisional run log: the corpus section as it would be recorded now, with no run.
         let runCommit = commit ?? unknownCommit
         let section = HeldOutLog.Corpus(
@@ -478,8 +529,9 @@ enum HeldOutCheck {
             recorded: date
         )
         let log = HeldOutLog.Log(corpus: section, runs: [])
-        // HeldOutRun.dryCheck's two parts, so that the documents, whose stand-in scoring takes about a minute on a
-        // corpus the development split's size, are laid out once and also say which templates collide.
+        // HeldOutRun.dryCheck's two parts, so that the documents, laid out from both stand-in scorings (the one that
+        // leaves every item as it is takes about a minute on a corpus the development split's size), are laid out once
+        // and also say which templates collide.
         let documents = HeldOutRun.dryDocuments(
             corpus: corpus,
             log: log,
@@ -487,7 +539,7 @@ enum HeldOutCheck {
             commit: runCommit,
             templates: file.templates
         )
-        let check = HeldOutRun.dryFindings(documents, corpus: corpus, templates: file.templates)
+        let check = HeldOutRun.dryFindings(documents, corpus: corpus, templates: file.templates, publicText: publicText)
         guard !check.findings.isEmpty else {
             return PrivacyFindings(controlPasses: control.passes, collisions: [], byTemplate: [])
         }
@@ -495,7 +547,8 @@ enum HeldOutCheck {
             documents: documents,
             findings: check.findings,
             items: generated.items,
-            templates: file.templates
+            templates: file.templates,
+            publicText: publicText
         )
         return PrivacyFindings(
             controlPasses: control.passes,
@@ -508,18 +561,21 @@ enum HeldOutCheck {
     /// order. Each document line with a finding becomes a piece: the line from its start, with enough of what follows
     /// to hold any forbidden text that starts on it. A template is checked on its own, with its own items, against
     /// the pieces that hold the first 8 scalars of one of its texts (all of them when its ID or shape is shorter), and
-    /// only what it starts on a piece's first line is counted, so that each document line counts once per kind.
+    /// only what it starts on a piece's first line is counted, so that each document line counts once per kind. A
+    /// literal piece that `publicText` holds is public here as in the dry check.
     static func collidingTemplates(
         documents: [String],
         findings: [HeldOutPrivacy.Finding],
         items: [CorpusItem],
-        templates: [Template]
+        templates: [Template],
+        publicText: HeldOutPrivacy.PublicText
     ) -> [(template: Template, counts: [Int])] {
         let length = HeldOutPrivacy.length
+        let markupByTemplate = templates.map { HeldOutPrivacy.privatePieces($0, publicText: publicText) }
         var longest = items.map { $0.text.unicodeScalars.count }.max() ?? 0
-        for template in templates {
+        for (template, markup) in zip(templates, markupByTemplate) {
             longest = max(longest, template.id.unicodeScalars.count, template.shape?.unicodeScalars.count ?? 0)
-            for piece in HeldOutPrivacy.literalPieces(template) {
+            for piece in markup {
                 longest = max(longest, piece.count)
             }
         }
@@ -560,7 +616,7 @@ enum HeldOutCheck {
             itemsByTemplate[ScalarString(HarnessCorpus.templateID(of: item.id)), default: []].append(item)
         }
         var colliding: [(template: Template, counts: [Int])] = []
-        for template in templates {
+        for (template, markup) in zip(templates, markupByTemplate) {
             let own = itemsByTemplate[ScalarString(template.id)] ?? []
             var hit = Set<Int>()
             func look(_ text: ArraySlice<UInt32>) {
@@ -573,7 +629,7 @@ enum HeldOutCheck {
             for text in named {
                 look(text.unicodeScalars.map(\.value)[...])
             }
-            for piece in HeldOutPrivacy.literalPieces(template) {
+            for piece in markup {
                 look(piece[...])
             }
             for item in own {
@@ -593,7 +649,8 @@ enum HeldOutCheck {
                 documents: candidates.map { pieces[$0] },
                 items: own,
                 templates: [template],
-                outputs: []
+                outputs: [],
+                publicText: publicText
             )
             var counts = [Int](repeating: 0, count: HeldOutPrivacy.Kind.allCases.count)
             for finding in check.findings where finding.line == 0 {
@@ -807,7 +864,8 @@ enum HeldOutCheck {
 
     /// Counts and fixed words only, one line per group, each starting `HELDOUT-CHECK `. No path, template ID, shape,
     /// item or category ID. The words are kept short and plain, because the strict check refuses a line that holds
-    /// any of the delivery's literal pieces or CHOICE options of 8 or more scalars, such as `development`.
+    /// any of the delivery's literal pieces or CHOICE options of 8 or more scalars that the public documents do not
+    /// hold; one they hold, such as `development`, is public.
     static func consoleLines(_ summary: Summary) -> [String] {
         let report = summary.generated.report
         let errors = summary.generated.errors

@@ -9,7 +9,9 @@
 // It is opt-in: it runs only with NEXUS_BENCH_HELDOUT=1, and any other value or none skips it. It reads the templates
 // from NEXUS_BENCH_HELDOUT_TEMPLATES, an absolute path outside the repository, and the seed from the run log's corpus
 // section, which must have been written by hand before the first scoring. It needs a clean working tree. Every run
-// appends one row, and only the first counts as held-out; later runs are labelled "re-used, run k".
+// appends one row, and only the first counts as held-out; later runs are labelled "re-used, run k". Its privacy check
+// treats a literal piece of the templates' markup that the public documents hold as public; it lays them out from the
+// repository's development split (HeldOutRun.publicDocuments), which adds about the time of the dry check to a run.
 //
 // Usage, once the corpus section is committed:
 //   NEXUS_BENCH_HELDOUT=1 NEXUS_BENCH_HELDOUT_TEMPLATES=/absolute/path/heldout-templates.jsonl \
@@ -51,7 +53,10 @@ final class HeldOutRunTests: XCTestCase {
             git: { Self.git($0, root: root, inherited: variables) },
             today: { HeldOutLog.isoDate(Date(), timeZone: TimeZone.current) },
             score: { corpus in HeldOutScoring.scoreAll(corpus, redactor: RealPaths.redactor(for:)) },
-            output: { print($0) }
+            output: { print($0) },
+            publicDocuments: { commit, date in
+                HeldOutRun.publicDocuments(repositoryRoot: root, commit: commit, date: date)
+            }
         )
         let outcome = HeldOutRun.run(environment)
         fflush(stdout)

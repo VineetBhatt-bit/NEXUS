@@ -5,7 +5,9 @@
 // (Harness/HeldOutCheck.swift), which HeldOutCheckTests checks on temporary files with fakes.
 //
 // It is opt-in: it runs only with NEXUS_BENCH_HELDOUT_CHECK=1, and any other value or none skips it. It never reads or
-// writes the held-out run log, and it fails, with fixed words only, when it refuses or withholds the hash.
+// writes the held-out run log, and it fails, with fixed words only, when it refuses or withholds the hash. Its privacy
+// checks treat a literal piece of the delivery's markup that the public documents hold as public; it lays them out
+// from the repository's development split (HeldOutRun.publicDocuments).
 //
 // Usage, all paths absolute and outside the repository; the previous delivery is optional, and the report file is new,
 // empty or an earlier report of this check:
@@ -50,7 +52,10 @@ final class HeldOutCheckRunTests: XCTestCase {
             previousPath: variables[HeldOutCheck.previousVariable],
             git: { HeldOutRunTests.git($0, root: root, inherited: variables) },
             today: { HeldOutLog.isoDate(Date(), timeZone: TimeZone.current) },
-            output: { print($0) }
+            output: { print($0) },
+            publicDocuments: { commit, date in
+                HeldOutRun.publicDocuments(repositoryRoot: root, commit: commit, date: date)
+            }
         )
         let outcome = HeldOutCheck.run(environment)
         fflush(stdout)

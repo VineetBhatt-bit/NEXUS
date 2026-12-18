@@ -10,6 +10,18 @@
 // and be a false finding. That finding comes after the run entry is appended, so it would fail the run and use up
 // the split's only counted run. Runs of 8 scalars of longer spans, outputs and literal pieces of 8 or more scalars,
 // and template IDs and shapes at any length, are searched as the spec says.
+//
+// Owner decision, 2026-12-18: a literal piece of template markup (literal text or a CHOICE option) that occurs inside
+// one of the public documents is public, and is not searched for. The public documents are the documents a held-out
+// run prints, laid out from public data only (HeldOutRun.publicDocuments: the development split, each of the dry
+// check's two stand-in scorings, one that leaves every item as it is and one that masks every item whole, a
+// provisional run log with the development hash and seed, and the run's commit and date, each rendered as run 1 and as
+// run 2), so they hold the documents' fixed wording, the claim wording of masked and of unmasked templates included,
+// and no held-out text. The reason: running the development templates as a held-out delivery left 9 collisions in 3
+// templates, all ordinary prose (" of the ", " is the ", the CHOICE option "development") that equals the fixed
+// wording by chance; the documents print that wording whatever the templates hold, so it reveals nothing, and each
+// such collision would only cost the writer a rewrite. Only literal pieces are exempt: template IDs, shapes, item
+// texts, span texts and runs, and outputs stay strict wherever they occur.
 
 /// The strict privacy check (step 7 spec, §4). Unlike the development check, nothing held-out is public: every
 /// held-out item text, span text and run of 8 scalars of a span of 8 or more scalars, every redactor output, template
@@ -19,7 +31,9 @@
 /// IDs and shapes are checked at any length. Category IDs, OTHER-* IDs, fixed words and numbers are the only other
 /// text a document holds, so a held-out text that collides with them makes the run fail safe. Placeholder arguments
 /// other than CHOICE options, and literal text or CHOICE options inside a category ID or OTHER-* ID, are not private
-/// pieces (see `literalPieces`): the documents print them whatever the templates hold.
+/// pieces (see `literalPieces`): the documents print them whatever the templates hold. Nor is a literal piece of 8 or
+/// more scalars that occurs inside a public document (`PublicText`), which is counted and not searched; nothing else
+/// is exempt because the public documents hold it.
 enum HeldOutPrivacy {
     static let length = 8
 
@@ -70,6 +84,9 @@ enum HeldOutPrivacy {
         let checked: [Int]
         /// Item texts, span texts, outputs and literal pieces shorter than `length` scalars, counted and not checked.
         let shorterThanLength: Int
+        /// Literal pieces of `length` or more scalars that occur inside a public document: public, counted and not
+        /// checked.
+        let publicPieces: Int
 
         /// The findings as document and line indices only, for a failure message.
         var indices: String {
@@ -82,10 +99,19 @@ enum HeldOutPrivacy {
         }
     }
 
-    static func check(documents: [String], items: [CorpusItem], templates: [Template], outputs: [[String]]) -> Result {
+    /// The check of `documents`. A literal piece of `length` or more scalars that `publicText` holds is public and
+    /// is not searched for; the default, `PublicText.none`, holds nothing, so every piece is searched.
+    static func check(
+        documents: [String],
+        items: [CorpusItem],
+        templates: [Template],
+        outputs: [[String]],
+        publicText: PublicText = .none
+    ) -> Result {
         var search = Search(documents: documents)
         var checked = [Int](repeating: 0, count: Kind.allCases.count)
         var shorter = 0
+        var publicPieces = 0
         func find(_ needle: ArraySlice<UInt32>, _ kind: Kind, minimum: Int) {
             guard needle.count >= max(1, minimum) else {
                 shorter += 1
@@ -118,7 +144,12 @@ enum HeldOutPrivacy {
                 find(shape.unicodeScalars.map(\.value)[...], .shape, minimum: 1)
             }
             for piece in literalPieces(template) {
-                find(piece[...], .literalPiece, minimum: length)
+                // Only a piece long enough to be searched can be public; a shorter one is counted as shorter.
+                if piece.count >= length, publicText.holds(piece[...]) {
+                    publicPieces += 1
+                } else {
+                    find(piece[...], .literalPiece, minimum: length)
+                }
             }
         }
         let findings = search.findings.sorted { left, right in
@@ -126,7 +157,13 @@ enum HeldOutPrivacy {
                 [right.document, right.line, right.kind.rawValue]
             )
         }
-        return Result(documents: documents.count, findings: findings, checked: checked, shorterThanLength: shorter)
+        return Result(
+            documents: documents.count,
+            findings: findings,
+            checked: checked,
+            shorterThanLength: shorter,
+            publicPieces: publicPieces
+        )
     }
 
     /// The IDs a held-out run's documents print whatever the templates hold: every Appendix A category ID (OTHER and
@@ -193,6 +230,40 @@ enum HeldOutPrivacy {
         }
     }
 
+    // MARK: Public text
+
+    /// The public documents' text, indexed for the question whether a literal piece occurs inside one of them (owner
+    /// decision, 2026-12-18; see the file's header). The documents must be laid out from public data only, as
+    /// `HeldOutRun.publicDocuments` lays them out from the development split: whatever they hold is then public, and a
+    /// literal piece they hold, such as " of the " or "development", is wording the held-out documents print
+    /// whatever the templates hold. Each document is searched on its own, so a piece is never matched across two.
+    struct PublicText {
+        /// No public text: every literal piece is searched for.
+        static let none = PublicText(documents: [])
+
+        /// Each document's 8-scalar windows by hash.
+        private let index: Search
+
+        init(documents: [String]) {
+            index = Search(documents: documents)
+        }
+
+        /// True when `piece` occurs as consecutive scalars inside one public document. A piece of `length` or more
+        /// scalars is looked up by its first window and then compared in full; a shorter one, which the check never
+        /// asks about, is compared at every offset.
+        func holds(_ piece: ArraySlice<UInt32>) -> Bool {
+            index.occurs(piece)
+        }
+    }
+
+    /// The literal pieces of `template` that are not public: those shorter than `length` scalars, which the check
+    /// counts and does not search, and those that `publicText` does not hold.
+    static func privatePieces(_ template: Template, publicText: PublicText) -> [[UInt32]] {
+        literalPieces(template).filter { piece in
+            piece.count < length || !publicText.holds(piece[...])
+        }
+    }
+
     // MARK: Control
 
     /// Which kinds the control could take from the split, and which of them the check found.
@@ -207,9 +278,10 @@ enum HeldOutPrivacy {
 
     /// The control (step 7 spec, §4), on documents that are never printed: from the split itself it takes an item
     /// text, a run of 8 scalars from inside a span longer than 8 scalars, a template ID, a shape sentence and a literal
-    /// piece of 8 or more scalars, each that the split holds, puts each on the second line of its own document, and
-    /// runs the check, which must find each there as its own kind.
-    static func control(items: [CorpusItem], templates: [Template]) -> Control {
+    /// piece of 8 or more scalars that `publicText` does not hold, each that the split holds, puts each on the second
+    /// line of its own document, and runs the check with the same public text, which must find each there as its own
+    /// kind.
+    static func control(items: [CorpusItem], templates: [Template], publicText: PublicText = .none) -> Control {
         var samples: [(kind: Kind, text: [UInt32])] = []
         if let item = items.first(where: { $0.text.unicodeScalars.count >= length }) {
             samples.append((.itemText, item.text.unicodeScalars.map(\.value)))
@@ -224,7 +296,7 @@ enum HeldOutPrivacy {
             samples.append((.shape, shape.unicodeScalars.map(\.value)))
         }
         let pieces = templates.lazy.flatMap(literalPieces)
-        if let piece = pieces.first(where: { $0.count >= length }) {
+        if let piece = pieces.first(where: { $0.count >= length && !publicText.holds($0[...]) }) {
             samples.append((.literalPiece, piece))
         }
         let documents = samples.map { sample -> String in
@@ -233,7 +305,13 @@ enum HeldOutPrivacy {
             view.append(contentsOf: sample.text.compactMap { Unicode.Scalar($0) })
             return String(view)
         }
-        let result = check(documents: documents, items: items, templates: templates, outputs: [])
+        let result = check(
+            documents: documents,
+            items: items,
+            templates: templates,
+            outputs: [],
+            publicText: publicText
+        )
         var found: [Kind] = []
         for (index, sample) in samples.enumerated() {
             let hit = result.findings.contains { $0.document == index && $0.line == 1 && $0.kind == sample.kind }
@@ -261,6 +339,8 @@ enum HeldOutPrivacy {
         let counts = Kind.allCases.map { "\(result.checked[$0.rawValue]) \($0.name)s" }
         let missing = Kind.controlled.filter { !control.available.contains($0) }.map(\.name)
         return "Privacy check: \(result.documents) documents checked against " + counts.joined(separator: ", ")
+            + "; \(result.publicPieces) literal pieces found in the public documents (laid out from the development "
+            + "split) counted, not checked"
             + "; \(result.shorterThanLength) texts shorter than \(length) scalars counted, not checked; findings "
             + "\(result.findings.count). Control: the check found \(control.found.count) of the "
             + "\(control.available.count) kinds taken from the split ("
@@ -269,7 +349,7 @@ enum HeldOutPrivacy {
     }
 
     /// Each document's 8-scalar windows by hash, and the findings so far.
-    private struct Search {
+    fileprivate struct Search {
         let documents: [[UInt32]]
         /// Each document's line start offsets, ascending.
         let lineStarts: [[Int]]
@@ -304,6 +384,21 @@ enum HeldOutPrivacy {
                 for offset in 0...(scalars.count - needle.count) where matches(needle, document, offset) {
                     record(document, offset, kind)
                 }
+            }
+        }
+
+        /// True when `needle` occurs in one document; records nothing.
+        func occurs(_ needle: ArraySlice<UInt32>) -> Bool {
+            if needle.count >= HeldOutPrivacy.length {
+                let first = HeldOutPrivacy.hash(needle.prefix(HeldOutPrivacy.length))
+                return (positions[first] ?? []).contains { matches(needle, $0.document, $0.offset) }
+            }
+            return documents.indices.contains { document in
+                let count = documents[document].count
+                guard count >= needle.count else {
+                    return false
+                }
+                return (0...(count - needle.count)).contains { matches(needle, document, $0) }
             }
         }
 

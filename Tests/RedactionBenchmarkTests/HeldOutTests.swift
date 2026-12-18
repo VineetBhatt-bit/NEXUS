@@ -59,6 +59,16 @@ final class HeldOutTests: XCTestCase {
             T.line("ORD-ID", "unrelated development {DIGITS:5}", id: "ORD-ID/unrelated")
         ]
 
+        /// A development split for the public documents: a covered row with one template, a known gap with 3, as the
+        /// development split has for every gap, and the development file's ordinary template.
+        static let publicDevelopmentLines = [
+            T.line("TOK-GITHUB-CLASSIC", "DEV_RELAY_AUTH=\(githubPrefix)⟦{ALNUM:36}⟧",
+                   id: "TOK-GITHUB-CLASSIC/dev-assigned", row: "assigned"),
+            T.line("GAP-ID-SSN", "dev ssn one: ⟦{SSN}⟧", id: "GAP-ID-SSN/dev-one", extra: ", \"instances\": 1"),
+            T.line("GAP-ID-SSN", "dev ssn two: ⟦{SSN}⟧", id: "GAP-ID-SSN/dev-two", extra: ", \"instances\": 1"),
+            T.line("GAP-ID-SSN", "dev ssn three: ⟦{SSN}⟧", id: "GAP-ID-SSN/dev-three", extra: ", \"instances\": 1")
+        ] + developmentLines
+
         /// The templates the fake redactor leaves exposed; it masks every span of every other item.
         static let exposed: Set<String> = ["TOK-GITHUB-CLASSIC/h-bare-b", "OTHER/h-pin"]
 
@@ -522,6 +532,363 @@ final class HeldOutTests: XCTestCase {
         XCTAssertEqual(control.available, HeldOutPrivacy.Kind.controlled)
         XCTAssertEqual(control.found, HeldOutPrivacy.Kind.controlled)
         XCTAssertTrue(control.passes)
+    }
+
+    // MARK: - The public documents (owner decision, 2026-12-18)
+
+    /// Synthetic. A literal piece that a public document holds whole is public: counted, not searched. A piece that the
+    /// public documents hold only in part, or not at all, is still found, and so are template IDs, shapes, item texts,
+    /// span texts and runs and outputs, even where the public documents hold them too.
+    func testOnlyLiteralPiecesThatThePublicDocumentsHoldArePublic() throws {
+        let setup = try makeSetup()
+        let items = setup.generated.items
+        let templates = setup.file.templates
+        let aws = try XCTUnwrap(items.first { $0.id.hasPrefix("OTHER/h-aws#") })
+        let scalars = Array(aws.text.unicodeScalars)
+        let span = try XCTUnwrap(aws.spans.first)
+        func text(_ range: Range<Int>) -> String {
+            String(String.UnicodeScalarView(scalars[range]))
+        }
+        let output = "a fake output of 8 or more scalars"
+        let opening = "Found in the old deploy notes: "
+        let closing = " (revoked on Monday)."
+        XCTAssertEqual(HeldOutPrivacy.literalPieces(try XCTUnwrap(templates.first { $0.id == "OTHER/h-aws" })),
+                       [opening, closing].map { $0.unicodeScalars.map(\.value) })
+        // The documents of testThePrivacyCheckFindsEachForbiddenKind: document 0 holds the item text, and so both
+        // pieces, and document 6 holds the opening piece alone.
+        let documents = [
+            "first line\n" + aws.text,
+            "a\nb\n" + text(span.start..<span.end),
+            "x " + text((span.start + 3)..<(span.start + 11)),
+            "y\n" + output,
+            "the ID OTHER/h-aws here",
+            "z\n\n" + Synthetic.awsShape,
+            opening,
+            "nothing held-out\n| OTHER-AWS-SECRET-KEY | 1 | 6 |"
+        ]
+        func check(_ publicDocuments: [String]) -> HeldOutPrivacy.Result {
+            HeldOutPrivacy.check(documents: documents, items: items, templates: templates, outputs: [[output]],
+                                 publicText: HeldOutPrivacy.PublicText(documents: publicDocuments))
+        }
+        let strict: [HeldOutPrivacy.Finding] = [
+            .init(document: 0, line: 1, kind: .itemText),
+            .init(document: 0, line: 1, kind: .spanText),
+            .init(document: 0, line: 1, kind: .spanRun),
+            .init(document: 0, line: 1, kind: .literalPiece),
+            .init(document: 1, line: 2, kind: .spanText),
+            .init(document: 1, line: 2, kind: .spanRun),
+            .init(document: 2, line: 0, kind: .spanRun),
+            .init(document: 3, line: 1, kind: .output),
+            .init(document: 4, line: 0, kind: .templateID),
+            .init(document: 5, line: 2, kind: .shape),
+            .init(document: 6, line: 0, kind: .literalPiece)
+        ]
+        let none = HeldOutPrivacy.check(documents: documents, items: items, templates: templates, outputs: [[output]])
+        XCTAssertEqual(none.findings, strict)
+        XCTAssertEqual(none.publicPieces, 0)
+        XCTAssertEqual(check([]).findings, strict)
+        // Each piece only in part, across two documents, or with other text inside it: still private.
+        let parts = [
+            "Found in the old deploy notes:", "old deploy notes: ", "Found in the old \ndeploy notes: ",
+            "(revoked on Monday).", "Found in the old deploy", " notes: "
+        ]
+        XCTAssertEqual(check(parts).findings, strict)
+        XCTAssertEqual(check(parts).publicPieces, 0)
+        // The opening piece, whole inside other public text: public, so document 6 has no finding; the closing piece
+        // is still found in document 0.
+        let openingPublic = check(["Public wording.\nAs " + opening + "and more."])
+        XCTAssertEqual(openingPublic.findings, strict.filter { $0.document != 6 })
+        XCTAssertEqual(openingPublic.publicPieces, 1)
+        // Public documents that hold the item text (so both pieces, its span text and its runs), the template ID, the
+        // shape and the output: only the two literal pieces become public; everything else is still found.
+        let everything = check([aws.text, "OTHER/h-aws", Synthetic.awsShape, output])
+        XCTAssertEqual(everything.findings, strict.filter { $0.kind != .literalPiece })
+        XCTAssertEqual(everything.publicPieces, 2)
+        XCTAssertEqual(everything.checked, none.checked.enumerated().map { index, count in
+            index == HeldOutPrivacy.Kind.literalPiece.rawValue ? count - 2 : count
+        })
+        XCTAssertEqual(everything.shorterThanLength, none.shorterThanLength)
+        // The summary counts the public pieces.
+        let control = HeldOutPrivacy.control(items: items, templates: templates)
+        XCTAssertTrue(HeldOutPrivacy.summary(everything, control).contains("; 2 literal pieces found in the public "
+            + "documents (laid out from the development split) counted, not checked; "))
+        // Short pieces are never public: they are counted as shorter whatever the public documents hold.
+        let shortPieces = HeldOutPrivacy.literalPieces(templates[0]).filter { $0.count < HeldOutPrivacy.length }
+        XCTAssertFalse(shortPieces.isEmpty)
+        let shortText = shortPieces.map { String(String.UnicodeScalarView($0.compactMap(Unicode.Scalar.init))) }
+        XCTAssertEqual(check(shortText).shorterThanLength, none.shorterThanLength)
+        XCTAssertEqual(check(shortText).publicPieces, 0)
+    }
+
+    /// Synthetic. The control takes a literal piece that the public documents do not hold, and runs the check with the
+    /// same public text, so it still finds every kind; when every piece of 8 or more scalars is public, the split holds
+    /// no private piece and the control says so.
+    func testTheControlTakesALiteralPieceThatIsNotPublic() throws {
+        let setup = try makeSetup()
+        let items = setup.generated.items
+        let templates = setup.file.templates
+        let first = "token " + Synthetic.githubPrefix
+        XCTAssertEqual(HeldOutPrivacy.literalPieces(templates[0]).first, first.unicodeScalars.map(\.value))
+        let firstPublic = HeldOutPrivacy.PublicText(documents: ["public\n" + first])
+        let control = HeldOutPrivacy.control(items: items, templates: templates, publicText: firstPublic)
+        XCTAssertEqual(control.available, HeldOutPrivacy.Kind.controlled)
+        XCTAssertEqual(control.found, HeldOutPrivacy.Kind.controlled)
+        XCTAssertTrue(control.passes)
+        let long = templates.flatMap(HeldOutPrivacy.literalPieces).filter { $0.count >= HeldOutPrivacy.length }
+        let all = long.map { String(String.UnicodeScalarView($0.compactMap(Unicode.Scalar.init))) }
+        let allPublic = HeldOutPrivacy.PublicText(documents: all)
+        XCTAssertTrue(long.allSatisfy { allPublic.holds($0[...]) })
+        XCTAssertTrue(templates.allSatisfy { template in
+            let pieces = HeldOutPrivacy.privatePieces(template, publicText: allPublic)
+            return pieces.allSatisfy { $0.count < HeldOutPrivacy.length }
+        })
+        let noPiece = HeldOutPrivacy.control(items: items, templates: templates, publicText: allPublic)
+        XCTAssertEqual(noPiece.available, HeldOutPrivacy.Kind.controlled.filter { $0 != .literalPiece })
+        XCTAssertEqual(noPiece.found, noPiece.available)
+        XCTAssertTrue(noPiece.passes)
+        let result = HeldOutPrivacy.check(documents: [], items: items, templates: templates, outputs: [],
+                                          publicText: allPublic)
+        XCTAssertEqual(result.publicPieces, long.count)
+        let summary = HeldOutPrivacy.summary(result, noPiece)
+        XCTAssertTrue(summary.hasSuffix("kinds the split does not hold: literal piece."), summary)
+    }
+
+    /// Mocked scorer, git and date; synthetic split. A template whose literal piece is the documents' own fixed wording
+    /// makes held-out mode refuse before its entry when no public document holds the piece. When the public documents
+    /// hold it, the dry check and the check after scoring both treat it as public, so the run prints (the check after
+    /// scoring would otherwise fail the run after its entry). The public documents are asked for once, with the run's
+    /// commit and date; when they cannot be laid out, the run refuses before its entry.
+    func testHeldOutModeTreatsALiteralPieceThePublicDocumentsHoldAsPublic() throws {
+        let piece = ": counts per category only"
+        let wording = T.line("ORD-ID", "{DIGITS:7}" + piece, id: "ORD-ID/h-wording")
+        let setup = try makeSetup(heldOutLines: Synthetic.lines + [wording])
+        XCTAssertEqual(setup.generated.errors, [])
+        let before = try Data(contentsOf: setup.runLog)
+        let unrelated: (String, String) -> [String]? = { _, _ in ["public\ncounts per category", "only"] }
+        for publicDocuments in [nil, unrelated] {
+            let printer = Printer()
+            let outcome = HeldOutRun.run(environment(setup, printer: printer, publicDocuments: publicDocuments))
+            guard case .refused(let message) = outcome else {
+                XCTFail("expected a refusal, got \(outcome)")
+                continue
+            }
+            XCTAssertTrue(message.hasPrefix(HeldOutRun.refusalPrefix + "held-out text collides with the documents' "
+                + "fixed text"), message)
+            XCTAssertEqual(printer.outputs, [])
+            XCTAssertEqual(try Data(contentsOf: setup.runLog), before)
+        }
+        let notLaidOut = HeldOutRun.run(environment(setup, printer: Printer(), publicDocuments: { _, _ in nil }))
+        XCTAssertEqual(notLaidOut, .refused(HeldOutRun.refusalPrefix + "the public documents could not be laid out "
+            + "from the development split"))
+        XCTAssertEqual(try Data(contentsOf: setup.runLog), before)
+        var asked: [[String]] = []
+        let printer = Printer()
+        let outcome = HeldOutRun.run(environment(setup, printer: printer, publicDocuments: { commit, date in
+            asked.append([commit, date])
+            return ["a public document\n- Wording" + piece + "."]
+        }))
+        XCTAssertEqual(outcome, .printed(run: 1))
+        XCTAssertEqual(asked, [[Self.commit, Self.today]])
+        XCTAssertEqual(try HeldOutLog.parse(Data(contentsOf: setup.runLog)).runs.count, 1)
+        guard printer.outputs.count == 7 else {
+            return XCTFail("expected 7 outputs, got \(printer.outputs.count)")
+        }
+        XCTAssertTrue(printer.outputs[0].contains("retired" + piece + "."), "the main document prints the piece")
+        let summary = printer.outputs[5]
+        XCTAssertTrue(summary.contains("; 1 literal pieces found in the public documents"), summary)
+    }
+
+    /// Synthetic development split in a temporary stand-in repository. The public documents are laid out from the
+    /// development templates and the project-source fixture at their fixed places, with the development seed and
+    /// hash, the commit and date given, no skip and no writer fix, as run 1 and as run 2, from the stand-in that
+    /// leaves every item as it is and then from the one that masks every item whole: twenty documents. They take no
+    /// held-out input, by construction: two held-out runs with different held-out files lay out the same documents
+    /// through the real function, equal to those laid out before either file existed. A missing fixture, or a
+    /// development file with an error, lays out nothing.
+    func testThePublicDocumentsAreLaidOutFromTheDevelopmentSplitOnly() throws {
+        let root = temporary.appendingPathComponent("public-root", isDirectory: true)
+        let templatesURL = root.appendingPathComponent(HeldOutRunTests.developmentTemplatesPath)
+        let fixtureURL = root.appendingPathComponent(Fixture.relativePath)
+        try FileManager.default.createDirectory(at: templatesURL.deletingLastPathComponent(),
+                                                withIntermediateDirectories: true)
+        let developmentLines = Synthetic.developmentLines + [
+            T.line("ORD-ID", "the public order = {DIGITS:6}", id: "ORD-ID/public-order")
+        ]
+        let templatesData = Data(Self.text(developmentLines).utf8)
+        let fixtureData = Data("let total = items.count\n".utf8)
+        try templatesData.write(to: templatesURL)
+        try fixtureData.write(to: fixtureURL)
+        let file = TemplateFile.read(templatesData, split: .development)
+        let fixture = Fixture.read(fixtureData)
+        XCTAssertEqual(file.errors, [])
+        XCTAssertEqual(fixture.errors, [])
+        let seed = CorpusGenerator.developmentSeed
+        let generated = CorpusGenerator.generate(file, split: .development, seed: seed, development: [],
+                                                 fixture: fixture)
+        let hash = try XCTUnwrap(generated.hash)
+        let laidOutFirst = HeldOutRun.publicDocuments(repositoryRoot: root, commit: Self.commit, date: Self.today)
+        let documents = try XCTUnwrap(laidOutFirst)
+        guard documents.count == 20 else {
+            return XCTFail("expected 20 public documents, got \(documents.count)")
+        }
+        // Blocks of five: the unchanged stand-in's run 1 and run 2, then the masked stand-in's run 1 and run 2.
+        let labels = ["held-out", "re-used, run 2", "held-out", "re-used, run 2"]
+        for (index, label) in labels.enumerated() {
+            let main = documents[index * 5]
+            XCTAssertTrue(main.hasPrefix("BENCHMARK-HELDOUT-BEGIN run \(index % 2 + 1) (\(label))\n"))
+            assertEveryHeadingCarries(" (" + label + ")", Array(documents[(index * 5)..<(index * 5 + 5)]))
+            let lines = main.components(separatedBy: "\n")
+            let header = [
+                "- Date: \(Self.today). Commit: `\(Self.commit)`; working tree clean.",
+                "- Held-out corpus hash asserted: `\(hash)`, the hash recorded in the run log.",
+                "- Seed: \(seed). Generator commit recorded with the hash: `\(Self.commit)`. Recorded: \(Self.today).",
+                "- Templates skipped as overlapping the development split: 0, as recorded. Writer fixes before the "
+                    + "hash: 0."
+            ]
+            for line in header {
+                XCTAssertTrue(lines.contains(line), line)
+            }
+            XCTAssertTrue(main.contains("project source (SRC-FIXTURE) 1"))
+            for path in documents[(index * 5 + 1)..<(index * 5 + 5)] {
+                XCTAssertTrue(path.contains(hash))
+            }
+        }
+        for (run1, run2) in [(0, 5), (10, 15)] {
+            XCTAssertTrue(documents[run2].contains(HeldOutClaims.reusedLine(run: 2)))
+            XCTAssertFalse(documents[run1].contains(HeldOutClaims.reusedLine(run: 2)))
+        }
+        // The unchanged stand-in alters no ordinary item; the masked one alters every one.
+        let ordinaryItems = generated.items.filter { $0.category == "ORD-ID" }.count
+        XCTAssertGreaterThan(ordinaryItems, 0)
+        for (offset, altered) in [(0, 0), (5, 0), (10, ordinaryItems), (15, ordinaryItems)] {
+            let row = "| ORD-ID | \(ordinaryItems) | \(altered) | "
+            XCTAssertTrue(documents[offset].components(separatedBy: "\n").contains { $0.hasPrefix(row) }, row)
+        }
+        // Two held-out runs with different held-out files ask the real function for the public documents.
+        var laidOut: [[String]?] = []
+        let publicDocuments: (String, String) -> [String]? = { commit, date in
+            let made = HeldOutRun.publicDocuments(repositoryRoot: root, commit: commit, date: date)
+            laidOut.append(made)
+            return made
+        }
+        let first = try makeSetup()
+        let another = T.line("ORD-ID", "another held-out order {DIGITS:7}", id: "ORD-ID/h-another")
+        let second = try makeSetup(heldOutLines: Synthetic.lines + [another])
+        XCTAssertNotEqual(try Data(contentsOf: URL(fileURLWithPath: first.templatesPath)),
+                          try Data(contentsOf: URL(fileURLWithPath: second.templatesPath)))
+        for setup in [first, second] {
+            let outcome = HeldOutRun.run(environment(setup, printer: Printer(), publicDocuments: publicDocuments))
+            XCTAssertEqual(outcome, .printed(run: 1))
+        }
+        XCTAssertEqual(laidOut, [documents, documents])
+        XCTAssertEqual(HeldOutRun.publicDocuments(repositoryRoot: root, commit: Self.commit, date: Self.today),
+                       documents)
+        for document in documents {
+            for template in first.file.templates + second.file.templates {
+                XCTAssertFalse(HarnessFixtures.containsScalars(document, template.id))
+                if let shape = template.shape {
+                    XCTAssertFalse(HarnessFixtures.containsScalars(document, shape))
+                }
+            }
+        }
+        // A missing fixture, a development file with an error, or one with no template lays out nothing.
+        try FileManager.default.removeItem(at: fixtureURL)
+        XCTAssertNil(HeldOutRun.publicDocuments(repositoryRoot: root, commit: Self.commit, date: Self.today))
+        try fixtureData.write(to: fixtureURL)
+        try Data((Self.text(developmentLines) + "{\"id\": \"ORD-ID/open\"\n").utf8).write(to: templatesURL)
+        XCTAssertNil(HeldOutRun.publicDocuments(repositoryRoot: root, commit: Self.commit, date: Self.today))
+        try Data().write(to: templatesURL)
+        XCTAssertNil(HeldOutRun.publicDocuments(repositoryRoot: root, commit: Self.commit, date: Self.today))
+    }
+
+    /// Mocked scorer, git and date; synthetic held-out and development splits, with the public documents laid out by
+    /// the real function in a temporary stand-in repository. Some wording is printed only for masked templates, such as
+    /// the claim lines "no template missed in N templates" and "every one of N templates masked; closed only if…".
+    /// The dry check lays the documents out from the stand-in that masks every item as well as from the one that
+    /// leaves every item as it is, so a literal piece equal to such wording is found before the entry is appended. With
+    /// the unchanged stand-in alone it was found only after the entry, by the check after scoring, since the fake
+    /// scorer masks those templates and the run prints the wording. A piece that the development split's masked
+    /// layout also prints (its covered row has 1 template) is public, and the run prints; one that only a known gap of
+    /// 10 or more templates prints, which the development split (3 per gap) never has, is not public, and the run
+    /// refuses with nothing appended or printed.
+    func testWordingThatOnlyMaskedTemplatesPrintIsCheckedBeforeTheEntry() throws {
+        let claimed = " no template missed in 1 templates"
+        let closed = "; closed only if this split was written after the fix"
+        let claimedSetup = try makeSetup(heldOutLines: Synthetic.lines + [
+            T.line("ORD-ID", "{DIGITS:7}" + claimed, id: "ORD-ID/h-claimed")
+        ])
+        let closedSetup = try makeSetup(heldOutLines: Synthetic.lines + [
+            T.line("ORD-ID", "{DIGITS:7}" + closed, id: "ORD-ID/h-closed")
+        ])
+        let root = try makePublicRoot(Synthetic.publicDevelopmentLines)
+        let publicDocuments: (String, String) -> [String]? = { commit, date in
+            HeldOutRun.publicDocuments(repositoryRoot: root, commit: commit, date: date)
+        }
+        // The development split's masked layout, the second ten documents, prints the covered wording; its unchanged
+        // layout does not, and neither prints the closing wording.
+        let laidOut = try XCTUnwrap(publicDocuments(Self.commit, Self.today))
+        guard laidOut.count == 20 else {
+            return XCTFail("expected 20 public documents, got \(laidOut.count)")
+        }
+        XCTAssertFalse(laidOut[0..<10].contains { HarnessFixtures.containsScalars($0, claimed) })
+        XCTAssertTrue(laidOut[10..<20].contains { HarnessFixtures.containsScalars($0, claimed) })
+        XCTAssertFalse(laidOut.contains { HarnessFixtures.containsScalars($0, "closed only if") })
+        // The held-out split's dry documents hold each piece in the masked half only, and the documents the run would
+        // print after the fake scorer hold it too.
+        for (setup, piece) in [(claimedSetup, claimed), (closedSetup, closed)] {
+            XCTAssertEqual(setup.generated.errors, [])
+            let log = try HeldOutLog.parse(Data(contentsOf: setup.runLog))
+            let corpus = HarnessCorpus(generated: setup.generated, templates: setup.file.templates, fixtureLines: [])
+            let dry = HeldOutRun.dryDocuments(corpus: corpus, log: log, date: Self.today, commit: Self.commit,
+                                              templates: setup.file.templates)
+            guard dry.count == 10 else {
+                return XCTFail("expected 10 dry documents, got \(dry.count)")
+            }
+            XCTAssertFalse(dry[0..<5].contains { HarnessFixtures.containsScalars($0, piece) }, piece)
+            XCTAssertTrue(dry[5..<10].contains { HarnessFixtures.containsScalars($0, piece) }, piece)
+            let rows = corpus.items.map { (category: $0.corpusItem.category, text: $0.corpusItem.text) }
+            let input = HeldOutReport.Input(
+                run: HeldOutLog.nextRun(after: log, date: Self.today, commit: Self.commit, paths: HarnessPath.allCases),
+                corpus: log.corpus,
+                pathRuns: Self.fakeScore(corpus),
+                templates: setup.file.templates,
+                cardLike: (CardLike.corpusShare(rows), CardLike.exactShareCount())
+            )
+            XCTAssertTrue(HeldOutReport.documents(input).contains { HarnessFixtures.containsScalars($0, piece) }, piece)
+        }
+        // With no public document both refuse before the entry, and so does the closing wording with the public
+        // documents; the colliding line is in the masked stand-in's main document, document 5.
+        let refusals: [(String, Setup, ((String, String) -> [String]?)?)] = [
+            ("covered wording, no public document", claimedSetup, nil),
+            ("closing wording, no public document", closedSetup, nil),
+            ("closing wording, the public documents", closedSetup, publicDocuments)
+        ]
+        for (name, setup, documents) in refusals {
+            let before = try Data(contentsOf: setup.runLog)
+            let printer = Printer()
+            let outcome = HeldOutRun.run(environment(setup, printer: printer, publicDocuments: documents))
+            guard case .refused(let message) = outcome else {
+                XCTFail("\(name): expected a refusal, got \(outcome)")
+                continue
+            }
+            XCTAssertTrue(message.hasPrefix(HeldOutRun.refusalPrefix + "held-out text collides with the documents' "
+                + "fixed text"), name)
+            XCTAssertTrue(message.contains("document 5 line "), name)
+            XCTAssertFalse(message.contains("document 0 line "), name)
+            XCTAssertEqual(printer.outputs, [], name)
+            XCTAssertEqual(try Data(contentsOf: setup.runLog), before, name)
+        }
+        // With the public documents the covered wording is public: the run appends its entry and prints it.
+        let printer = Printer()
+        let outcome = HeldOutRun.run(environment(claimedSetup, printer: printer, publicDocuments: publicDocuments))
+        XCTAssertEqual(outcome, .printed(run: 1))
+        XCTAssertEqual(try HeldOutLog.parse(Data(contentsOf: claimedSetup.runLog)).runs.count, 1)
+        guard printer.outputs.count == 7 else {
+            return XCTFail("expected 7 outputs, got \(printer.outputs.count)")
+        }
+        XCTAssertTrue(printer.outputs[0].contains("| TOK-GITHUB-CLASSIC | assigned | 1 |" + claimed + " |"))
+        let summary = printer.outputs[5]
+        XCTAssertTrue(summary.contains("; 1 literal pieces found in the public documents"), summary)
     }
 
     // MARK: - A whole run on the synthetic split (mocked scorer, git and date)
@@ -1019,6 +1386,20 @@ final class HeldOutTests: XCTestCase {
         return { text in outputs[ScalarString(text)] ?? text }
     }
 
+    /// A temporary stand-in repository root holding `developmentLines` as its development templates and a one-line
+    /// project-source fixture, at their fixed places, for `HeldOutRun.publicDocuments`.
+    private func makePublicRoot(_ developmentLines: [String]) throws -> URL {
+        let root = temporary.appendingPathComponent("public-root-" + UUID().uuidString, isDirectory: true)
+        let templatesURL = root.appendingPathComponent(HeldOutRunTests.developmentTemplatesPath)
+        let fixtureURL = root.appendingPathComponent(Fixture.relativePath)
+        for folder in [templatesURL, fixtureURL].map({ $0.deletingLastPathComponent() }) {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        }
+        try Data(Self.text(developmentLines).utf8).write(to: templatesURL)
+        try Data("let total = items.count\n".utf8).write(to: fixtureURL)
+        return root
+    }
+
     private func makeSetup(
         heldOutLines: [String] = Synthetic.lines,
         recordedHash: String? = nil,
@@ -1070,7 +1451,9 @@ final class HeldOutTests: XCTestCase {
         templatesPath: String?? = nil,
         /// nil uses `HeldOutLog.append`.
         append: HeldOutRun.Appender? = nil,
-        score: @escaping (HarnessCorpus) throws -> [HeldOutPathRun] = HeldOutTests.fakeScore
+        score: @escaping (HarnessCorpus) throws -> [HeldOutPathRun] = HeldOutTests.fakeScore,
+        /// nil keeps the environment's default, no public document.
+        publicDocuments: ((String, String) -> [String]?)? = nil
     ) -> HeldOutRun.Environment {
         var made = HeldOutRun.Environment(
             repositoryRoot: setup.root,
@@ -1091,6 +1474,9 @@ final class HeldOutTests: XCTestCase {
         )
         if let append {
             made.append = append
+        }
+        if let publicDocuments {
+            made.publicDocuments = publicDocuments
         }
         return made
     }
