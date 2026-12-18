@@ -457,6 +457,73 @@ final class HeldOutTests: XCTestCase {
         XCTAssertEqual(HeldOutPrivacy.length, 8)
     }
 
+    /// Synthetic; a regression test for the false findings that running the development templates as a held-out
+    /// delivery showed (64 in 31 templates, most of them PHONE formats and CHOICE options such as PASSWORD). A
+    /// placeholder argument other than a CHOICE option (a PHONE format or style, a length) is format vocabulary, and
+    /// literal text or a CHOICE option inside a category ID or an OTHER-* ID is text the documents print whatever the
+    /// templates hold: neither is a literal piece, so documents that print those IDs and words have no finding.
+    /// Private literal prose and a private CHOICE option are still pieces and still found, and the control, whose
+    /// first template now has no piece of 8 scalars, still finds every kind.
+    func testFormatArgumentsAndTextInsidePrintedIDsAreNotLiteralPieces() throws {
+        let one = ", \"instances\": 1"
+        let lines = [
+            T.line("PII-PHONE-NATIONAL-0", "ring ⟦{PHONE:NATIONAL-0:plain}⟧ now", id: "PII-PHONE-NATIONAL-0/h-ring",
+                   extra: one),
+            T.line("PII-PHONE-IN-PREFIXED", "the front desk number is ⟦{PHONE:IN-PREFIXED:91}⟧ today",
+                   id: "PII-PHONE-IN-PREFIXED/h-desk", extra: one),
+            T.line("GAP-ASSIGN-REFERENCE-LOOKALIKE", "vault_login = \"⟦{UPPER:3-6}PASSWORD{DIGITS0:2-4}⟧\"",
+                   id: "GAP-ASSIGN-REFERENCE-LOOKALIKE/h-vault", extra: one),
+            T.line("ORD-CRED-NULL", "{CHOICE:PASSWORD|EMAIL-PASSWORD|AWS-SECRET-KEY|RELAY_SECRET_HANDLE} = None  # "
+                   + "{CHOICE:set in main()|filled in by the relay operator}", id: "ORD-CRED-NULL/h-relay", extra: one)
+        ]
+        let file = T.read(lines, split: .heldOut)
+        XCTAssertEqual(file.errors, [])
+        let pieces = file.templates.map { template in
+            HeldOutPrivacy.literalPieces(template).map { piece in
+                String(String.UnicodeScalarView(piece.compactMap { Unicode.Scalar($0) }))
+            }
+        }
+        XCTAssertEqual(pieces, [
+            ["ring ", " now"],
+            ["the front desk number is ", " today"],
+            ["vault_login = \"", "\""],
+            ["RELAY_SECRET_HANDLE", " = None  # ", "set in main()", "filled in by the relay operator"]
+        ])
+        let documents = [
+            "| Category | Row | Templates |\n| PII-PHONE-NATIONAL-0 | - | 1 |\n| PII-PHONE-IN-PREFIXED | - | 1 |\n"
+                + "| GAP-ASSIGN-REFERENCE-LOOKALIKE | - | 1 |\n| CRED-EMAIL-PASSWORD | bare | 0 |\n"
+                + "| OTHER-AWS-SECRET-KEY | 0 | 0 |",
+            "format words: NATIONAL-0 plain IN-PREFIXED 91 3-6 2-4 PASSWORD EMAIL-PASSWORD AWS-SECRET-KEY",
+            "prose\nthe front desk number is ",
+            "an option\n\nRELAY_SECRET_HANDLE",
+            "code\nvault_login = \"",
+            "another option\nfilled in by the relay operator"
+        ]
+        let result = HeldOutPrivacy.check(documents: documents, items: [], templates: file.templates, outputs: [])
+        let expected: [HeldOutPrivacy.Finding] = [
+            .init(document: 2, line: 1, kind: .literalPiece),
+            .init(document: 3, line: 2, kind: .literalPiece),
+            .init(document: 4, line: 1, kind: .literalPiece),
+            .init(document: 5, line: 1, kind: .literalPiece)
+        ]
+        XCTAssertEqual(result.findings, expected)
+        // The control on a split whose first template's pieces are all shorter than 8 scalars.
+        let split = T.read(lines + Synthetic.lines, split: .heldOut)
+        XCTAssertEqual(split.errors, [])
+        let generated = CorpusGenerator.generate(
+            split,
+            split: .heldOut,
+            seed: Synthetic.seed,
+            development: T.read(Synthetic.developmentLines).templates,
+            fixture: .none
+        )
+        XCTAssertEqual(generated.errors, [])
+        let control = HeldOutPrivacy.control(items: generated.items, templates: split.templates)
+        XCTAssertEqual(control.available, HeldOutPrivacy.Kind.controlled)
+        XCTAssertEqual(control.found, HeldOutPrivacy.Kind.controlled)
+        XCTAssertTrue(control.passes)
+    }
+
     // MARK: - A whole run on the synthetic split (mocked scorer, git and date)
 
     /// Mocked: the fake redactor and fake git. The claim wording for a covered row with a miss and one without, a
@@ -841,6 +908,25 @@ final class HeldOutTests: XCTestCase {
         XCTAssertEqual(try HeldOutRun.templatesLocation(file.path, root: root).get().path,
                        HeldOutRun.canonicalPath(file.path))
         XCTAssertNil(HeldOutRun.linkCount(outside.appendingPathComponent("missing.jsonl").path))
+    }
+
+    /// Temporary files: the templates file must be a regular file (S_ISREG). A folder, a FIFO and a device are
+    /// refused without being opened (reading a FIFO would block the run); a regular file is accepted.
+    func testTheTemplatesMustBeARegularFile() throws {
+        let root = temporary.appendingPathComponent("repo", isDirectory: true)
+        let outside = temporary.appendingPathComponent("private", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: outside, withIntermediateDirectories: true)
+        let fifo = outside.appendingPathComponent("fifo.jsonl")
+        XCTAssertEqual(mkfifo(fifo.path, 0o600), 0)
+        let message = "NEXUS_BENCH_HELDOUT_TEMPLATES does not name a regular file"
+        for path in [outside.path, fifo.path, "/dev/null"] {
+            XCTAssertEqual(HeldOutRun.templatesLocation(path, root: root), .failure(.init(message: message)), path)
+        }
+        let file = outside.appendingPathComponent("heldout-templates.jsonl")
+        try Data("x\n".utf8).write(to: file)
+        XCTAssertEqual(try HeldOutRun.templatesLocation(file.path, root: root).get().path,
+                       HeldOutRun.canonicalPath(file.path))
     }
 
     /// Real git, not mocked, on temporary repositories this test creates; it never runs git in the project's

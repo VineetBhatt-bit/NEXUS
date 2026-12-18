@@ -253,13 +253,47 @@ enum HeldOutRun {
     /// other), checked like the real ones. A held-out text that collides with the documents' fixed words, category
     /// IDs or layout is found here, before the entry is appended, rather than after it, when the run could only fail
     /// safe. Its numbers differ from the real run's, so the check after scoring still runs. Nil when it passes.
-    private static func dryCheck(
+    /// Internal, with its two parts, so that the held-out check (HeldOutCheck.swift) runs the same check before the
+    /// hash is recorded, laying out the documents once.
+    static func dryCheck(
         corpus: HarnessCorpus,
         log: HeldOutLog.Log,
         date: String,
         commit: String,
         templates: [Template]
     ) -> String? {
+        let documents = dryDocuments(corpus: corpus, log: log, date: date, commit: commit, templates: templates)
+        let check = dryFindings(documents, corpus: corpus, templates: templates)
+        guard !check.findings.isEmpty else {
+            return nil
+        }
+        return "held-out text collides with the documents' fixed text, so the run would fail safe after its entry: "
+            + check.indices
+    }
+
+    /// The dry check's search: every held-out item, template ID, shape and literal piece against the documents.
+    static func dryFindings(
+        _ documents: [String],
+        corpus: HarnessCorpus,
+        templates: [Template]
+    ) -> HeldOutPrivacy.Result {
+        HeldOutPrivacy.check(
+            documents: documents,
+            items: corpus.items.map(\.corpusItem),
+            templates: templates,
+            outputs: []
+        )
+    }
+
+    /// The documents the dry check checks: those a run would print, from the stand-in scoring that leaves every item
+    /// as it is. The held-out check also reads them, to say which kind of text and which template collide.
+    static func dryDocuments(
+        corpus: HarnessCorpus,
+        log: HeldOutLog.Log,
+        date: String,
+        commit: String,
+        templates: [Template]
+    ) -> [String] {
         let entry = HeldOutLog.nextRun(after: log, date: date, commit: commit, paths: HarnessPath.allCases)
         let pathRuns = HeldOutScoring.scoreAll(corpus) { _ in { $0 } }
         let input = HeldOutReport.Input(
@@ -269,47 +303,42 @@ enum HeldOutRun {
             templates: templates,
             cardLike: cardLike(corpus)
         )
-        let check = HeldOutPrivacy.check(
-            documents: HeldOutReport.documents(input),
-            items: corpus.items.map(\.corpusItem),
-            templates: templates,
-            outputs: []
-        )
-        guard !check.findings.isEmpty else {
-            return nil
-        }
-        return "held-out text collides with the documents' fixed text, so the run would fail safe after its entry: "
-            + check.indices
+        return HeldOutReport.documents(input)
     }
 
     // MARK: The templates' location
 
     /// The held-out templates file: an absolute path to an existing regular file that, after resolving symlinks, does
     /// not lie inside the repository root (PROTOCOL.md, "Kept private until retired") and has only one hard link. The
-    /// path itself is never put in a message.
-    static func templatesLocation(_ path: String?, root: URL) -> Result<URL, Refusal> {
+    /// path itself is never put in a message. Messages name `variable`; the held-out check gives its own variables.
+    static func templatesLocation(
+        _ path: String?,
+        root: URL,
+        variable: String = "NEXUS_BENCH_HELDOUT_TEMPLATES"
+    ) -> Result<URL, Refusal> {
         guard let path, !path.isEmpty else {
-            return .failure(Refusal(message: "NEXUS_BENCH_HELDOUT_TEMPLATES is not set"))
+            return .failure(Refusal(message: "\(variable) is not set"))
         }
         guard path.unicodeScalars.first == "/" else {
-            return .failure(Refusal(message: "NEXUS_BENCH_HELDOUT_TEMPLATES is not an absolute path"))
+            return .failure(Refusal(message: "\(variable) is not an absolute path"))
         }
         guard let resolved = canonicalPath(path) else {
-            return .failure(Refusal(message: "NEXUS_BENCH_HELDOUT_TEMPLATES does not name an existing file"))
+            return .failure(Refusal(message: "\(variable) does not name an existing file"))
         }
-        var isDirectory: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: resolved, isDirectory: &isDirectory), !isDirectory.boolValue else {
-            return .failure(Refusal(message: "NEXUS_BENCH_HELDOUT_TEMPLATES does not name a file"))
+        // A regular file (S_ISREG), not a folder, FIFO, socket or device: reading a FIFO would block the run.
+        var info = stat()
+        guard stat(resolved, &info) == 0, info.st_mode & S_IFMT == S_IFREG else {
+            return .failure(Refusal(message: "\(variable) does not name a regular file"))
         }
         guard let resolvedRoot = canonicalPath(root.path) else {
             return .failure(Refusal(message: "the repository root cannot be resolved"))
         }
         guard !lies(resolved, inside: resolvedRoot) else {
-            return .failure(Refusal(message: "NEXUS_BENCH_HELDOUT_TEMPLATES names a file inside the repository; the "
+            return .failure(Refusal(message: "\(variable) names a file inside the repository; the "
                 + "held-out templates stay outside it until the split is retired"))
         }
         guard let links = linkCount(resolved), links <= 1 else {
-            return .failure(Refusal(message: "NEXUS_BENCH_HELDOUT_TEMPLATES names a file with more than one hard "
+            return .failure(Refusal(message: "\(variable) names a file with more than one hard "
                 + "link, and another link may lie inside the repository; give a file with one link"))
         }
         return .success(URL(fileURLWithPath: resolved))

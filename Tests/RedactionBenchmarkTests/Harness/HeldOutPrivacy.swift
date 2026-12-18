@@ -13,11 +13,13 @@
 
 /// The strict privacy check (step 7 spec, §4). Unlike the development check, nothing held-out is public: every
 /// held-out item text, span text and run of 8 scalars of a span of 8 or more scalars, every redactor output, template
-/// ID, shape sentence and literal piece of template markup is forbidden in every document. Item texts, span texts,
-/// outputs and literal pieces are checked at 8 scalars or more, as the development check does, and shorter ones are
-/// counted (for item and span texts this departs from spec §4 on purpose; see the file's header); template IDs and
-/// shapes are checked at any length. Category IDs, OTHER-* IDs, fixed words and numbers are the only other text a
-/// document holds, so a held-out text that collides with them makes the run fail safe.
+/// ID, shape sentence and private literal piece of template markup is forbidden in every document. Item texts, span
+/// texts, outputs and literal pieces are checked at 8 scalars or more, as the development check does, and shorter
+/// ones are counted (for item and span texts this departs from spec §4 on purpose; see the file's header); template
+/// IDs and shapes are checked at any length. Category IDs, OTHER-* IDs, fixed words and numbers are the only other
+/// text a document holds, so a held-out text that collides with them makes the run fail safe. Placeholder arguments
+/// other than CHOICE options, and literal text or CHOICE options inside a category ID or OTHER-* ID, are not private
+/// pieces (see `literalPieces`): the documents print them whatever the templates hold.
 enum HeldOutPrivacy {
     static let length = 8
 
@@ -127,20 +129,43 @@ enum HeldOutPrivacy {
         return Result(documents: documents.count, findings: findings, checked: checked, shorterThanLength: shorter)
     }
 
-    /// Every literal piece of a template's markup, of any length: each literal text segment, in context or in a span,
-    /// each CHOICE option and each other placeholder argument. A span's CAT tag is left out: it is a category ID, which
-    /// the documents print.
+    /// The IDs a held-out run's documents print whatever the templates hold: every Appendix A category ID (OTHER and
+    /// SRC-FIXTURE included) and every OTHER-* ID, as Categories.swift lists them.
+    static let printedIDs: [[UInt32]] = {
+        let ids = Categories.covered + Categories.knownGap + Categories.ordinary + Categories.policy
+            + [Categories.other, Categories.projectSource] + Categories.otherShapes
+        return ids.map { $0.unicodeScalars.map(\.value) }
+    }()
+
+    /// Every private literal piece of a template's markup, of any length: each literal text segment, in context or in
+    /// a span, and each CHOICE option. Three kinds of text are left out, because the documents print them whatever
+    /// the templates hold, so they reveal nothing about the split, and searching for them would only refuse a
+    /// realistic split (running the development templates as a held-out delivery found 64 such collisions in 31
+    /// templates):
+    /// - a placeholder argument other than a CHOICE option: a PHONE format or style, a length, a count, a NUM range, a
+    ///   card network, layout or separator, an email ending, a country code. These are TEMPLATE_FORMAT.md's own
+    ///   format vocabulary, checked against its fixed lists and number forms, and public whatever the writer writes;
+    ///   the documents print several inside category IDs (IN-PREFIXED inside PII-PHONE-IN-PREFIXED);
+    /// - a literal text segment or CHOICE option that occurs inside a printed ID (`printedIDs`), as PASSWORD occurs
+    ///   inside CRED-EMAIL-PASSWORD;
+    /// - a span's CAT tag, which is a category ID.
+    /// Everything else stays private: other literal text and CHOICE options, and, in the check, template IDs, shapes,
+    /// item texts, span texts and runs, and outputs.
     static func literalPieces(_ template: Template) -> [[UInt32]] {
         var pieces: [[UInt32]] = []
+        func keep(_ text: String) {
+            let scalars = text.unicodeScalars.map(\.value)
+            if !printedIDs.contains(where: { holds($0, scalars) }) {
+                pieces.append(scalars)
+            }
+        }
         func add(_ segment: ItemSegment) {
             switch segment {
             case .text(let text):
-                pieces.append(text.unicodeScalars.map(\.value))
+                keep(text)
             case .value(let placeholder):
                 if case .choice(let options) = placeholder.valueClass {
-                    pieces += options.map { $0.unicodeScalars.map(\.value) }
-                } else {
-                    pieces += placeholder.arguments.map { $0.unicodeScalars.map(\.value) }
+                    options.forEach(keep)
                 }
             }
         }
@@ -153,6 +178,19 @@ enum HeldOutPrivacy {
             }
         }
         return pieces
+    }
+
+    /// True when `text` holds `piece` as consecutive scalars. An empty piece is held by any text.
+    private static func holds(_ text: [UInt32], _ piece: [UInt32]) -> Bool {
+        guard piece.count <= text.count else {
+            return false
+        }
+        guard !piece.isEmpty else {
+            return true
+        }
+        return (0...(text.count - piece.count)).contains { start in
+            text[start..<(start + piece.count)].elementsEqual(piece)
+        }
     }
 
     // MARK: Control
