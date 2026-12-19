@@ -9,6 +9,7 @@ import AppKit
 import NexusIntelligence
 import NexusVerification
 import XCTest
+@testable import NexusCapture
 @testable import NexusDesktop
 
 @MainActor
@@ -163,6 +164,22 @@ final class SessionExitTests: WorkspaceTestCase {
     }
 
     // MARK: Asking
+
+    func testTranscriptAloneAsksBeforeQuittingAndCancelKeepsIt() {
+        let answers = ExitAnswers(false)
+        let workspace = makeWorkspace(confirmExit: answers.ask)
+        let update = TranscriptUpdate(segment: UUID(), text: "I used a queue.", language: "en-US", final: true)
+        workspace.capture.receive(update, source: TranscriptLine.microphone)
+
+        XCTAssertFalse(workspace.mayEndSession(.quit))
+        XCTAssertEqual(answers.asked, [.quit])
+        XCTAssertTrue(workspace.capture.transcript.contains(update.text))
+
+        workspace.end()
+        XCTAssertTrue(workspace.capture.transcript.isEmpty)
+        XCTAssertTrue(workspace.mayEndSession(.quit))
+        XCTAssertEqual(answers.asked, [.quit], "An empty session should quit without asking again")
+    }
 
     func testWithoutWorkNothingIsAsked() {
         let answers = ExitAnswers(false)
