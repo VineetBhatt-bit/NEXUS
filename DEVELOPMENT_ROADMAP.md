@@ -85,7 +85,7 @@ Redaction is privacy-critical (CLAUDE.md). Its recorded figures cannot be rerun:
 ### M3. Fix what M1 finds, and enforce consent in the model (effort L)
 
 - **Every M1 failure** gets a fix with a regression test that fails on the parent commit, and an on-screen re-check on a bundle whose `SOURCE.txt` names the fix. Otherwise the owner records a deferral.
-- **Consent in the model.** Consent before capture is today enforced in the view (docs/THREAT_MODEL.md). A capture protocol is injected into `Workspace`, as `VaultService` and `AnswerEngine` are. It refuses to start without consent, and stops capture when consent is withdrawn, on any page. Mocked tests are labelled as such and mutation-checked.
+- **Consent in the model.** Consent before capture is today enforced in the view (docs/THREAT_MODEL.md). A capture protocol is injected into `Workspace`, as `VaultService` and `AnswerEngine` are. It refuses to start without consent, and stops capture when consent is withdrawn, on any page. Mocked tests are labelled as such and mutation-checked. *Built 2026-12-19: `CaptureService` injected into `Workspace`; 12 mocked tests, 11 guards mutation-checked; the on-screen re-check is the owner's.*
 - **Smaller defects:**
   - DESK-25;
   - the close dialog's confirm button;

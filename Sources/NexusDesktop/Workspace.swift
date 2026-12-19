@@ -57,7 +57,8 @@ enum AnalysisRegion: String, CaseIterable {
 /// `CodingSession` (the Coding page's isolated test run), `MockInterview` (the Mock
 /// studio's practice round) and `ProviderSettings` (inference settings and cloud consent).
 /// Their properties are forwarded under the names the views already use, and their change
-/// notifications are relayed, so the views observe only this object.
+/// notifications are relayed, so the views observe only this object. Capture starts and stops
+/// through an injected `CaptureService`, and only this model starts it, with consent (M3).
 @MainActor
 final class Workspace: ObservableObject {
     @Published var page: Page = .dashboard
@@ -72,11 +73,16 @@ final class Workspace: ObservableObject {
     }
     @Published var message = ""
     @Published var mode: InterviewMode = .technical
+    /// The session's consent to capture and to live assistance. Capture starts only while it is
+    /// on, from any page or button (M3).
     @Published var authorized = false {
         didSet {
-            // Withdrawing consent discards a spoken question waiting for review (DESK-R1), and
-            // stops a Live answer that could still reach the cloud (CRIT-1).
+            // Withdrawing consent stops the microphone, system audio and screen capture, and a
+            // start still waiting for a prompt or the picker, whatever page is shown (M3). It also
+            // discards a spoken question waiting for review (DESK-R1), and stops a Live answer
+            // that could still reach the cloud (CRIT-1).
             if !authorized {
+                captureService.stopAll()
                 spokenReview = nil
                 answers.stopLiveAnswerBoundForTheCloud()
             }
@@ -89,7 +95,11 @@ final class Workspace: ObservableObject {
     @Published var useImage = false
     /// "End session" was chosen and is waiting for confirmation (DESK-10).
     @Published var confirmingEnd = false
-    let capture = CaptureController()
+    /// The capture controller the views observe: transcript, screen text, status and state.
+    let capture: CaptureController
+    /// What starts and stops capture: `capture` itself unless a test injects another. Private,
+    /// so only this model starts it, after checking consent (M3).
+    private let captureService: any CaptureService
     let saved: SavedData
     let answers: AnswerSession
     let coding: CodingSession
@@ -106,10 +116,14 @@ final class Workspace: ObservableObject {
         vaultService: VaultService = DefaultVaultService(),
         codeRunner: CodeRunner = CodeVerifier(),
         keyStore: APIKeyStore = KeychainAPIKeyStore(),
+        captureService: (any CaptureService)? = nil,
         defaults: UserDefaults = .standard,
         confirmExit: @escaping @MainActor (SessionExit) -> Bool = SessionExitAlert.ask
     ) {
         self.confirmExit = confirmExit
+        let capture = CaptureController()
+        self.capture = capture
+        self.captureService = captureService ?? capture
         let relay = MessageRelay()
         let saved = SavedData(service: vaultService, defaults: defaults, report: { relay.send($0) })
         self.saved = saved
@@ -509,7 +523,7 @@ final class Workspace: ObservableObject {
         confirmingEnd = false
         answers.reset()
         coding.reset()
-        capture.stopAll()
+        captureService.stopAll()
         capture.clearTranscript()
         question = ""
         speechLocale = .automatic
@@ -527,6 +541,74 @@ final class Workspace: ObservableObject {
         Task {
             await engine.clearCache()
         }
+    }
+
+    // MARK: Capture
+
+    /// The Live page's microphone button: stops a running or requested microphone capture at
+    /// once, or else starts one, which `startMicrophone` refuses without consent. Returns the
+    /// start, so a test can wait for it.
+    @discardableResult
+    func toggleMicrophone() -> Task<Void, Never>? {
+        if captureService.isMicrophoneActive || captureService.isMicrophonePending {
+            captureService.stopMicrophone()
+            return nil
+        }
+        return Task {
+            await self.startMicrophone()
+        }
+    }
+
+    /// The Live page's screen button: stops a running or requested screen capture at once, or
+    /// else starts one, which `chooseScreen` refuses without consent. Returns the start, so a
+    /// test can wait for it.
+    @discardableResult
+    func toggleScreen() -> Task<Void, Never>? {
+        if captureService.isScreenActive || captureService.isScreenPending {
+            captureService.stopScreen()
+            return nil
+        }
+        return Task {
+            await self.chooseScreen()
+        }
+    }
+
+    /// Starts on-device transcription of the microphone. Without the session's consent nothing
+    /// is started (M3).
+    ///
+    /// The check and the start run in one main-actor turn, and `CaptureController` records the
+    /// request before it first suspends, so a withdrawal after the check stops the request.
+    func startMicrophone() async {
+        guard consentAllowsCapture() else {
+            return
+        }
+        await captureService.startMicrophone(locale: speechLocale)
+    }
+
+    /// Shows the macOS picker for a window, application or display, with system audio if its
+    /// switch is on. Without the session's consent nothing is started (M3).
+    func chooseScreen() async {
+        guard consentAllowsCapture() else {
+            return
+        }
+        await captureService.chooseScreen(includeSystemAudio: includeSystemAudio, locale: speechLocale)
+    }
+
+    func stopMicrophone() {
+        captureService.stopMicrophone()
+    }
+
+    func stopScreen() {
+        captureService.stopScreen()
+    }
+
+    /// Whether capture may start now. Says why not on the status line.
+    private func consentAllowsCapture() -> Bool {
+        guard authorized else {
+            message = "Confirm that you have consent to capture this session."
+            return false
+        }
+        return true
     }
 
     // MARK: Verification

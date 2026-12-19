@@ -1,14 +1,16 @@
 // Copyright (c) 2026 Vineet Bhatt
 //
 // Test doubles for the app's view models. Nothing here touches the user's Keychain,
-// Application Support folder, preferences, Ollama or the network. Tests that use them are
-// mocked unit tests, not end-to-end checks.
+// Application Support folder, preferences, Ollama, the network, the microphone, the speech
+// recognizer or the screen picker. Tests that use them are mocked unit tests, not end-to-end
+// checks.
 //
 // Every gate gives up after `gateDeadline` and records that it did, so a test that never
 // releases one fails in tearDown instead of hanging the run.
 import AppKit
 import CryptoKit
 import Foundation
+import NexusCapture
 import NexusStorage
 import XCTest
 @testable import NexusDesktop
@@ -474,8 +476,100 @@ actor FakeRunner: CodeRunner {
     }
 }
 
-/// Shared set-up: a temporary vault, an in-memory key, and UserDefaults kept in the same
-/// temporary folder rather than in ~/Library/Preferences.
+/// A capture service that captures nothing. It records each call and keeps the state the
+/// workspace reads, as `CaptureController` would:
+/// - a start makes its source active at once, or pending while `holdsStarts` is set, until
+///   `finishPendingStarts()`;
+/// - a stop clears its source, and a pending start that was stopped never becomes active,
+///   as the controller abandons it.
+@MainActor
+final class FakeCaptureService: CaptureService {
+    enum Call: Equatable {
+        case startMicrophone(CaptureLanguage)
+        case chooseScreen(includeSystemAudio: Bool, locale: CaptureLanguage)
+        case stopMicrophone
+        case stopScreen
+        case stopAll
+    }
+
+    private(set) var calls: [Call] = []
+    private(set) var isMicrophoneActive = false
+    private(set) var isMicrophonePending = false
+    private(set) var isScreenActive = false
+    private(set) var isScreenPending = false
+    /// Starts stay pending, as while a permission prompt or the picker is showing.
+    var holdsStarts = false
+
+    /// The starts recorded, of either source.
+    var starts: [Call] {
+        calls.filter {
+            switch $0 {
+            case .startMicrophone, .chooseScreen:
+                return true
+            default:
+                return false
+            }
+        }
+    }
+
+    /// Whether any source is running or requested.
+    var inUse: Bool {
+        isMicrophoneActive || isMicrophonePending || isScreenActive || isScreenPending
+    }
+
+    func startMicrophone(locale: CaptureLanguage) async {
+        calls.append(.startMicrophone(locale))
+        if holdsStarts {
+            isMicrophonePending = true
+        } else {
+            isMicrophoneActive = true
+        }
+    }
+
+    func chooseScreen(includeSystemAudio: Bool, locale: CaptureLanguage) async {
+        calls.append(.chooseScreen(includeSystemAudio: includeSystemAudio, locale: locale))
+        if holdsStarts {
+            isScreenPending = true
+        } else {
+            isScreenActive = true
+        }
+    }
+
+    /// The prompts or the picker were answered: pending starts become active.
+    func finishPendingStarts() {
+        if isMicrophonePending {
+            isMicrophonePending = false
+            isMicrophoneActive = true
+        }
+        if isScreenPending {
+            isScreenPending = false
+            isScreenActive = true
+        }
+    }
+
+    func stopMicrophone() {
+        calls.append(.stopMicrophone)
+        isMicrophoneActive = false
+        isMicrophonePending = false
+    }
+
+    func stopScreen() {
+        calls.append(.stopScreen)
+        isScreenActive = false
+        isScreenPending = false
+    }
+
+    func stopAll() {
+        calls.append(.stopAll)
+        isMicrophoneActive = false
+        isMicrophonePending = false
+        isScreenActive = false
+        isScreenPending = false
+    }
+}
+
+/// Shared set-up: a temporary vault, an in-memory key, a fake capture service, and
+/// UserDefaults kept in the same temporary folder rather than in ~/Library/Preferences.
 @MainActor
 class WorkspaceTestCase: XCTestCase {
     var directory: URL!
@@ -486,6 +580,8 @@ class WorkspaceTestCase: XCTestCase {
     var runner: FakeRunner!
     /// The API key store every `makeWorkspace` uses.
     var keyStore: FakeKeyStore!
+    /// The capture service every `makeWorkspace` uses. Nothing is captured.
+    var captureService: FakeCaptureService!
     private var heldEngines: [HeldEngine] = []
 
     override func setUp() async throws {
@@ -499,6 +595,7 @@ class WorkspaceTestCase: XCTestCase {
         service = TestVaultService(url: vaultFolder.appendingPathComponent("sessions.sqlite"))
         runner = FakeRunner()
         keyStore = FakeKeyStore()
+        captureService = FakeCaptureService()
         heldEngines = []
     }
 
@@ -545,8 +642,8 @@ class WorkspaceTestCase: XCTestCase {
             return false
         }
     ) -> Workspace {
-        Workspace(engine: engine, vaultService: service, codeRunner: runner, keyStore: keyStore, defaults: defaults,
-                  confirmExit: confirmExit)
+        Workspace(engine: engine, vaultService: service, codeRunner: runner, keyStore: keyStore,
+                  captureService: captureService, defaults: defaults, confirmExit: confirmExit)
     }
 
     func makeHeldEngine(route: String = "Held · model", local: Bool = false,

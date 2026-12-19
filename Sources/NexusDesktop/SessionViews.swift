@@ -501,12 +501,8 @@ struct LivePanel: View {
 
     private var consentAndLocaleControls: some View {
         VStack(alignment: .leading, spacing: 12) {
+            // Turning it off stops capture in the model, whatever page is shown (M3).
             Toggle("I have consent to capture this session and use live assistance.", isOn: $studio.authorized)
-                .onChange(of: studio.authorized) { _, allowed in
-                    if !allowed {
-                        capture.stopAll()
-                    }
-                }
 
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 20) {
@@ -563,6 +559,7 @@ struct LivePanel: View {
         .fixedSize()
     }
 
+    /// The buttons go through the model, which refuses a start without consent (M3).
     private var captureActionButtons: some View {
         HStack(spacing: 8) {
             CaptureButton(
@@ -572,11 +569,7 @@ struct LivePanel: View {
                 icon: capture.isMicrophoneActive ? "mic.slash.fill" : "mic.fill",
                 active: capture.isMicrophoneActive
             ) {
-                if capture.isMicrophoneActive || capture.isMicrophonePending {
-                    capture.stopMicrophone()
-                } else {
-                    Task { await capture.startMicrophone(locale: studio.speechLocale) }
-                }
+                studio.toggleMicrophone()
             }
 
             CaptureButton(
@@ -586,14 +579,7 @@ struct LivePanel: View {
                 icon: capture.isScreenActive ? "stop.circle.fill" : "rectangle.on.rectangle",
                 active: capture.isScreenActive
             ) {
-                if capture.isScreenActive || capture.isScreenPending {
-                    capture.stopScreen()
-                } else {
-                    Task {
-                        await capture.chooseScreen(includeSystemAudio: studio.includeSystemAudio,
-                                                   locale: studio.speechLocale)
-                    }
-                }
+                studio.toggleScreen()
             }
         }
     }

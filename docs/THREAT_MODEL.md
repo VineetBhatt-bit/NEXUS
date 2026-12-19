@@ -7,14 +7,14 @@ This page describes the controls present in the code on 2026-12-08 and their kno
 Risk: capturing unrelated people or content.
 
 - **Controls:**
-  - capture needs an explicit consent toggle, and only the Live page's buttons start it
+  - capture needs the session's explicit consent switch, and only the Live page's buttons start it. Since M3 (2026-12-19) the check is in the model, not the view: `Workspace` starts and stops capture through an injected `CaptureService`, refuses every start without consent, and stops the microphone, system audio and screen capture, including a request still waiting for a permission prompt or the picker, when consent is withdrawn, whatever page is shown. Granting consent again restarts nothing. Mocked tests (`CaptureConsentTests`, with a fake capture service) cover this, and a source check fails if a desktop file starts capture on the controller directly.
   - the native macOS picker chooses what is shared
   - a toolbar indicator and per-source status show active capture
   - closing the studio window or quitting ends the session, after asking when it has work
   - no window is hidden from screen sharing or recording. The floating answer panel keeps AppKit's default capture setting, so it appears in any share or recording that includes it. A source check (`ConcealmentPolicyTests`) fails if the code names one of four known window-hiding APIs (`sharingType`, `NSWindowSharingNone`, `kCGWindowSharingNone`, `CGSSetWindowSharingState`), and an opt-in on-screen test checks that the window server reports the panel as capturable.
   - the answer panel cannot send anything: its review button only opens the studio's review card, and it binds no keyboard shortcut. Closing the studio ends the session and closes the panel too.
 - **Gaps:**
-  - The consent check is in the view, not in the capture controller.
+  - The consent check is in `Workspace`, not in the capture controller itself, so code that called `CaptureController` directly would bypass it. The source check matches text only, and the M3 behaviour has not been checked on screen in the bundle yet.
   - Nothing tells the other participants. Users must obtain their permission.
   - A meeting app sharing another display, or a single other window or application, leaves the answer panel out, as it leaves out every window it was not asked to share. The app cannot change that.
   - The answer panel floats above other apps on every Space, so anyone who can see the screen can read the transcript and the answer in it.
