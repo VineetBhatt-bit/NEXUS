@@ -9,6 +9,8 @@ protocol APIKeyStore: Sendable {
     func saveAPIKey(_ key: String, endpoint: String) throws
     /// The key stored for `endpoint`, or empty when there is none.
     func apiKey(endpoint: String) throws -> String
+    /// Delete every stored key, for every endpoint (STO-8). Succeeds when there is none.
+    func deleteAllAPIKeys() throws
 }
 
 /// The model that would answer a request now, as the sidebar and the Dashboard name it (M3).
@@ -40,6 +42,10 @@ struct KeychainAPIKeyStore: APIKeyStore {
     func apiKey(endpoint: String) throws -> String {
         try Credentials.apiKey(endpoint: endpoint)
     }
+
+    func deleteAllAPIKeys() throws {
+        try Credentials.deleteAllAPIKeys()
+    }
 }
 
 /// Inference settings: the route, the local model inventory and preferred model, and the
@@ -56,6 +62,8 @@ final class ProviderSettings: ObservableObject {
         static let localModel = "localModel"
         static let localContext = "localContextTokens"
         static let localOutput = "localOutputTokens"
+        /// Every setting this model keeps in UserDefaults.
+        static let all = [endpoint, cloudModel, localModel, localContext, localOutput]
     }
 
     /// The preferred local model, context window and answer length are remembered as soon as
@@ -180,6 +188,25 @@ final class ProviderSettings: ObservableObject {
         } catch {
             report(error.localizedDescription)
         }
+    }
+
+    /// "Delete everything" (STO-8): return every inference and provider setting to its default.
+    /// That is Local inference with automatic model choice, cloud consent off with nothing shared,
+    /// no cloud endpoint or model, and the default context window and answer length. None of them
+    /// stays in UserDefaults. Stored API keys are deleted by `deleteAllAPIKeys`.
+    func resetToDefaults() {
+        config = InferenceConfiguration()
+        // `didSet` wrote back what changed. Remove every setting, as on a Mac that never chose one.
+        for key in Keys.all {
+            defaults.removeObject(forKey: key)
+        }
+    }
+
+    /// "Delete everything" (STO-8): delete every stored API key, for every endpoint it was saved
+    /// for, not only the current one.
+    func deleteAllAPIKeys() async throws {
+        let keys = self.keys
+        try await Task.detached { try keys.deleteAllAPIKeys() }.value
     }
 
     /// End of session: withdraw cloud consent and the cloud context scope, and return to

@@ -91,7 +91,7 @@ Redaction is privacy-critical (CLAUDE.md). Its recorded figures cannot be rerun:
   - the close dialog's confirm button;
   - the empty accessibility value;
   - the Dashboard and sidebar naming the inventory's first model, while the model used depends on the preferred setting and on routing (`Interview.swift`): name the model actually used.
-- **STO-8:** a new full-reset action, proposed name "Delete everything". After asking, it removes the vault key and files, as today's "Delete saved data" does, and also the API keys and the provider settings.
+- **STO-8:** a new full-reset action, proposed name "Delete everything". After asking, it removes the vault key and files, as today's "Delete saved data" does, and also the API keys and the provider settings. *Built 2026-12-20 with mocked tests; the name, the words and an on-screen check are the owner's.*
 - **Audio input restarts:** reproduce from the macOS log during a fixed capture with no clicks, before fixing anything.
 - **If PANEL.5 shows the app reading its own windows** through its own capture: keep its own windows out of its own analysis input only. Other apps' captures and shares stay unchanged, and ConcealmentPolicyTests stays green.
 - **Owner:** approve the self-capture approach and the wording of "Delete everything", decide the destructive button's styling and, after measuring it, the secondary text contrast, and re-run the changed checks.

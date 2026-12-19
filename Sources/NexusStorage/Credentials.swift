@@ -29,9 +29,11 @@ public enum StorageError: LocalizedError {
 }
 
 public enum Credentials {
+    private static let service = "dev.vineetbhatt.nexusai"
+
     private static func query(_ account: String) -> [String: Any] {
         [kSecClass as String: kSecClassGenericPassword,
-         kSecAttrService as String: "dev.vineetbhatt.nexusai",
+         kSecAttrService as String: service,
          kSecAttrAccount as String: account]
     }
     private static func read(_ account: String) throws -> Data? {
@@ -82,9 +84,43 @@ public enum Credentials {
         }
     }
 
+    /// Every API key's account name starts with this. The vault key's does not.
+    private static let apiKeyAccountPrefix = "cloud-"
+
     // Destination-specific account names prevent forwarding a saved key after an endpoint change.
     private static func account(_ endpoint: String) -> String {
-        "cloud-" + SHA256.hash(data: Data(endpoint.utf8)).map { String(format: "%02x", $0) }.joined()
+        apiKeyAccountPrefix + SHA256.hash(data: Data(endpoint.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// Delete every stored API key, for every endpoint it was saved for, not only the current one
+    /// (STO-8). The vault key is kept. Succeeds when there is none.
+    ///
+    /// Only the items' attributes are read, never their secrets. Every key is tried even when
+    /// deleting one fails; the first failure is then thrown.
+    public static func deleteAllAPIKeys() throws {
+        let search: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
+                                     kSecAttrService as String: service,
+                                     kSecReturnAttributes as String: true,
+                                     kSecMatchLimit as String: kSecMatchLimitAll]
+        var result: CFTypeRef?
+        let status = SecItemCopyMatching(search as CFDictionary, &result)
+        if status == errSecItemNotFound {
+            return
+        }
+        guard status == errSecSuccess, let items = result as? [[String: Any]] else {
+            throw StorageError.keychain(status)
+        }
+        let accounts = Set(items.compactMap { $0[kSecAttrAccount as String] as? String })
+        var firstFailure: OSStatus?
+        for account in accounts.sorted() where account.hasPrefix(apiKeyAccountPrefix) {
+            let deleted = SecItemDelete(query(account) as CFDictionary)
+            if deleted != errSecSuccess && deleted != errSecItemNotFound && firstFailure == nil {
+                firstFailure = deleted
+            }
+        }
+        if let firstFailure {
+            throw StorageError.keychain(firstFailure)
+        }
     }
     public static func apiKey(endpoint: String) throws -> String {
         guard let value = try read(account(endpoint)) else { return "" }

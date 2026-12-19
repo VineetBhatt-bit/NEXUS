@@ -95,6 +95,9 @@ final class Workspace: ObservableObject {
     @Published var useImage = false
     /// "End session" was chosen and is waiting for confirmation (DESK-10).
     @Published var confirmingEnd = false
+    /// "Delete everything" was confirmed and is still deleting (STO-8). While it is, it cannot be
+    /// chosen again and no provider can be saved.
+    @Published private(set) var deletingEverything = false
     /// The capture controller the views observe: transcript, screen text, status and state.
     let capture: CaptureController
     /// What starts and stops capture: `capture` itself unless a test injects another. Private,
@@ -107,6 +110,8 @@ final class Workspace: ObservableObject {
     let provider: ProviderSettings
     private let engine: AnswerEngine
     private let confirmExit: @MainActor (SessionExit) -> Bool
+    /// Asks before "Delete everything" (STO-8): true only when the user confirms.
+    private let confirmDeleteEverything: @MainActor () -> Bool
     /// The end-of-session question is showing (DESK-24).
     private var askingToExit = false
     private var subscriptions: Set<AnyCancellable> = []
@@ -118,9 +123,11 @@ final class Workspace: ObservableObject {
         keyStore: APIKeyStore = KeychainAPIKeyStore(),
         captureService: (any CaptureService)? = nil,
         defaults: UserDefaults = .standard,
-        confirmExit: @escaping @MainActor (SessionExit) -> Bool = SessionExitAlert.ask
+        confirmExit: @escaping @MainActor (SessionExit) -> Bool = SessionExitAlert.ask,
+        confirmDeleteEverything: @escaping @MainActor () -> Bool = DeleteEverythingAlert.ask
     ) {
         self.confirmExit = confirmExit
+        self.confirmDeleteEverything = confirmDeleteEverything
         let capture = CaptureController()
         self.capture = capture
         self.captureService = captureService ?? capture
@@ -310,7 +317,57 @@ final class Workspace: ObservableObject {
         }
     }
 
+    /// "Delete everything" (STO-8). Asks first; unless the user confirms, nothing changes.
+    ///
+    /// After confirmation the session ends and the provider and inference settings return to
+    /// their defaults at once, before anything is awaited, so no request can start with the old
+    /// provider meanwhile. Then every stored API key is deleted, and saved data is erased as
+    /// `erase()` erases it. Each step runs even when another fails, and the status line names any
+    /// that failed. Every step can be repeated, so choosing it again finishes the job.
+    ///
+    /// Like `erase()`, it is available while an answer is generating: ending the session stops
+    /// the answer. While a deletion runs, choosing it again asks nothing and does nothing.
+    /// Returns the deletion, so a test can wait for it, or nil when nothing was started.
+    @discardableResult
+    func requestDeleteEverything() -> Task<Void, Never>? {
+        guard !deletingEverything else {
+            return nil
+        }
+        guard confirmDeleteEverything() else {
+            return nil
+        }
+        deletingEverything = true
+        end()
+        provider.resetToDefaults()
+        return Task {
+            await self.deleteStoredData()
+            self.deletingEverything = false
+        }
+    }
+
+    private func deleteStoredData() async {
+        var result = DeleteEverythingResult()
+        do {
+            try await provider.deleteAllAPIKeys()
+        } catch {
+            result.apiKeys = error.localizedDescription
+        }
+        do {
+            // The question names saved history whether or not it can be read, so unlike
+            // `erase()`, a key that came back after a missing-key warning does not keep it.
+            _ = try await saved.erase(keyWasMissing: false)
+        } catch {
+            result.savedData = error.localizedDescription
+        }
+        message = result.message
+    }
+
     func saveProvider(key: String, changeKey: Bool) async {
+        // A provider saved now would keep its endpoint while its key is deleted (STO-8).
+        guard !deletingEverything else {
+            message = "Delete everything is still running. Save the provider when it has finished."
+            return
+        }
         await provider.saveProvider(key: key, changeKey: changeKey)
     }
 
@@ -548,9 +605,9 @@ final class Workspace: ObservableObject {
         return confirmExit(exit)
     }
 
-    /// End the session at once. Used after confirmation and by erase, which has its own
-    /// confirmation. A pending "End session" question is withdrawn, because the session it
-    /// asked about is gone.
+    /// End the session at once. Used after confirmation, and by erase and "Delete everything",
+    /// which have their own confirmation. A pending "End session" question is withdrawn, because
+    /// the session it asked about is gone.
     func end() {
         confirmingEnd = false
         answers.reset()

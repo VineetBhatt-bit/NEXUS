@@ -310,25 +310,56 @@ actor FakeEngine: AnswerEngine {
     }
 }
 
-/// An API key store that records what it is asked to save and read. Nothing reaches the Keychain.
+/// An API key store that records what it is asked to save, read and delete. Nothing reaches the
+/// Keychain.
 final class FakeKeyStore: APIKeyStore, @unchecked Sendable {
     struct Saved: Equatable {
         let key: String
         let endpoint: String
     }
 
-    // `lock` guards `_saved`, `_reads` and `_failure`.
+    // `lock` guards every underscored property.
     private let lock = NSLock()
     private var _saved: [Saved] = []
     private var _reads: [String] = []
     private var _failure: Error?
+    private var _deleteAllFailure: Error?
+    private var _deleteAllCount = 0
 
+    /// The saves since the last `deleteAllAPIKeys`, in order.
     var saved: [Saved] { lock.withLock { _saved } }
     /// The endpoints whose key was read, in order.
     var reads: [String] { lock.withLock { _reads } }
     var failure: Error? {
         get { lock.withLock { _failure } }
         set { lock.withLock { _failure = newValue } }
+    }
+    /// Thrown by `deleteAllAPIKeys`, which then deletes nothing.
+    var deleteAllFailure: Error? {
+        get { lock.withLock { _deleteAllFailure } }
+        set { lock.withLock { _deleteAllFailure = newValue } }
+    }
+    /// How many times `deleteAllAPIKeys` was called, including calls that failed.
+    var deleteAllCount: Int { lock.withLock { _deleteAllCount } }
+    /// The keys stored now, by endpoint. An empty save removes an endpoint's key.
+    var stored: [String: String] {
+        lock.withLock {
+            var keys: [String: String] = [:]
+            for save in _saved {
+                keys[save.endpoint] = save.key.isEmpty ? nil : save.key
+            }
+            return keys
+        }
+    }
+
+    func deleteAllAPIKeys() throws {
+        try lock.withLock {
+            _deleteAllCount += 1
+            if let _deleteAllFailure {
+                throw _deleteAllFailure
+            }
+            _saved.removeAll()
+        }
     }
 
     func saveAPIKey(_ key: String, endpoint: String) throws {
@@ -634,16 +665,22 @@ class WorkspaceTestCase: XCTestCase {
         return SavedData(service: service, defaults: defaults, report: { log.append($0) })
     }
 
-    /// The default `confirmExit` fails the test, so no test can show a real alert and wait.
+    /// The default `confirmExit` and `confirmDeleteEverything` fail the test, so no test can show
+    /// a real alert and wait.
     func makeWorkspace(
         engine: any AnswerEngine = FakeEngine(),
         confirmExit: @escaping @MainActor (SessionExit) -> Bool = { exit in
             XCTFail("Unexpected end-of-session question: \(exit)")
             return false
+        },
+        confirmDeleteEverything: @escaping @MainActor () -> Bool = {
+            XCTFail("Unexpected Delete everything question")
+            return false
         }
     ) -> Workspace {
         Workspace(engine: engine, vaultService: service, codeRunner: runner, keyStore: keyStore,
-                  captureService: captureService, defaults: defaults, confirmExit: confirmExit)
+                  captureService: captureService, defaults: defaults, confirmExit: confirmExit,
+                  confirmDeleteEverything: confirmDeleteEverything)
     }
 
     func makeHeldEngine(route: String = "Held · model", local: Bool = false,

@@ -196,6 +196,7 @@ struct SettingsPanel: View {
                     }
                 }
                 .primaryActionButton()
+                .disabled(studio.deletingEverything)
                 .padding(.leading, Self.fieldInset)
                 .padding(.top, 4)
             }
@@ -305,13 +306,34 @@ struct SettingsPanel: View {
                          + "also ends the session, after asking when it has work.",
                          icon: "info.circle")
                 HairlineDivider()
-                Button("Delete all saved sessions and profile…", role: .destructive) {
-                    confirmErase = true
+                // Side by side where they fit, as in the studio; stacked in the narrower Settings window.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) {
+                        deleteButtons
+                    }
+                    VStack(alignment: .leading, spacing: 12) {
+                        deleteButtons
+                    }
                 }
-                .secondaryActionButton()
             }
         }
         CloudControls()
+    }
+
+    @ViewBuilder
+    private var deleteButtons: some View {
+        Button("Delete all saved sessions and profile…", role: .destructive) {
+            confirmErase = true
+        }
+        .secondaryActionButton()
+        // STO-8. Provisional: the name, the question's words and its styling await the owner's
+        // approval (M3). The question is app-modal, so it is asked from the action itself.
+        Button("Delete everything…", role: .destructive) {
+            studio.requestDeleteEverything()
+        }
+        .secondaryActionButton()
+        .disabled(studio.deletingEverything)
+        .help("After asking, also deletes every stored API key and resets the provider and inference settings.")
     }
 }
 
