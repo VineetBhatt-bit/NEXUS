@@ -98,7 +98,7 @@ Redaction is privacy-critical (CLAUDE.md). Its recorded figures cannot be rerun:
 
 ### M4. A measured baseline on this Mac: practice feedback, smaller models, latency and memory (effort L)
 
-- **Protocol first**, as in M2.
+- **Protocol first**, as in M2. *Drafted 2026-12-20: benchmarks/feedback/PROTOCOL.md (version 0) and 18 draft answer files, pending the owner's approval; nothing measured.*
 - **Test answers.** Committed answers for the 18 Mock questions, strong, partial and weak, each weak one with a named planted flaw labelled before any model sees it. The owner writes or approves them.
 - **Feedback baseline.** An opt-in live harness, like LiveOllamaTests, records today's feedback for every answer. A person counts how often it names the planted flaw.
 - **Models.** qwen3-coder:30b and one or two smaller models the owner pulls, each with its digest, quantisation and licence recorded in docs/INFERENCE.md.
