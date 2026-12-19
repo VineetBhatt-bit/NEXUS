@@ -102,8 +102,10 @@ struct SpokenQuestionCard: View {
             .toggleStyle(.checkbox)
             .labelsHidden()
             .disabled(isQuestion)
-            .accessibilityLabel((isQuestion ? "Question line, always sent: " : "Send ") + line.rendered)
-            .accessibilityValue(leftOut ? "left out to fit" : (line.isFinal ? "" : "still being transcribed"))
+            // No accessibility value: SwiftUI gives a checkbox's custom value to assistive apps as
+            // its value description, empty or not, which VoiceOver may speak instead of "checked"
+            // or "unchecked" (M3). The tags go in the label.
+            .accessibilityLabel(Self.checkboxLabel(for: line, isQuestion: isQuestion, leftOut: leftOut))
             VStack(alignment: .leading, spacing: 4) {
                 (source + Text(verbatim: "  ") + words)
                     .textSelection(.enabled)
@@ -240,6 +242,20 @@ struct SpokenQuestionCard: View {
     }
 
     // MARK: Helpers
+
+    /// What assistive apps read for a line's checkbox: what ticking it does, the line, then the
+    /// tags the card shows under it, in the same order. Whether it is ticked is the checkbox's own
+    /// value, which nothing replaces.
+    static func checkboxLabel(for line: TranscriptLine, isQuestion: Bool, leftOut: Bool) -> String {
+        var label = (isQuestion ? "Question line, always sent: " : "Send ") + line.rendered
+        if !line.isFinal {
+            label += ", still being transcribed"
+        }
+        if leftOut {
+            label += ", left out to fit"
+        }
+        return label
+    }
 
     private var status: String {
         // Withdrawing consent removes the card, so it never needs to ask for consent itself.

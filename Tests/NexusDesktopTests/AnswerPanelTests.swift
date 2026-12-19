@@ -770,8 +770,8 @@ final class AnswerPanelTests: WorkspaceTestCase {
     func testTheStudioOpensAndClosesThePanel() throws {
         let file = root.appendingPathComponent("Sources/NexusDesktop/NexusApp.swift")
         let app = try String(contentsOf: file, encoding: .utf8)
-        XCTAssertTrue(app.contains("StudioWindow(answerPanel: delegate.answerPanel)"),
-                      "The studio does not close the panel")
+        let studio = "StudioWindow(answerPanel: delegate.answerPanel, presenter: delegate.studioPresenter)"
+        XCTAssertTrue(app.contains(studio), "The studio does not close the panel")
         XCTAssertTrue(app.contains("delegate.answerPanel.show(for: studio)"), "Nothing opens the panel")
         XCTAssertTrue(app.contains("panel?.showStudio = {"), "The panel's buttons cannot bring the studio forward")
     }

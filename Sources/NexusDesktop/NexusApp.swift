@@ -9,7 +9,7 @@ struct NexusApp: App {
 
     var body: some Scene {
         Window("NEXUS AI", id: "studio") {
-            StudioWindow(answerPanel: delegate.answerPanel)
+            StudioWindow(answerPanel: delegate.answerPanel, presenter: delegate.studioPresenter)
                 .environmentObject(studio)
                 .frame(minWidth: 740, minHeight: 560)
                 // Quitting asks first when this session has work (DESK-24).
@@ -19,9 +19,9 @@ struct NexusApp: App {
         .windowToolbarStyle(.unifiedCompact)
         .commands {
             CommandMenu("Session") {
-                Button("Open Live Session") { studio.page = .live }
+                Button("Open Live Session") { sessionMenu.openLiveSession() }
                     .keyboardShortcut("l", modifiers: [.command, .shift])
-                Button("End Session…") { studio.requestEnd() }
+                Button("End Session…") { sessionMenu.endSession() }
                     .keyboardShortcut(".", modifiers: [.command, .shift])
                 Divider()
                 Button("Show Answer Panel") { delegate.answerPanel.show(for: studio) }
@@ -38,6 +38,12 @@ struct NexusApp: App {
             .frame(width: 540, height: 420)
         }
     }
+
+    /// The Session menu brings the studio forward before it acts (DESK-25).
+    private var sessionMenu: SessionMenu {
+        let presenter = delegate.studioPresenter
+        return SessionMenu(studio: studio, presentStudio: { presenter.present() })
+    }
 }
 
 @MainActor
@@ -47,6 +53,8 @@ final class AppLifecycle: NSObject, NSApplicationDelegate {
     weak var studio: Workspace?
     /// The floating answer panel. Opened only from the Session menu, and closed with the studio.
     let answerPanel = AnswerPanelController()
+    /// Brings the studio forward for the Session menu and the answer panel (DESK-25).
+    let studioPresenter = StudioPresenter()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
@@ -76,6 +84,8 @@ struct StudioWindow: View {
     @EnvironmentObject var studio: Workspace
     /// Closed when the studio closes, so the session ends in one place (DESK-23).
     var answerPanel: AnswerPanelController?
+    /// Brings this window forward (DESK-25). The app passes its own; a test gets a new one.
+    var presenter = StudioPresenter()
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
@@ -175,15 +185,19 @@ struct StudioWindow: View {
         }
         .tint(NexusTheme.accent)
         .task { await studio.bootstrap() }
-        // The answer panel's buttons bring this window forward. The panel never takes focus,
-        // so the app is activated first.
+        // The answer panel's buttons and the Session menu bring this window forward, through the
+        // presenter, which activates the app first: the panel never takes focus (DESK-25).
         .onAppear {
             let open = openWindow
-            panel?.showStudio = {
-                NSApp.activate()
+            let presenter = self.presenter
+            presenter.openStudio = {
                 open(id: "studio")
             }
+            panel?.showStudio = {
+                presenter.present()
+            }
         }
+        .background(StudioWindowReader(presenter: presenter))
         // Closing this window ends the session, after asking when it has work (DESK-23,
         // DESK-24), and closes the answer panel. Closing Settings or the panel does neither.
         .background(StudioCloseObserver(onClose: {
@@ -246,19 +260,19 @@ struct StudioWindow: View {
 
 // MARK: - Sidebar status
 
-/// The local model's state at the top of the sidebar. A click opens Models.
+/// The model the next request would use, at the top of the sidebar (M3). A click opens Models.
 struct SidebarStatusBar: View {
     @ObservedObject var studio: Workspace
 
     var body: some View {
-        let modelName = studio.models.first?.name
+        let inUse = studio.modelInUse
         // The dot and the spinner line up with the first line of text, also when it wraps.
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Circle()
-                .fill(modelName == nil ? NexusTheme.warning : NexusTheme.accent)
+                .fill(inUse.name == nil ? NexusTheme.warning : NexusTheme.accent)
                 .frame(width: 6, height: 6)
                 .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 3.5 }
-            Text(title(modelName: modelName))
+            Text(Self.title(inUse))
                 .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(.secondary)
                 .lineLimit(2)
@@ -276,12 +290,21 @@ struct SidebarStatusBar: View {
         .wellBackground(cornerRadius: 8)
     }
 
-    /// The model's name without its tag, shortened to fit; or why there is no model.
-    private func title(modelName: String?) -> String {
-        guard let modelName else {
-            return studio.modelStatus.isEmpty ? "No model" : studio.modelStatus
+    /// The model's name without its tag, shortened to fit, and "Cloud" before a cloud model; or
+    /// why no model would answer.
+    static func title(_ inUse: ModelInUse) -> String {
+        switch inUse {
+        case .local(let name, _):
+            return short(name)
+        case .cloud(let name):
+            return "Cloud · " + short(name)
+        case .unavailable(let reason):
+            return reason.isEmpty ? "No model" : reason
         }
-        let short = modelName.components(separatedBy: ":").first ?? modelName
+    }
+
+    private static func short(_ name: String) -> String {
+        let short = name.components(separatedBy: ":").first ?? name
         return short.count > 20 ? String(short.prefix(18)) + "…" : short
     }
 }

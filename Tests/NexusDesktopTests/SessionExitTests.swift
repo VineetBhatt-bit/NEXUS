@@ -239,9 +239,14 @@ final class SessionExitTests: WorkspaceTestCase {
             XCTAssertEqual(alert.informativeText, SessionExitAlert.message(for: exit))
             XCTAssertEqual(alert.buttons.map(\.title), [SessionExitAlert.confirmTitle(for: exit), "Cancel"])
             let confirm = try XCTUnwrap(alert.buttons.first)
-            XCTAssertTrue(confirm.hasDestructiveAction)
+            // Provisional styling (M3): the destructive style drew red text on a red button.
+            XCTAssertFalse(confirm.hasDestructiveAction, "The low-contrast destructive style is back")
             XCTAssertEqual(confirm.keyEquivalent, "", "Return would discard the session")
             XCTAssertEqual(alert.buttons.last?.keyEquivalent, "\u{1b}", "Escape does not cancel")
+            // NSAlert sets its buttons' look and keys again when it lays them out.
+            alert.layout()
+            XCTAssertEqual(confirm.keyEquivalent, "", "After layout, Return would discard the session")
+            XCTAssertEqual(alert.buttons.last?.keyEquivalent, "\u{1b}", "After layout, Escape does not cancel")
         }
         XCTAssertEqual(SessionExitAlert.title(for: .closeWindow), "Close the studio and end this session?")
         XCTAssertEqual(SessionExitAlert.title(for: .quit), "Quit NEXUS AI and end this session?")
@@ -257,5 +262,79 @@ final class SessionExitTests: WorkspaceTestCase {
         XCTAssertFalse(SessionExitAlert.confirmed(.alertSecondButtonReturn))
         XCTAssertFalse(SessionExitAlert.confirmed(.abort))
         XCTAssertFalse(SessionExitAlert.confirmed(.cancel))
+    }
+
+    /// The regression test for the owner's finding of 2026-12-06: "End session and close" was red
+    /// text on a red button. The confirm button's words must reach 4.5:1 against the button, in
+    /// Light and Dark.
+    ///
+    /// A rendering check, not what the owner sees: the alert is laid out and drawn offscreen,
+    /// never shown, and composited on the window background colour, so the real dialog's material
+    /// is not drawn. With the destructive style, this measured about 2.4:1 in Light and 3.0:1 in
+    /// Dark on macOS 27; a standard push button measured about 13:1 and 10:1.
+    func testTheConfirmButtonsWordsHaveStandardContrast() throws {
+        _ = NSApplication.shared
+        for exit in [SessionExit.closeWindow, .quit] {
+            let alert = SessionExitAlert.make(for: exit)
+            alert.layout()
+            let confirm = try XCTUnwrap(alert.buttons.first)
+            for name in [NSAppearance.Name.aqua, .darkAqua] {
+                let ratio = try Self.textContrast(of: confirm, in: alert, appearance: name)
+                XCTAssertGreaterThanOrEqual(ratio, 4.5, "\(exit), \(name.rawValue): the confirm button's words "
+                                            + "are hard to read (\(ratio):1)")
+            }
+        }
+    }
+
+    /// The contrast between `button`'s words and its face, from an offscreen render of `alert` in
+    /// `appearance`. The face is the button's most common colour away from its rounded ends; the
+    /// words are the colour, of at least 6 pixels, that differs most from it.
+    private static func textContrast(of button: NSButton, in alert: NSAlert,
+                                     appearance name: NSAppearance.Name) throws -> Double {
+        let appearance = try XCTUnwrap(NSAppearance(named: name))
+        alert.window.appearance = appearance
+        let content = try XCTUnwrap(alert.window.contentView)
+        content.layoutSubtreeIfNeeded()
+        var background = NSColor.white
+        appearance.performAsCurrentDrawingAppearance {
+            background = NSColor.windowBackgroundColor.usingColorSpace(.sRGB) ?? .white
+        }
+        let rep = try XCTUnwrap(content.bitmapImageRepForCachingDisplay(in: content.bounds))
+        content.cacheDisplay(in: content.bounds, to: rep)
+        let scale = CGFloat(rep.pixelsWide) / content.bounds.width
+        let frame = button.convert(button.bounds, to: content)
+        let top = content.isFlipped ? frame.minY : content.bounds.height - frame.maxY
+        var counts: [[Int]: Int] = [:]
+        for x in Int((frame.minX + 20) * scale)..<Int((frame.maxX - 20) * scale) {
+            for y in Int((top + 3) * scale)..<Int((top + frame.height - 3) * scale) {
+                guard let pixel = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else {
+                    continue
+                }
+                // Composite on the background, then round to 8 bits a channel.
+                let alpha = pixel.alphaComponent
+                let channels = [(pixel.redComponent, background.redComponent),
+                                (pixel.greenComponent, background.greenComponent),
+                                (pixel.blueComponent, background.blueComponent)]
+                let key = channels.map { Int((($0.0 * alpha + $0.1 * (1 - alpha)) * 255).rounded()) }
+                counts[key, default: 0] += 1
+            }
+        }
+        let face = try XCTUnwrap(counts.max { $0.value < $1.value }?.key, "Nothing was drawn")
+        let words = counts.filter { $0.value >= 6 }.keys.map { contrast($0, face) }
+        return words.max() ?? 1
+    }
+
+    /// The WCAG 2.1 contrast ratio of two 8-bit sRGB colours.
+    private static func contrast(_ first: [Int], _ second: [Int]) -> Double {
+        func luminance(_ rgb: [Int]) -> Double {
+            let linear = rgb.map { channel -> Double in
+                let value = Double(channel) / 255
+                return value <= 0.040_45 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
+            }
+            return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+        }
+        let lighter = max(luminance(first), luminance(second))
+        let darker = min(luminance(first), luminance(second))
+        return (lighter + 0.05) / (darker + 0.05)
     }
 }

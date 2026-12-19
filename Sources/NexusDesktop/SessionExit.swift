@@ -87,7 +87,11 @@ enum SessionExitAlert {
         alert.messageText = title(for: exit)
         alert.informativeText = message(for: exit)
         let confirm = alert.addButton(withTitle: confirmTitle(for: exit))
-        confirm.hasDestructiveAction = true
+        // Provisional, until the owner decides the destructive button's styling (M3): a standard
+        // push button. With `hasDestructiveAction`, macOS 27 drew red text on a pale red button,
+        // about 2.4:1 in Light and 3.0:1 in Dark, measured on an offscreen render; NSAlert kept
+        // that look when given a bezel colour or a tint prominence. The warning style and the
+        // words say what it does.
         // No default button: Return does nothing, as in the "End session" dialog.
         confirm.keyEquivalent = ""
         let cancel = alert.addButton(withTitle: "Cancel")

@@ -916,10 +916,7 @@ struct MockPanel: View {
 
             HStack(spacing: 12) {
                 Button {
-                    let prompt = "Give feedback on my answer, suggest a clearer speaking point and ask a "
-                        + "follow-up.\n"
-                        + "Interviewer: \(studio.mockQuestion)\nMy response: \(studio.candidate)"
-                    studio.ask(prompt, as: .mock, page: .mock)
+                    studio.ask(studio.mockReviewPrompt, as: .mock, page: .mock)
                 } label: {
                     Label("Review my response", systemImage: "sparkles")
                 }

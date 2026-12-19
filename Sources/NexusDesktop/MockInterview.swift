@@ -25,6 +25,13 @@ final class MockInterview: ObservableObject {
         return questions[index % questions.count]
     }
 
+    /// What "Review my response" sends: the app's request, then the current question and reply.
+    /// Kept here, not in the view, so the model it would use can be named (M3).
+    var reviewPrompt: String {
+        "Give feedback on my answer, suggest a clearer speaking point and ask a follow-up.\n"
+            + "Interviewer: \(question)\nMy response: \(reply)"
+    }
+
     /// Returns a closure that records a review of the current question and reply when the
     /// feedback arrives. Both are captured now, so editing the reply or moving to the next
     /// question while the feedback streams does not change what is recorded.

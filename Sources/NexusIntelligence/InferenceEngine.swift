@@ -175,7 +175,7 @@ public actor InferenceEngine {
     private func localAnswer(_ request: InterviewRequest, configuration: InferenceConfiguration,
                              onEvent: @escaping EventHandler) async throws {
         let models = try await localModels()
-        let model = try Difficulty.classify(request).choose(models, preferred: configuration.localModel, vision: request.image != nil)
+        let model = try LocalRouting.model(for: request, in: models, preferred: configuration.localModel)
         let budget = try LocalBudget(model: model, requestedContext: configuration.localContextTokens,
                                      requestedOutput: configuration.localOutputTokens, image: request.image != nil)
         let built = try Prompt.build(request, cloudScope: nil, tokenBudget: budget.inputTokens)

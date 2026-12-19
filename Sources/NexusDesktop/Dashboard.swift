@@ -164,10 +164,11 @@ struct Dashboard: View {
             }
 
             VStack(alignment: .leading, spacing: 10) {
+                let inUse = studio.modelInUse
                 StatusRow(icon: "cpu",
                           label: "Inference",
-                          value: studio.models.first?.name ?? studio.modelStatus,
-                          dot: studio.models.isEmpty ? NexusTheme.warning : NexusTheme.accent)
+                          value: Self.inferenceValue(inUse),
+                          dot: inUse.name == nil ? NexusTheme.warning : NexusTheme.accent)
                 HairlineDivider()
                 StatusRow(icon: "lock.shield",
                           label: "Session history",
@@ -183,6 +184,19 @@ struct Dashboard: View {
         .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)
         .surfaceCard()
+    }
+
+    /// The Inference row: the model the next request would use, how it was chosen, or why none
+    /// would answer.
+    static func inferenceValue(_ inUse: ModelInUse) -> String {
+        switch inUse {
+        case .local(let name, let routed):
+            return routed ? name + " · automatic routing" : name
+        case .cloud(let name):
+            return name + " · cloud"
+        case .unavailable(let reason):
+            return reason
+        }
     }
 }
 

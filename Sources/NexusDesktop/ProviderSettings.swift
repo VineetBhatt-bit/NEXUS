@@ -11,6 +11,27 @@ protocol APIKeyStore: Sendable {
     func apiKey(endpoint: String) throws -> String
 }
 
+/// The model that would answer a request now, as the sidebar and the Dashboard name it (M3).
+enum ModelInUse: Equatable {
+    /// A model on this Mac. `routed` is true when no preferred model is set, so routing chose it
+    /// and another question can go to another installed model.
+    case local(name: String, routed: Bool)
+    /// Cloud inference: the provider's model.
+    case cloud(name: String)
+    /// No model would answer, and why, short enough for the sidebar.
+    case unavailable(String)
+
+    /// The model's name, or nil when none would answer.
+    var name: String? {
+        switch self {
+        case .local(let name, _), .cloud(let name):
+            return name
+        case .unavailable:
+            return nil
+        }
+    }
+}
+
 struct KeychainAPIKeyStore: APIKeyStore {
     func saveAPIKey(_ key: String, endpoint: String) throws {
         try Credentials.saveAPIKey(key, endpoint: endpoint)
@@ -104,6 +125,37 @@ final class ProviderSettings: ObservableObject {
         } catch {
             models = []
             modelStatus = "Ollama unavailable. Start Ollama and refresh."
+        }
+    }
+
+    /// The model `request` would use with these settings and the last inventory read (M3).
+    ///
+    /// Local and Hybrid requests go to the local model first, chosen by `LocalRouting`, the call
+    /// the engine itself makes; a Hybrid fallback to the cloud shows only in the answer's route.
+    /// A preferred model that is not installed is refused, as the engine refuses it, and never
+    /// replaced. A Cloud request uses the provider's model, and only with the session's consent.
+    func modelInUse(for request: InterviewRequest) -> ModelInUse {
+        if config.mode == .cloud {
+            guard config.cloudConsent else {
+                return .unavailable("Cloud processing is off")
+            }
+            let name = config.cloudModel.trimmingCharacters(in: .whitespaces)
+            return name.isEmpty ? .unavailable("No cloud model set") : .cloud(name: name)
+        }
+        guard !models.isEmpty else {
+            return .unavailable(modelStatus)
+        }
+        let preferred = config.localModel
+        do {
+            let model = try LocalRouting.model(for: request, in: models, preferred: preferred)
+            return .local(name: model.name, routed: preferred.isEmpty)
+        } catch InferenceFailure.deniedModel {
+            return .unavailable("Preferred model not installed")
+        } catch InferenceFailure.noVisionModel {
+            return .unavailable(preferred.isEmpty ? "No installed model reads images"
+                                                  : "Preferred model does not read images")
+        } catch {
+            return .unavailable(modelStatus)
         }
     }
 

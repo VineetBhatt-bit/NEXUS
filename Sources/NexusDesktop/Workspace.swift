@@ -149,6 +149,14 @@ final class Workspace: ObservableObject {
         provider.objectWillChange
             .sink { [weak self] _ in self?.objectWillChange.send() }
             .store(in: &subscriptions)
+        // Whether a Live request carries an image can change the model it uses (M3), and the
+        // image can go without a change here, for example when screen capture stops.
+        capture.$frozenJPEG
+            .map { $0 != nil }
+            .removeDuplicates()
+            .dropFirst()
+            .sink { [weak self] _ in self?.objectWillChange.send() }
+            .store(in: &subscriptions)
     }
 
     // MARK: Forwarded state
@@ -215,6 +223,7 @@ final class Workspace: ObservableObject {
     }
     var mockReviews: [MockReview] { mock.reviews }
     var mockQuestion: String { mock.question }
+    var mockReviewPrompt: String { mock.reviewPrompt }
     var config: InferenceConfiguration {
         get { provider.config }
         set {
@@ -238,6 +247,29 @@ final class Workspace: ObservableObject {
 
     func refreshModels() async {
         await provider.refreshModels()
+    }
+
+    /// The model the next request from this page would use, as the sidebar and the Dashboard
+    /// name it (M3), rather than the inventory's first model. See `ProviderSettings.modelInUse`.
+    var modelInUse: ModelInUse {
+        provider.modelInUse(for: nextRequest)
+    }
+
+    /// What routing would read from the next request: the Coding page's problem, the Mock
+    /// studio's review, or, on every other page, the Live page's question with its image switch.
+    /// While a spoken question waits for its answer, ⌘↩ answers it, so its question is read instead.
+    /// Routing reads only the question, the interview mode and whether an image is attached.
+    private var nextRequest: InterviewRequest {
+        switch page {
+        case .coding:
+            return InterviewRequest(question: coding.problem, mode: .algorithms)
+        case .mock:
+            return InterviewRequest(question: mock.reviewPrompt, mode: .mock)
+        default:
+            let spoken = returnAnswersSpokenReview ? spokenReview?.sentQuestion ?? "" : ""
+            return InterviewRequest(question: spoken.isEmpty ? question : Self.spokenPrompt, mode: mode,
+                                    image: useImage ? capture.frozenJPEG : nil, spokenQuestion: spoken)
+        }
     }
 
     // MARK: Saved data
