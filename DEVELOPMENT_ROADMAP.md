@@ -403,7 +403,7 @@ The owner approved these criteria on 2026-12-12 ("Approve them"). Each criterion
    - Milestone M2's benchmark runs on the release commit and its regression gate passes.
    - The held-out results and the known gaps are published as measured, in benchmarks/results/ and docs/CAPTURE.md.
    - *Checked by:* the benchmark's output for that commit.
-   - *Now:* not met. There is no committed benchmark.
+   - *Now:* partly met. The benchmark and its default-run gate are committed (`5d54708`) and pass. No held-out result exists, and no release commit has been measured.
 
 **Privacy and safety**
 
