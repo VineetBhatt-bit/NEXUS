@@ -2,7 +2,7 @@
 
 Copyright (c) 2026 Vineet Bhatt.
 
-Last revised: 2026-12-03.
+Last revised: 2026-12-27.
 
 The roadmap follows the owner's phase plan (phases 0–12), adapted to the code that exists. Defect IDs refer to [PROJECT_AUDIT.md](PROJECT_AUDIT.md). Every phase ends with tests passing, [PROJECT_STATUS.md](PROJECT_STATUS.md) and [HANDOVER.md](HANDOVER.md) updated, and a commit.
 
@@ -85,21 +85,21 @@ Redaction is privacy-critical (CLAUDE.md). Its recorded figures cannot be rerun:
 ### M3. Fix what M1 finds, and enforce consent in the model (effort L)
 
 - **Every M1 failure** gets a fix with a regression test that fails on the parent commit, and an on-screen re-check on a bundle whose `SOURCE.txt` names the fix. Otherwise the owner records a deferral.
-- **Consent in the model.** Consent before capture is today enforced in the view (docs/THREAT_MODEL.md). A capture protocol is injected into `Workspace`, as `VaultService` and `AnswerEngine` are. It refuses to start without consent, and stops capture when consent is withdrawn, on any page. Mocked tests are labelled as such and mutation-checked. *Built 2026-12-19: `CaptureService` injected into `Workspace`; 12 mocked tests, 11 guards mutation-checked; the on-screen re-check is the owner's.*
-- **Smaller defects:**
+- **Consent in the model.** Consent before capture was enforced in the view before `f59b127` (docs/THREAT_MODEL.md). A capture protocol is injected into `Workspace`, as `VaultService` and `AnswerEngine` are. It refuses to start without consent, and stops capture when consent is withdrawn, on any page. Mocked tests are labelled as such and mutation-checked. *Partly done 2026-12-19 (`f59b127`): `CaptureService` injected into `Workspace`; CaptureConsentTests (10 mocked tests and 2 source checks), 11 of 13 guard mutants killed (one rejected by the compiler, one equivalent); passed again in the release-candidate suite of `34a1b4d` (2026-12-27). Left: the on-screen re-check (owner).*
+- **Smaller defects:** *Partly done 2026-12-19 (`25da6b1`): all four fixed in code, with 20 new tests (unit, mocked and offscreen) and 8 mutants caught. Left: the on-screen checks (owner), and the owner's decision on the close dialog's styling, which is provisional.*
   - DESK-25;
   - the close dialog's confirm button;
   - the empty accessibility value;
   - the Dashboard and sidebar naming the inventory's first model, while the model used depends on the preferred setting and on routing (`Interview.swift`): name the model actually used.
-- **STO-8:** a new full-reset action, proposed name "Delete everything". After asking, it removes the vault key and files, as today's "Delete saved data" does, and also the API keys and the provider settings. *Built 2026-12-20 with mocked tests; the name, the words and an on-screen check are the owner's.*
+- **STO-8:** a new full-reset action, proposed name "Delete everything". After asking, it removes the vault key and files, as today's "Delete saved data" does, and also the API keys and the provider settings. *Partly done 2026-12-20 (`c00c202`): built with 11 mocked tests, 12 of 13 mutants caught; the survivor is the real Keychain deletion, which no test touches. Left: the owner's approval of the name, the words and the button styling, and an on-screen check, which docs/ON_SCREEN_CHECKS.md does not have yet.*
 - **Audio input restarts:** reproduce from the macOS log during a fixed capture with no clicks, before fixing anything.
 - **If PANEL.5 shows the app reading its own windows** through its own capture: keep its own windows out of its own analysis input only. Other apps' captures and shares stay unchanged, and ConcealmentPolicyTests stays green.
 - **Owner:** approve the self-capture approach and the wording of "Delete everything", decide the destructive button's styling and, after measuring it, the secondary text contrast, and re-run the changed checks.
 
 ### M4. A measured baseline on this Mac: practice feedback, smaller models, latency and memory (effort L)
 
-- **Protocol first**, as in M2. *Drafted 2026-12-20: benchmarks/feedback/PROTOCOL.md (version 0) and 18 draft answer files, pending the owner's approval; nothing measured.*
-- **Test answers.** Committed answers for the 18 Mock questions, strong, partial and weak, each weak one with a named planted flaw labelled before any model sees it. The owner writes or approves them.
+- **Protocol first**, as in M2. *Partly done 2026-12-20 (`ffb8b98`): benchmarks/feedback/PROTOCOL.md, draft version 0 with 15 decisions listed for the owner, pending the owner's approval. No harness exists, and nothing has been run or measured.*
+- **Test answers.** Committed answers for the 18 Mock questions, strong, partial and weak, each weak one with a named planted flaw labelled before any model sees it. The owner writes or approves them. *Partly done 2026-12-20 (`ffb8b98`): benchmarks/feedback/answers/ holds a strong, a partial and a weak answer for each of the 18 questions, each weak one with one planted flaw labelled in its own field. Claude Code wrote them; the owner has not approved them, and they are not frozen as answer-set version 1.*
 - **Feedback baseline.** An opt-in live harness, like LiveOllamaTests, records today's feedback for every answer. A person counts how often it names the planted flaw.
 - **Models.** qwen3-coder:30b and one or two smaller models the owner pulls, each with its digest, quantisation and licence recorded in docs/INFERENCE.md.
 - **Latency and memory.**
@@ -114,15 +114,15 @@ Redaction is privacy-critical (CLAUDE.md). Its recorded figures cannot be rerun:
 
 ### M5. Rubric-scored practice feedback, grounded in the student's own words (effort L)
 
-- **The rubric.** docs/RUBRIC.md, written or approved by the owner: criteria per track family, each with a few levels described in words. *Built 2026-12-27: draft rubric (version 0, pending the owner's approval), scoring types, strict decoder, grounding check, scoring request and the Mock page's estimate rows, with mocked tests. Not done: the owner's approval and targets, the live evaluation on M4's answers, and the MOCK on-screen checks.*
-- **Scoring.**
+- **The rubric.** docs/RUBRIC.md, written or approved by the owner: criteria per track family, each with a few levels described in words. *Partly done 2026-12-27 (`c47ddfa`): docs/RUBRIC.md is draft version 0, written by Claude Code and pending the owner's approval; `Rubric.swift` holds the same rubric, and `RubricTests` compares the two line for line. Not done: the owner's approval and targets, the live evaluation on M4's answers, and the MOCK on-screen checks.*
+- **Scoring.** *Done in code 2026-12-27 (`c47ddfa`), with mocked tests only (fixed model text, URLProtocol; 71 of 71 mutants caught). No model has scored an answer.*
   - Pure NexusIntelligence types for each criterion: a level, an evidence quote and one improvement.
   - A strict decoder, and a check that each quote really appears in the answer. A criterion without grounded evidence shows "Not scored", never a guessed level.
   - The scoring request carries the track's instructions and the rubric, leaves out earlier turns, and puts the answer in the user message as data.
-- **The Mock page** shows one row per criterion, its level in words, the evidence, and an "estimate" label. Cloud requests keep the existing consent and scope checks.
+- **The Mock page** shows one row per criterion, its level in words, the evidence, and an "estimate" label. Cloud requests keep the existing consent and scope checks. *Partly done 2026-12-27 (`c47ddfa`): the "Rubric estimate" card and its rows exist, and scoring goes through the existing engine and its consent and scope checks. Not seen on screen; its accessibility tree was read in process only.*
 - **Owner:** set the acceptance targets from the M4 baseline before the live evaluation, and decide whether numbers are shown.
 - **Done when:**
-  - Mocked tests cover malformed output, levels out of range and quotes that are not in the answer.
+  - Mocked tests cover malformed output, levels out of range and quotes that are not in the answer. *Met 2026-12-27 (`c47ddfa`, RubricDecoderTests).*
   - A live evaluation on M4's answers reports the share of outputs that parse, how well strong and weak answers are told apart, and planted flaws named against the baseline.
   - The MOCK on-screen checks pass on a rebuilt bundle.
 
@@ -138,7 +138,7 @@ Redaction is privacy-critical (CLAUDE.md). Its recorded figures cannot be rerun:
 - **The signing decision.**
   - On the signed path, run the DMG script with `NEXUS_DEVELOPER_ID` and `NEXUS_NOTARY_PROFILE`, and move the keys to the data-protection keychain with a migration that never replaces an existing key (STO-2, STO-1).
   - Otherwise, building from source is the trusted path, and the ad-hoc override steps are verified by a second person.
-- **The release candidate.** Build it in a clean checkout, check it against every M1 criterion, and claim-check its notes and the site. It is published only when the owner asks.
+- **The release candidate.** Build it in a clean checkout, check it against every M1 criterion, and claim-check its notes and the site. It is published only when the owner asks. *Partly done 2026-12-27 (`6e880c0`): `34a1b4d` was built in a clean clone (0 warnings; 859 tests, 17 skipped, 0 failures; a development DMG that passes `hdiutil verify`), launched from the mounted image, and checked against all 22 criteria and the pre-release floor (docs/releases/release-candidate-check-2026-12-27.md): 0 met, 8 partly met, 14 not met, and the floor not met. Not done: the claim check of the notes and the site. Nothing was published, tagged or signed.*
 - **Owner:**
   - a second Mac, or approval of the VM and its download;
   - the Gatekeeper override by hand;
@@ -376,7 +376,7 @@ The owner approved these criteria on 2026-12-12 ("Approve them"). Each criterion
      - and, with a model that fits that Mac's memory, a typed answer and a Mock review.
    - A launch in which only a window appears does not count. If macOS 14 is never run, the minimum is raised to the lowest version that passed.
    - *Checked by:* the run records in benchmarks/results/, compared with packaging/Info.plist.
-   - *Now:* not met. Only macOS 27.3, on one Mac (milestone M6).
+   - *Now:* not met (release-candidate check of `34a1b4d`, 2026-12-27). Only the development Mac, now on macOS 27.4, where the candidate was built and launched from a locally built image that macOS never quarantined, so Gatekeeper was not exercised. benchmarks/results/ holds no stranger's path, no macOS 14 run and no second Mac (milestone M6).
 4. **The stated requirements match what was tested.**
    - The release notes, README.md and site/ state the Mac memory and the model (with its digest) on which a typed answer and a Mock review were seen to work, and say plainly that smaller Macs and models are untested unless milestone M4 covers them.
    - Any CPU or swap figure the owner judges high is in the notes' Known issues, including the unexplained 30–40 % CPU seen once in full screen on another Space.
@@ -398,12 +398,12 @@ The owner approved these criteria on 2026-12-12 ("Approve them"). Each criterion
    - The opt-in live tests (Ollama and containers) pass once on that commit, or on one with no change to the code they test.
    - `bash scripts/test-runner.sh` and `scripts/benchmark-inference.sh --check` pass.
    - *Checked by:* the logs, recorded in HANDOVER.md and PROJECT_STATUS.md.
-   - *Now:* partly met. `46d2a97` built cleanly with 0 warnings and passed its suite, 353 tests. The live tests last passed on 2026-12-03 code.
+   - *Now:* partly met (release-candidate check, 2026-12-27). A clean clone of `34a1b4d` built with 0 warnings, and its full suite ran 859 tests, 17 skipped (all opt-in), 0 failures. The live Ollama and container tests last passed on 2026-12-03 code, and `bash scripts/test-runner.sh` and `scripts/benchmark-inference.sh --check` were not run for `34a1b4d`.
 7. **Redaction is measured.**
    - Milestone M2's benchmark runs on the release commit and its regression gate passes.
    - The held-out results and the known gaps are published as measured, in benchmarks/results/ and docs/CAPTURE.md.
    - *Checked by:* the benchmark's output for that commit.
-   - *Now:* partly met. The benchmark and its default-run gate are committed (`5d54708`) and pass. No held-out result exists, and no release commit has been measured.
+   - *Now:* partly met (release-candidate check, 2026-12-27). The benchmark and its default-run gate are committed (`5d54708`), and the gate passed in the full suite of a clean clone of the candidate `34a1b4d`, which is not yet a tagged release commit. No held-out result exists.
 
 **Privacy and safety**
 
@@ -413,7 +413,10 @@ The owner approved these criteria on 2026-12-12 ("Approve them"). Each criterion
      - For the first release, which has no earlier tag, the review covers the whole app at the release commit. Later releases cover the changes since the previous release's tag.
      - The review includes a search for the names the test misses (docs/THREAT_MODEL.md, Gaps), such as SkyLight's `SLSSetWindowSharingState` and names built at run time.
    - *Checked by:* the tests; the owner's review, recorded in HANDOVER.md; and two mutation checks on M3's capture protocol, each reverted afterwards: removing its consent guard makes a test fail, and, separately, removing its stop on withdrawal makes a test fail.
-   - *Now:* not met. Consent is enforced in the view (docs/THREAT_MODEL.md).
+   - *Now:* partly met (release-candidate check of `34a1b4d`, 2026-12-27).
+     - Since M3 (`f59b127`, 2026-12-19), `Workspace` enforces consent through an injected `CaptureService`, and docs/THREAT_MODEL.md says so. CaptureConsentTests has 10 mocked tests and 2 source checks; the source checks and ConcealmentPolicyTests (2 of 2) passed in the candidate's suite.
+     - HANDOVER.md records 11 of 13 guard mutants killed, one rejected by the compiler and one equivalent. Whether the two mutations named above were among them is unconfirmed.
+     - Not done: the owner's review for anything that hides the app, and the on-screen consent check.
 9. **Cloud is verified or labelled.**
    - Either one live call to a real OpenAI-compatible provider is recorded, with session consent and the per-source scope working as documented, or cloud is labelled "experimental, tested with mocks only" in the app, the release notes and the website.
    - *Checked by:* the live record, or the three labels.
@@ -422,9 +425,10 @@ The owner approved these criteria on 2026-12-12 ("Approve them"). Each criterion
     - PRIVACY.md and docs/THREAT_MODEL.md describe the release's behaviour.
     - Every "Gaps" entry in docs/THREAT_MODEL.md is either in the release notes' Known issues, or has a recorded reason why it does not affect users. An item that criterion 8, 9 or 12 resolves may leave the notes once that criterion is met.
     - *Checked by:* a claim check of the two documents against the code, and a match of each Gaps entry to a Known-issues line or a recorded reason.
-    - *Now:* not met.
-      - docs/THREAT_MODEL.md describes the code of 2026-12-08, and PRIVACY.md carries no date.
-      - The development notes list only the vault key (STO-2), the Ollama connection and the masking gaps. Other Gaps entries are missing, such as consent enforced only in the view, the answer panel's possible self-capture, and erase keeping the API keys.
+    - *Now:* not met (release-candidate check of `34a1b4d`, 2026-12-27).
+      - At the check, docs/THREAT_MODEL.md said it describes the code of 2026-12-08, though it changed on 2026-12-19 (`f59b127`). PRIVACY.md carries no date and last changed before M3. After the check, the threat model's Gaps entry on erase keeping the API keys was updated for "Delete everything" (`c00c202`), and its opening line now names both later updates and says it has not been claim-checked against later code.
+      - The development notes were written for `46d2a97` and list only the vault key (STO-2), the Ollama connection and the masking gaps. Gaps entries missing from them include erase keeping the API keys (STO-8), the answer panel's possible self-capture (PANEL.5), the lighter filter on transcripts and profiles, unfrozen OCR text, cloud consent read only when a request starts, and vault metadata leaks.
+      - No claim check of the two documents and no match of the Gaps entries has been done.
 11. **Security reports have a working channel.**
     - SECURITY.md matches the release:
       - it does not call the release a development build;
@@ -436,7 +440,7 @@ The owner approved these criteria on 2026-12-12 ("Approve them"). Each criterion
 12. **A full reset removes everything.**
     - Erasing removes everything the app stored, including the API keys and provider settings (STO-8, milestone M3), or the gap is stated in the notes.
     - *Checked by:* a test, and an on-screen check.
-    - *Now:* not met. Erase keeps the API keys and the settings.
+    - *Now:* partly met (release-candidate check of `34a1b4d`, 2026-12-27). "Delete everything" (`c00c202`, STO-8) asks first, then resets the provider and inference settings, deletes every stored API key and erases the vault. DeleteEverythingTests has 11 mocked tests; 12 of 13 mutants were caught, and the survivor is the real Keychain deletion, which no test touches. No on-screen check of it exists yet, and its name, wording and styling are provisional until the owner approves them.
 13. **Removing the app completely is documented.**
     - docs/INSTALLATION.md and the release notes tell the user to erase saved data first, then remove the app. They list what removing the app alone leaves behind, and how to remove each item:
       - the vault folder `~/Library/Application Support/dev.vineetbhatt.nexusai`;
@@ -469,7 +473,7 @@ The owner approved these criteria on 2026-12-12 ("Approve them"). Each criterion
     - The DMG is built in a clean checkout of the tagged commit: `SOURCE.txt` names it with no "uncommitted changes" note, and `hdiutil verify` passes.
     - The published SHA-256 matches a copy downloaded from the release.
     - *Checked by:* the build log, the mounted image, and `shasum -c` on the downloaded copy.
-    - *Now:* met for the `v1.0.0-dev.1` image, except the download check, because it is not published.
+    - *Now:* partly met for the candidate `34a1b4d` (release-candidate check, 2026-12-27). A clean clone built `NEXUS-AI-1.0.0-arm64-development.dmg` (SHA-256 `497b0332…`); its `SOURCE.txt` names `34a1b4d` with no "uncommitted changes" note, and `hdiutil verify` passes. No tag exists and nothing is published, so the download check has not run; `shasum -c` on a local copy does not count. The `v1.0.0-dev.1` image (`46d2a97`, SHA-256 `2b240e3b…`) is no longer the candidate.
 18. **Every public claim cites a record.**
     - The release notes, README.md and the website (site/) make no claim without a record.
     - A claim-check review, like those done for the website and the development notes, finds none unsupported.

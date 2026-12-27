@@ -1,6 +1,6 @@
 # Threat model
 
-This page describes the controls present in the code on 2026-12-08 and their known gaps. Bug IDs refer to HANDOVER.md. Code running as the user, the Mac itself, the Ollama service and the Docker daemon, VM and kernel are trusted.
+This page describes the controls present in the code on 2026-12-08 and their known gaps, with two later updates: the capture-consent entries for `f59b127` (2026-12-19) and the erase entry for `c00c202` (2026-12-20). It has not been claim-checked against later code. Bug IDs refer to HANDOVER.md. Code running as the user, the Mac itself, the Ollama service and the Docker daemon, VM and kernel are trusted.
 
 ## Microphone, system audio and windows
 
@@ -69,7 +69,7 @@ Risks: a key disclosed to a changed destination, excess context, or disclosure t
 - **Gaps:**
   - Consent and sharing permissions are read when a request starts. A later withdrawal stops the answer but cannot recall what was already sent (CRIT-1). The stop is covered by mocked tests only.
   - API keys are in the login keychain, which Time Machine backs up.
-  - Erasing saved data leaves the API keys and the provider settings in place.
+  - "Delete all saved sessions and profile…" erases saved data only and leaves the API keys and the provider settings in place. Since `c00c202` (STO-8, 2026-12-20), "Delete everything…" in Settings removes them too: after asking, it resets the provider and inference settings, deletes every stored API key and erases saved data. Only mocked tests cover it: no test deletes a real Keychain item, it has not been checked on screen, and its name and wording are provisional.
   - Third-party retention is beyond the app's control.
 
 ## Vault
