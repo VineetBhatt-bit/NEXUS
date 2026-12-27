@@ -10,14 +10,28 @@ struct MockReview: Identifiable {
     let feedback: String
 }
 
+/// One practice answer scored against the rubric (M5): what was asked and answered, and the
+/// decoded result. Provisional until the owner approves docs/RUBRIC.md.
+///
+/// The model's raw reply is not kept: it names levels for criteria whose quotes did not ground,
+/// and any score the decoder refused, and the page shows no level without a grounded quote.
+struct RubricReview: Identifiable {
+    let id = UUID()
+    let track: InterviewMode
+    let question: String
+    let response: String
+    let result: RubricResult
+}
+
 /// The Mock studio's practice round: the track, the current question, the user's reply,
-/// and the reviews collected this session.
+/// and the reviews and rubric scores collected this session.
 @MainActor
 final class MockInterview: ObservableObject {
     @Published var topic: InterviewMode = .technical
     @Published var index = 0
     @Published var reply = ""
     @Published private(set) var reviews = [MockReview]()
+    @Published private(set) var rubricReviews = [RubricReview]()
 
     /// The current question for the chosen track. Questions repeat after the last one.
     var question: String {
@@ -43,11 +57,30 @@ final class MockInterview: ObservableObject {
         }
     }
 
-    /// End of session: clear the reply and the reviews, and start again from the first
-    /// question. The chosen track is kept.
+    /// What "Score against the rubric" asks about: the current track, question and reply (M5).
+    var scoringRequest: RubricScoringRequest {
+        RubricScoringRequest(track: topic, question: question, answer: reply)
+    }
+
+    /// Returns a closure that decodes the model's reply against the rubric and records it (M5). The
+    /// track, question and reply are captured now, as `reviewRecorder` captures them, so the quotes
+    /// are checked against the answer that was sent, whatever is edited while the reply streams.
+    func rubricRecorder() -> @MainActor (String) -> Void {
+        let request = scoringRequest
+        return { [weak self] output in
+            let result = RubricDecoder.decode(output, for: request)
+            let review = RubricReview(track: request.track, question: request.question, response: request.answer,
+                                      result: result)
+            self?.rubricReviews.append(review)
+        }
+    }
+
+    /// End of session: clear the reply, the reviews and the rubric scores, and start again from
+    /// the first question. The chosen track is kept.
     func reset() {
         reply = ""
         reviews = []
+        rubricReviews = []
         index = 0
     }
 

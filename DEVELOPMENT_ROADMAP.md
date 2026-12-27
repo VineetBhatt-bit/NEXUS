@@ -114,7 +114,7 @@ Redaction is privacy-critical (CLAUDE.md). Its recorded figures cannot be rerun:
 
 ### M5. Rubric-scored practice feedback, grounded in the student's own words (effort L)
 
-- **The rubric.** docs/RUBRIC.md, written or approved by the owner: criteria per track family, each with a few levels described in words.
+- **The rubric.** docs/RUBRIC.md, written or approved by the owner: criteria per track family, each with a few levels described in words. *Built 2026-12-27: draft rubric (version 0, pending the owner's approval), scoring types, strict decoder, grounding check, scoring request and the Mock page's estimate rows, with mocked tests. Not done: the owner's approval and targets, the live evaluation on M4's answers, and the MOCK on-screen checks.*
 - **Scoring.**
   - Pure NexusIntelligence types for each criterion: a level, an evidence quote and one improvement.
   - A strict decoder, and a check that each quote really appears in the answer. A criterion without grounded evidence shows "Not scored", never a guessed level.

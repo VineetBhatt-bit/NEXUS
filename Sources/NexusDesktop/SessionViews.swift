@@ -914,14 +914,26 @@ struct MockPanel: View {
 
             PromptEditor(label: "Your response", text: $studio.candidate, height: 116)
 
-            HStack(spacing: 12) {
+            // Three buttons do not fit one row in the narrowest window, so the row wraps (M5).
+            SessionWrapLayout(spacing: 12, rowSpacing: 8) {
                 Button {
                     studio.ask(studio.mockReviewPrompt, as: .mock, page: .mock)
                 } label: {
                     Label("Review my response", systemImage: "sparkles")
                 }
                 .primaryActionButton()
-                .disabled(studio.busy || studio.candidate.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .disabled(studio.busy || replyIsBlank)
+
+                // Provisional (M5): the button's name and every word of the rubric estimate below wait
+                // for the owner's approval, with docs/RUBRIC.md. It is opt-in and leaves the review above
+                // unchanged.
+                Button {
+                    studio.scoreMockAnswer()
+                } label: {
+                    Label("Score against the rubric", systemImage: "checklist")
+                }
+                .secondaryActionButton()
+                .disabled(studio.busy || replyIsBlank)
 
                 Button("Next question") {
                     studio.mockIndex += 1
@@ -932,7 +944,12 @@ struct MockPanel: View {
             }
         }
 
-        ResponsePanel(origin: .mock)
+        // A rubric score's text is the model's raw reply; the estimate card shows what it means.
+        if !studio.runScoresRubric {
+            ResponsePanel(origin: .mock)
+        }
+
+        RubricEstimateCard()
 
         if !studio.mockReviews.isEmpty {
             Card("Practice report") {
@@ -956,6 +973,10 @@ struct MockPanel: View {
         }
     }
 
+    private var replyIsBlank: Bool {
+        studio.candidate.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     private var trackPicker: some View {
         Picker("Interview track", selection: $studio.mockTopic) {
             ForEach(InterviewMode.allCases.filter { $0 != .mock && $0 != .live }) {
@@ -973,6 +994,133 @@ struct MockPanel: View {
             .padding(.horizontal, 10)
             .padding(.vertical, 4)
             .pillBackground()
+    }
+}
+
+// MARK: - Rubric estimate
+
+/// The rubric scores of this session's practice answers, newest first (M5). One row per criterion:
+/// its name, its level in words with an "Estimate" label, the quote from the answer and one
+/// improvement; or "Not scored" and why. Model text is shown verbatim as plain text, never as
+/// Markdown, and no number is shown.
+///
+/// Provisional: the card's title and words, the "Estimate" label and showing words without numbers
+/// wait for the owner's approval of docs/RUBRIC.md and the owner's decision on numbers.
+struct RubricEstimateCard: View {
+    @EnvironmentObject var studio: Workspace
+
+    private var scoring: Bool {
+        studio.busy && studio.runKind == .mock && studio.runScoresRubric
+    }
+
+    var body: some View {
+        if scoring || !studio.mockRubricReviews.isEmpty {
+            Card("Rubric estimate") {
+                Text("Each level is the model's estimate, shown only when it quotes your own words.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                if scoring {
+                    GeneratingIndicator(text: studio.route.isEmpty ? "Scoring against the rubric…" : studio.route)
+                }
+                ForEach(studio.mockRubricReviews.reversed()) { review in
+                    RubricReviewView(review: review)
+                }
+            }
+        }
+    }
+}
+
+/// One scored answer: its question, then its rows, or why nothing was scored.
+struct RubricReviewView: View {
+    let review: RubricReview
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HairlineDivider()
+            Text(verbatim: review.question)
+                .font(.callout.weight(.medium))
+                .fixedSize(horizontal: false, vertical: true)
+            Text(verbatim: "Track: " + review.track.rawValue + ". Rubric: " + RubricFamily(track: review.track).name
+                    + ", draft.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            switch review.result {
+            case .scored(let rows):
+                ForEach(rows) { row in
+                    RubricCriterionRow(row: row)
+                }
+            case .notScored(let problem):
+                RubricNotScoredRow(name: "Whole answer", reason: problem.explanation)
+            }
+            // The model's raw reply is never shown: it names levels for criteria whose quotes did not
+            // ground, and any score the decoder refused (CLAUDE.md, "Practice rubric").
+        }
+    }
+}
+
+/// One criterion: a level in words with its evidence and improvement, or "Not scored" and why.
+struct RubricCriterionRow: View {
+    let row: CriterionResult
+
+    var body: some View {
+        switch row.outcome {
+        case .scored(let score):
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(verbatim: row.criterion.name)
+                        .font(.callout.weight(.semibold))
+                    Spacer(minLength: 8)
+                    Text(verbatim: score.level.name)
+                        .font(.callout.weight(.medium))
+                    Text("Estimate")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 2)
+                        .pillBackground()
+                }
+                Text(verbatim: "\u{201C}" + score.evidence + "\u{201D}")
+                    .italic()
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(verbatim: score.improvement)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .wellBackground(cornerRadius: 10)
+            .textSelection(.enabled)
+            .accessibilityElement(children: .combine)
+        case .notScored(let problem):
+            RubricNotScoredRow(name: row.criterion.name, reason: problem.explanation)
+        }
+    }
+}
+
+/// A row that shows no level: "Not scored" and the reason.
+struct RubricNotScoredRow: View {
+    let name: String
+    let reason: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(verbatim: name)
+                    .font(.callout.weight(.semibold))
+                Spacer(minLength: 8)
+                Text("Not scored")
+                    .font(.callout.weight(.medium))
+                    .foregroundStyle(.secondary)
+            }
+            Text(verbatim: reason)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .wellBackground(cornerRadius: 10)
+        .accessibilityElement(children: .combine)
     }
 }
 

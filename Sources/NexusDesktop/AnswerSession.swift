@@ -24,6 +24,10 @@ struct AnswerRequest {
     let configuration: InferenceConfiguration
     /// Called with the finished answer, for example to record a mock-interview review.
     var onAnswer: (@MainActor (String) -> Void)?
+    /// Set for a rubric score of a practice answer (M5). The request is then built from it alone,
+    /// with no earlier turn, and its reply is given only to `onAnswer`: it is not a turn of the
+    /// conversation, an entry of this session's answers, or saved.
+    var scoring: RubricScoringRequest?
 }
 
 /// Streams answers, keeps this session's turns, and saves completed answers.
@@ -39,6 +43,9 @@ final class AnswerSession: ObservableObject {
     @Published private(set) var failures = 0
     @Published private(set) var requests = 0
     @Published private(set) var runKind: Page = .live
+    /// The latest run scores a practice answer against the rubric (M5), so its text is the model's
+    /// raw reply, which the Mock page does not show as a response.
+    @Published private(set) var runScoresRubric = false
 
     private let engine: AnswerEngine
     private let saved: SavedData
@@ -73,19 +80,26 @@ final class AnswerSession: ObservableObject {
 
     func ask(_ input: AnswerRequest) {
         guard !busy, !input.prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        // The page's own switches decide what context travels with the request (DESK-6).
-        let request = RequestBuilder.request(
-            question: input.prompt,
-            mode: input.mode,
-            language: input.language,
-            origin: input.origin,
-            conversation: conversation,
-            live: input.attachments
-        )
+        // The page's own switches decide what context travels with the request (DESK-6). A rubric
+        // score is built from its scoring request alone, never from the conversation (M5).
+        let request: InterviewRequest
+        if let scoring = input.scoring {
+            request = RequestBuilder.scoringRequest(scoring)
+        } else {
+            request = RequestBuilder.request(
+                question: input.prompt,
+                mode: input.mode,
+                language: input.language,
+                origin: input.origin,
+                conversation: conversation,
+                live: input.attachments
+            )
+        }
         let run = UUID()
         serial = run
         busy = true
         runKind = input.page
+        runScoresRubric = input.scoring != nil
         let settings = input.configuration
         cloudBound = settings.mode != .local && settings.cloudConsent ? settings : nil
         answer = ""
@@ -132,6 +146,13 @@ final class AnswerSession: ObservableObject {
             return
         }
         guard serial == run else { return }
+        if let scoring = input.scoring {
+            // A rubric score is the model's reply in the rubric's format, not an answer: it never
+            // becomes an earlier turn, a session entry or a saved answer (M5).
+            input.onAnswer?(answer)
+            report(Self.scoringReport(RubricDecoder.decode(answer, for: scoring)))
+            return
+        }
 
         let elapsed = (ProcessInfo.processInfo.systemUptime - start) * 1000
         // A spoken answer is recorded under the question the user reviewed (already redacted),
@@ -167,6 +188,22 @@ final class AnswerSession: ObservableObject {
         if serial == run {
             report(saveProblem ?? "Generated response")
         }
+    }
+
+    /// The status line after a rubric score (M5). It says "Scored" only when at least one criterion
+    /// shows a level, so it never contradicts the card. It decodes the reply as the Mock page's
+    /// recorder does, against the same scoring request, and adds no number.
+    static func scoringReport(_ result: RubricResult) -> String {
+        guard case .scored(let rows) = result else {
+            return "Not scored: the model's reply was not in the expected format"
+        }
+        let anyLevel = rows.contains { row in
+            if case .scored = row.outcome {
+                return true
+            }
+            return false
+        }
+        return anyLevel ? "Scored against the rubric" : "Not scored: no criterion could be shown with a level"
     }
 
     private func receive(_ event: InferenceEvent, run: UUID, progress: RunProgress, start: Double) {
@@ -243,6 +280,7 @@ final class AnswerSession: ObservableObject {
         cancel()
         answer = ""
         route = ""
+        runScoresRubric = false
         current = []
         conversation = []
     }

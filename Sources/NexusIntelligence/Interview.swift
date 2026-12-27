@@ -81,9 +81,13 @@ public struct InterviewRequest: Sendable {
     public var spokenQuestion: String
     /// User-reviewed JPEG bytes. Capture sources never feed this automatically.
     public var image: Data?
+    /// Set for a rubric score of a practice answer (M5). The prompt is then built from it alone: the
+    /// app's scoring instructions, and the question and answer as data. `question` only marks it.
+    public var scoring: RubricScoringRequest?
     public init(question: String, mode: InterviewMode = .technical, language: String = "Python",
                 history: [InterviewTurn] = [], resume: String = "", screen: String = "",
-                image: Data? = nil, transcript: String = "", spokenQuestion: String = "") {
+                image: Data? = nil, transcript: String = "", spokenQuestion: String = "",
+                scoring: RubricScoringRequest? = nil) {
         self.question = question
         self.mode = mode
         self.language = language
@@ -93,6 +97,7 @@ public struct InterviewRequest: Sendable {
         self.image = image
         self.transcript = transcript
         self.spokenQuestion = spokenQuestion
+        self.scoring = scoring
     }
 }
 
@@ -335,6 +340,11 @@ struct ModelRecord: Decodable {
 enum Difficulty {
     case quick, deep, coding
     static func classify(_ request: InterviewRequest) -> Difficulty {
+        // Scoring against the rubric is the hardest instruction to follow exactly (M5), so it takes
+        // the deep route: the largest local model unless a preferred one is set.
+        if request.scoring != nil {
+            return .deep
+        }
         // A spoken request's question field is the app's own text, so the reviewed spoken question
         // is classified instead. It only picks a local model; it never becomes an instruction. A
         // typed request is classified exactly as before.
@@ -487,6 +497,9 @@ enum Prompt {
     /// `TokenEstimate`. Cloud requests pass nil.
     static func build(_ request: InterviewRequest, cloudScope: Set<ContextSource>?,
                       tokenBudget: Int? = nil) throws -> Built {
+        if let scoring = request.scoring {
+            return try buildScoring(request, scoring, tokenBudget: tokenBudget)
+        }
         let question = request.question.trimmingCharacters(in: .whitespacesAndNewlines)
         let carriesScreen = !request.screen.isEmpty && (cloudScope?.contains(.screen) ?? true)
         let carriesImage = request.image != nil && (cloudScope?.contains(.image) ?? true)

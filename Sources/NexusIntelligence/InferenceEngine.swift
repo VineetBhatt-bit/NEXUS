@@ -124,8 +124,15 @@ public actor InferenceEngine {
         let label = "\(host) · \(configuration.cloudModel)" + Self.withheldNote(built.withheldTurns)
         do {
             try await exchange(url: url, body: body, modelLabel: label, sources: built.sources, format: .cloud,
-                               key: key, cacheEnabled: configuration.cacheEnabled, onEvent: onEvent)
+                               key: key, cacheEnabled: Self.usesCache(request, configuration), onEvent: onEvent)
         } catch let error as Partial { throw error.cause }
+    }
+
+    /// Whether a reply may come from, and go into, the answer cache. A rubric score never does (M5):
+    /// a reply the decoder rejected would otherwise come back unchanged each time the user scored the
+    /// same answer again, and repeated scores of one answer would not be independent.
+    static func usesCache(_ request: InterviewRequest, _ configuration: InferenceConfiguration) -> Bool {
+        configuration.cacheEnabled && request.scoring == nil
     }
 
     /// The route label's note on earlier turns a cloud request left out, plain or fallback (DATA-8).
@@ -186,12 +193,12 @@ public actor InferenceEngine {
         let label = Self.localRoutePrefix + model.name + (built.transcriptShortened ? " · transcript shortened" : "")
         do {
             try await exchange(url: url, body: body, modelLabel: label, sources: built.sources, format: .ollama,
-                               key: "", cacheEnabled: configuration.cacheEnabled, onEvent: onEvent)
+                               key: "", cacheEnabled: Self.usesCache(request, configuration), onEvent: onEvent)
         } catch let error as URLError where [.networkConnectionLost, .timedOut].contains(error.code) {
             // Retry a local transient failure only before the first answer token.
             try await Task.sleep(nanoseconds: 200_000_000)
             try await exchange(url: url, body: body, modelLabel: label, sources: built.sources, format: .ollama,
-                               key: "", cacheEnabled: configuration.cacheEnabled, onEvent: onEvent)
+                               key: "", cacheEnabled: Self.usesCache(request, configuration), onEvent: onEvent)
         }
     }
 

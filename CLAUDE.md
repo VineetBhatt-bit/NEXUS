@@ -68,6 +68,7 @@ Library modules must stay free of UI code.
   - Every change needs `RedactionTests` cases in both directions: secrets that must be hidden, and ordinary code that must stay unchanged.
   - Fake tokens in tests are assembled by string concatenation, so secret scanners do not flag them.
   - Check a change against an adversarial probe before trusting it. The first CAP-1 fix passed its own tests but leaked and damaged code on independent probes.
+- **Practice rubric** (M5): docs/RUBRIC.md and `Sources/NexusIntelligence/Rubric.swift` hold the same rubric. Change both in one commit; `RubricTests` compares them line for line. A model's scoring reply is untrusted: read it only through `RubricDecoder`, and never show a level without a grounded quote.
 
 ## Hard rules
 

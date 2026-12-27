@@ -56,6 +56,13 @@ public enum RequestBuilder {
     /// Earlier turns from the same page passed to the prompt builder, which keeps the last 4.
     public static let historyLimit = 6
 
+    /// The request for a rubric score of a practice answer (M5). It is built from the scoring
+    /// request alone: it takes no conversation, so it can carry no earlier turn, and no attachment.
+    /// Its mode is the practised track, and its question only marks it (`RubricPrompt.requestLabel`).
+    public static func scoringRequest(_ scoring: RubricScoringRequest) -> InterviewRequest {
+        InterviewRequest(question: RubricPrompt.requestLabel, mode: scoring.track, scoring: scoring)
+    }
+
     public static func request(
         question: String,
         mode: InterviewMode,

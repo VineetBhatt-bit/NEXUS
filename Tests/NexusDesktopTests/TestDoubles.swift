@@ -241,6 +241,8 @@ final class GatedStore: SessionStore {
 /// can be set, or made to fail.
 actor FakeEngine: AnswerEngine {
     private(set) var requests: [InterviewRequest] = []
+    /// The settings each request came with, in the same order as `requests`.
+    private(set) var configurations: [InferenceConfiguration] = []
     private(set) var cacheClears = 0
     private(set) var inventoryCalls = 0
     private var reply = "fake answer"
@@ -287,6 +289,7 @@ actor FakeEngine: AnswerEngine {
     func answer(_ request: InterviewRequest, configuration: InferenceConfiguration,
                 onEvent: @escaping InferenceEngine.EventHandler) async throws {
         requests.append(request)
+        configurations.append(configuration)
         if let failure {
             throw failure
         }

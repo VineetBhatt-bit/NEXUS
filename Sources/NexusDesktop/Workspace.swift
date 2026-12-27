@@ -229,6 +229,9 @@ final class Workspace: ObservableObject {
         set { mock.reply = newValue }
     }
     var mockReviews: [MockReview] { mock.reviews }
+    var mockRubricReviews: [RubricReview] { mock.rubricReviews }
+    /// The latest run scores a practice answer against the rubric (M5).
+    var runScoresRubric: Bool { answers.runScoresRubric }
     var mockQuestion: String { mock.question }
     var mockReviewPrompt: String { mock.reviewPrompt }
     var config: InferenceConfiguration {
@@ -557,6 +560,29 @@ final class Workspace: ObservableObject {
         answers.ask(request)
     }
 
+    /// "Score against the rubric" on the Mock page (M5; provisional, like docs/RUBRIC.md). Scores the
+    /// current reply to the current question with the track's rubric. It goes the way every answer
+    /// goes, through `AnswerSession` and the engine, so a cloud request needs the session's cloud
+    /// consent and is checked against the sharing switches as any other. The request carries no
+    /// earlier turn, and the reply becomes a rubric review, never a turn or a saved answer.
+    func scoreMockAnswer() {
+        guard !answers.busy, !mock.reply.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return
+        }
+        var request = AnswerRequest(
+            prompt: RubricPrompt.requestLabel,
+            mode: mock.topic,
+            origin: .mock,
+            page: .mock,
+            language: language.displayName,
+            attachments: LiveAttachments(),
+            configuration: config
+        )
+        request.scoring = mock.scoringRequest
+        request.onAnswer = mock.rubricRecorder()
+        answers.ask(request)
+    }
+
     func cancelAnswer() {
         answers.cancel()
     }
@@ -577,7 +603,8 @@ final class Workspace: ObservableObject {
         SessionWork(question: question, answer: answers.answer, answering: answers.busy,
                     turns: answers.current.count, problem: coding.problem, code: coding.draftCode,
                     cases: coding.caseRows, checking: coding.checking, hasReport: coding.report != nil,
-                    reply: mock.reply, reviews: mock.reviews.count, transcript: capture.transcript,
+                    reply: mock.reply, reviews: mock.reviews.count + mock.rubricReviews.count,
+                    transcript: capture.transcript,
                     reviewing: spokenReview != nil)
     }
 
