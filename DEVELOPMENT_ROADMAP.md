@@ -366,7 +366,7 @@ The owner approved these criteria on 2026-12-12 ("Approve them"). Each criterion
      - or, for an unconfirmed report, investigated and then closed or fixed.
    - No open defect may let capture start without consent, lose saved data or make it unreadable, or send data to a cloud provider without session consent or outside the per-source scope the user allowed.
    - *Checked by:* reading the table against those sources and the fix commits.
-   - *Now:* partly met. Since 2026-12-27 the HANDOVER.md table holds every defect from these sources (97 rows: 56 open, 22 partly fixed, 19 unconfirmed), each with a severity and a proposed decision. The owner has not confirmed the decisions, and no regression test has been checked against its parent commit.
+   - *Now:* partly met. Since 2026-12-27 the HANDOVER.md table holds every defect from these sources (98 rows: 57 open, 22 partly fixed, 19 unconfirmed), each with a severity and a proposed decision. The owner has not confirmed the decisions, and no regression test has been checked against its parent commit.
 3. **It has run beyond the development Mac.**
    - The declared minimum macOS (`LSMinimumSystemVersion`, now 14.0), and at least one Mac other than the development Mac, each have a recorded pass of milestone M6's stranger's path, in a fresh standard account:
      - the image downloaded, so that macOS quarantines it, and its checksum verified;
