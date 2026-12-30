@@ -131,3 +131,4 @@ Copyright (c) 2026 Vineet Bhatt.
 | 2026-12-30 | Owner asked to complete the project | Claude Code: live Ollama and model health runs on the refactored code, recorded | `0d26317` |
 | 2026-12-30 | Owner asked to complete the project | Claude Code (Opus fixes, Sonnet verification): second-batch review findings, including a cubic and a quadratic path on untrusted text | `01caf87` |
 | 2026-12-30 | Owner asked to complete the project; percentages are a judgement he may change | Claude Code (Opus update, Sonnet fact-check): status re-audit after the second batch; a recorded time corrected | `ccf1e82` |
+| 2026-12-30 | Owner asked to complete the project | Claude Code (Opus build, Sonnet review): chat-template marker neutralisation in untrusted evidence | `062a2a3` |
