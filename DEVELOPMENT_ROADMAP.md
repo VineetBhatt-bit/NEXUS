@@ -2,7 +2,7 @@
 
 Copyright (c) 2026 Vineet Bhatt.
 
-Last revised: 2026-12-27.
+Last revised: 2026-12-30.
 
 The roadmap follows the owner's phase plan (phases 0–12), adapted to the code that exists. Defect IDs refer to [PROJECT_AUDIT.md](PROJECT_AUDIT.md). Every phase ends with tests passing, [PROJECT_STATUS.md](PROJECT_STATUS.md) and [HANDOVER.md](HANDOVER.md) updated, and a commit.
 
@@ -350,8 +350,10 @@ The owner approved these criteria on 2026-12-12 ("Approve them"). Each criterion
      - for each named commit, `git log --oneline <that commit>..<release commit> -- Sources packaging Package.swift scripts/build-app.sh scripts/make-icon.swift scripts/swift.sh assets LICENSE COPYRIGHT NOTICE THIRD_PARTY_LICENSES.md PRIVACY.md` prints nothing.
      - These are the files `scripts/build-app.sh` builds the bundle from. Add any new input to the list.
    - *Now:* not met.
-     - 29 of the 36 checks are blank: 19 from before 2026-12-12 and the 10 added that day (milestone M1).
+     - 41 of the 48 checks are blank (`grep -c` prints 41 on 2026-12-30): 19 from before 2026-12-12, the 10 added that day (milestone M1), and the 12 of Parts 9 to 12 added on 2026-12-30 (`dabb8e7`: STO-8.1–3, RUBRIC.1–3, A11Y.1–4, CONTRAST.1–2).
      - The 7 ticked passes (DESK-24.1–5 and 7, and DESK-R1.1, 2026-12-04 to 2026-12-08) do not count either. App code has changed since, including the redesign, so they must be repeated on the release bundle.
+     - No check names DESK-25, the model names on the Dashboard and sidebar, the experimental-cloud notice or About's version yet; an agent writes them.
+     - Left: the owner runs every check on the release bundle, or records a deferral for each; an agent then re-runs the two commands.
 2. **Every known defect has a decision.**
    - First, collect every open defect into the HANDOVER.md "Known bugs" table, so that one table is the source of truth. That means:
      - its present rows;
@@ -389,7 +391,11 @@ The owner approved these criteria on 2026-12-12 ("Approve them"). Each criterion
      - "Delete saved data" and its confirmation.
    - Text and control contrast in those views is measured, not estimated, in Light, Dark and Increase Contrast, and recorded in benchmarks/results/. Any pair below WCAG 2.1 AA is fixed or listed in the notes.
    - *Checked by:* on-screen checks of those controls, and the recorded measurements.
-   - *Now:* not met. The keyboard and VoiceOver checks cover the review card, the answer panel and the Mock studio only. The secondary text contrast is an estimate, about 3.9:1 in Light (HANDOVER.md).
+   - *Now:* not met. Nothing has been checked on screen or measured.
+     - Since 2026-12-30 (`dabb8e7`) docs/ON_SCREEN_CHECKS.md has the checks this criterion asks for: Part 11 (A11Y.1–4: the capture controls and capture status, the cloud consent and sharing switches, and the two delete buttons, declined only, with the keyboard and VoiceOver), STO-8.3 (confirming "Delete everything" that way, in a temporary account) and Part 12 (CONTRAST.1–2: a Digital Color Meter procedure for Light, Dark and Increase Contrast, with results going to `benchmarks/results/<date>-contrast.md`). Earlier checks cover the review card, the answer panel and the Mock studio. All are blank.
+     - No contrast is measured. The secondary text's 3.9:1 in Light is still an estimate (POLISH-1 in HANDOVER.md).
+     - Part 12 was written against `e275f92`, so its pairs leave out the experimental-cloud notice that `1192c49` put beside the cloud consent switch.
+     - Left: an agent adds the notice to Part 12's pairs; the owner runs Parts 11 and 12 and STO-8.3, and decides the secondary text colour; an agent fixes, or lists in the notes, every pair below AA.
 
 **Build and tests**
 
@@ -420,15 +426,20 @@ The owner approved these criteria on 2026-12-12 ("Approve them"). Each criterion
 9. **Cloud is verified or labelled.**
    - Either one live call to a real OpenAI-compatible provider is recorded, with session consent and the per-source scope working as documented, or cloud is labelled "experimental, tested with mocks only" in the app, the release notes and the website.
    - *Checked by:* the live record, or the three labels.
-   - *Now:* not met. Cloud is tested with mocks only.
+   - *Now:* partly met. No live call is recorded (CLOUD-LIVE), so this rests on the labels, which are drafts.
+     - The app (`1192c49`, 2026-12-30): the Cloud provider card, and the cloud consent controls on the Hybrid and Cloud routes, say "Experimental: tested with mocks only, never with a real provider." The wording is provisional. ReleaseLabelTests checks it in an offscreen accessibility tree (mocked). Nobody has looked at it on screen, and no on-screen check names it.
+     - The website: site/index.html calls cloud providers "experimental, tested with mocks only" (`5fa6d15`), marked by an HTML comment as a draft pending the owner's approval. It is not published: `gh-pages` is unchanged. README.md and PRIVACY.md carry the same marked draft.
+     - The release notes: not labelled. docs/releases/v1.0.0-dev.1.md says only "tested with mocks only", and no notes exist for a later candidate.
+     - Left: the owner approves the wording or supplies a test key for one recorded live call, and approves republishing the site; an agent puts the label in the release's notes; the owner looks at the app's label on screen.
 10. **The privacy documents match the release.**
     - PRIVACY.md and docs/THREAT_MODEL.md describe the release's behaviour.
     - Every "Gaps" entry in docs/THREAT_MODEL.md is either in the release notes' Known issues, or has a recorded reason why it does not affect users. An item that criterion 8, 9 or 12 resolves may leave the notes once that criterion is met.
     - *Checked by:* a claim check of the two documents against the code, and a match of each Gaps entry to a Known-issues line or a recorded reason.
-    - *Now:* not met (release-candidate check of `34a1b4d`, 2026-12-27).
-      - At the check, docs/THREAT_MODEL.md said it describes the code of 2026-12-08, though it changed on 2026-12-19 (`f59b127`). PRIVACY.md carries no date and last changed before M3. After the check, the threat model's Gaps entry on erase keeping the API keys was updated for "Delete everything" (`c00c202`), and its opening line now names both later updates and says it has not been claim-checked against later code.
-      - The development notes were written for `46d2a97` and list only the vault key (STO-2), the Ollama connection and the masking gaps. Gaps entries missing from them include erase keeping the API keys (STO-8), the answer panel's possible self-capture (PANEL.5), the lighter filter on transcripts and profiles, unfrozen OCR text, cloud consent read only when a request starts, and vault metadata leaks.
-      - No claim check of the two documents and no match of the Gaps entries has been done.
+    - *Now:* partly met. The claim check is done; the Gaps match is not.
+      - On 2026-12-30 (`5fa6d15`) docs/THREAT_MODEL.md (90 claims) and PRIVACY.md (41 claims) were checked sentence by sentence against the code at `e275f92` and the project's records. The one exception is the screen-text rules in `ScreenPrivacy.swift`, which agents do not read; claims about them were checked against their call sites, the tests, docs/CAPTURE.md and the benchmark results. Vague or out-of-date claims were rewritten, and "Delete everything" moved under Controls. PANEL.5, unfrozen OCR text, consent read when a request starts, vault metadata, CLOUD-LIVE and OCR-LEAK are now explicit gaps, and the lighter filter's coverage is stated exactly. Both documents are dated 2026-12-30 and state the exception. A Sonnet review spot-checked about 25 claims and found no defect. The claim log is in the git-ignored `.claude/worktrees/criteria/claims-log.md`, so it exists only on the development Mac.
+      - Not done: the match of each Gaps entry to a Known-issues line or a recorded reason. No notes exist for a new candidate, and the `46d2a97` notes list only the vault key (STO-2), the Ollama connection and the masking gaps.
+      - The check covers the code at `e275f92`. Code changed since, starting with `1192c49` and `35f8466`, and any change before the release commit must be checked again.
+      - Left: an agent writes the candidate's notes with the Gaps match and re-checks both documents on the release commit; the owner confirms each recorded reason.
 11. **Security reports have a working channel.**
     - SECURITY.md matches the release:
       - it does not call the release a development build;
@@ -440,7 +451,12 @@ The owner approved these criteria on 2026-12-12 ("Approve them"). Each criterion
 12. **A full reset removes everything.**
     - Erasing removes everything the app stored, including the API keys and provider settings (STO-8, milestone M3), or the gap is stated in the notes.
     - *Checked by:* a test, and an on-screen check.
-    - *Now:* partly met (release-candidate check of `34a1b4d`, 2026-12-27). "Delete everything" (`c00c202`, STO-8) asks first, then resets the provider and inference settings, deletes every stored API key and erases the vault. DeleteEverythingTests has 11 mocked tests; 12 of 13 mutants were caught, and the survivor is the real Keychain deletion, which no test touches. No on-screen check of it exists yet, and its name, wording and styling are provisional until the owner approves them.
+    - *Now:* partly met. The tests are done; the on-screen check is written but not run.
+      - "Delete everything" (`c00c202`, STO-8) asks first, then resets the provider and inference settings, deletes every stored API key and erases the vault. DeleteEverythingTests has 11 mocked tests, which caught 12 of 13 mutants; the survivor was the real Keychain deletion.
+      - Since 2026-12-30 (`35f8466`) that deletion has a real test. CredentialsKeychainTests (2 tests, opt-in with `NEXUS_KEYCHAIN_LIVE=1`) runs `Credentials.deleteAllAPIKeys(service:)`, the code the app's `deleteAllAPIKeys()` calls, against the login keychain under throwaway service names. It passed once, with no prompt, and caught 3 live mutants. Default runs skip it, and it has not been rerun since.
+      - docs/ON_SCREEN_CHECKS.md Part 9 (STO-8.1–3, `dabb8e7`) is the on-screen check, to be run in a temporary account. All three checks are blank.
+      - The name, the question's wording and the button styling are provisional.
+      - Left: the owner approves the name, wording and styling, then runs STO-8.1–3 in a temporary account.
 13. **Removing the app completely is documented.**
     - docs/INSTALLATION.md and the release notes tell the user to erase saved data first, then remove the app. They list what removing the app alone leaves behind, and how to remove each item:
       - the vault folder `~/Library/Application Support/dev.vineetbhatt.nexusai`;
@@ -449,13 +465,22 @@ The owner approved these criteria on 2026-12-12 ("Approve them"). Each criterion
       - the macOS microphone, speech and screen permissions;
       - and, if the verifier was used, `~/Library/Application Support/NEXUS AI Verifier`, the `nexus-verifier` images and the Colima `nexus` profile.
     - *Checked by:* following the steps in a temporary account, then confirming that none of the items remains.
-    - *Now:* not met. Nothing documents removal.
+    - *Now:* partly met. The steps are written but have not been followed, and the release notes don't have them yet.
+      - docs/INSTALLATION.md, "Removing NEXUS AI completely" (`dabb8e7`, 2026-12-30), tells the user to erase first and then remove the app. It lists what removing the app alone leaves and how to remove each item: the vault folder and its journal files; the Keychain service `dev.vineetbhatt.nexusai` and its accounts; the preferences domain and its nine keys; the privacy permissions, with `tccutil`; the verifier folder, the images and the Colima `nexus` profile. It also says what stays with Ollama and in backups.
+      - It was written from the code at `e275f92`, and a Sonnet review checked every path, key, service and label against the code. No command in it was run, and it has not been followed in a temporary account.
+      - Left: the owner follows the steps in a temporary account and confirms that nothing remains, recorded in HANDOVER.md (ON_SCREEN_CHECKS.md Part 9 suggests the same account as STO-8.1–3); an agent puts the steps, or a pointer to them, in the release's notes.
 14. **Upgrading keeps the user's data.**
     - The release opens data written by the previous build: the published `v1.0.0-dev.1`, or else the newest development bundle that was really installed.
     - In a temporary account, saved history, a saved profile and an API key created with that build stay readable after installing the release. Every Keychain or permission dialog the upgrade shows is recorded word for word in the notes.
     - **If the vault format changes**, the release records a format version (STO-5) and migrates. On the signed path, the key migration (STO-2) is tested the same way and never overwrites an existing key.
     - *Checked by:* a test that opens a vault fixture written by the previous build's code (labelled as a fixture test, not an end-to-end check), and an on-screen record of the upgrade.
-    - *Now:* not met. The vault has no format version (STO-5), no upgrade has been tried, and the Keychain prompt after a rebuild (STO-3) is untested.
+    - *Now:* partly met. The fixture test exists; the on-screen record does not.
+      - Nothing has been published, so the previous build is "the newest development bundle that was really installed".
+      - Since 2026-12-30 (`35f8466`), VaultUpgradeTests (4 tests) opens Tests/NexusStorageTests/Fixtures/vault-46d2a97.sqlite. The fixture is a real database, written with a test-only key by the vault code of `46d2a97`. That is the commit of the `v1.0.0-dev.1` image, which was never published, although the fixture's README and the test names call it the published build. The tests read every record unchanged, save and expire records after the upgrade, and refuse without replacing the key when the key is missing. 5 format mutants are caught only by these tests.
+      - The test file's comment says the tests cover the database and its records, not the Keychain item. It does not call them fixture tests rather than end-to-end checks, as the criterion asks.
+      - `Sources/NexusStorage/Vault.swift`, which holds the record types, has not changed since `5ac7856` (2026-11-29). The fixture's format is therefore also the format of any bundle built since then, such as the `236420a` bundle of the DESK-24 checks.
+      - The key comes from memory, so the Keychain side of an upgrade is untested. No upgrade has been tried on screen. The vault still has no format version (STO-5), which this criterion needs only if the format changes. STO-3 (a Keychain prompt after a rebuild) and STO-6 are open.
+      - Left: the owner confirms which bundle was last really installed, then installs it and the release in a temporary account and records that history, the profile and an API key stay readable, with every Keychain or permission dialog word for word; an agent adds that label to the tests, corrects the word "published", and adds STO-5's format version and a migration test before any change to the stored format.
 
 **Distribution**
 
@@ -468,7 +493,11 @@ The owner approved these criteria on 2026-12-12 ("Approve them"). Each criterion
     - In the release image, `CFBundleShortVersionString` equals the release tag without its "v", and `CFBundleVersion` is higher than that of every earlier published image.
     - The About page shows that version, and no longer says "Development version" or "Development build" (`Sources/NexusDesktop/SettingsPanel.swift`). A pre-release keeps both labels.
     - *Checked by:* `plutil -p` on the mounted image's Info.plist, an on-screen look at About, and a regression test for the label change.
-    - *Now:* not met. Every build reports 1.0.0 (1) and calls itself a development build.
+    - *Now:* partly met. About reads the version from the bundle, but no release version has been chosen.
+      - Since `1192c49` (2026-12-30), About shows `CFBundleShortVersionString` and `CFBundleVersion` from the app's own Info.plist (`BuildIdentity`). Any other Info.plist, as under `swift test` or `swift run`, shows "Unknown (not running from the app bundle)". So About shows what the image's Info.plist says. It keeps the "Development version" and "Development build" labels, as a pre-release must.
+      - ReleaseLabelTests covers both (mocked, offscreen accessibility tree). Its 9 tests serve criteria 9 and 16, and they caught 7 of 7 mutants.
+      - Every build still reports 1.0.0 (1). No release version or tag has been chosen, the labels are not dropped for a release, and nobody has looked at About on screen.
+      - Left: the owner chooses the release version and tag; an agent sets packaging/Info.plist to match, drops the two labels for a release with a regression test, and checks the image with `plutil -p`; the owner looks at About on the release image.
 17. **The image is the tagged commit, and its checksum holds after a download.**
     - The DMG is built in a clean checkout of the tagged commit: `SOURCE.txt` names it with no "uncommitted changes" note, and `hdiutil verify` passes.
     - The published SHA-256 matches a copy downloaded from the release.
@@ -478,7 +507,13 @@ The owner approved these criteria on 2026-12-12 ("Approve them"). Each criterion
     - The release notes, README.md and the website (site/) make no claim without a record.
     - A claim-check review, like those done for the website and the development notes, finds none unsupported.
     - *Checked by:* that review, recorded in HANDOVER.md.
-    - *Now:* met for the website on 2026-12-10 (160 checks). The development notes were reviewed with 77 checks between 2026-12-10 and 2026-12-12 and first committed on 2026-12-12 (`d2210f8`). Neither has been rechecked since.
+    - *Now:* partly met. README.md and the site were rechecked on 2026-12-30; the release notes were not.
+      - On 2026-12-30 (`5fa6d15`), README.md (14 claims) and site/index.html (43 claims) were claim-checked against the code at `e275f92` and the project's records. Partly supported and out-of-date claims were rewritten; for example, the site's 39 % and its records of 10 December are now 41 % and 27 December. The cloud label was added as a marked draft. HANDOVER.md's Process 14 row records the review, and its log is in the git-ignored `.claude/worktrees/criteria/claims-log.md`.
+      - Still open:
+        - The site's changes are a draft pending the owner's approval and are not published: `gh-pages` is unchanged.
+        - README.md says the engine's live test "last passed on 2026-12-03 code". That has been out of date since the test passed again on `48308bd` on 2026-12-30.
+        - The release notes were not touched. docs/releases/v1.0.0-dev.1.md still names `46d2a97` and a 353-test suite, and no notes exist for a later candidate. Earlier reviews: the website (160 checks, 2026-12-10) and those notes (77 checks, `d2210f8`).
+      - Left: an agent brings README.md and the site up to date with the 2026-12-30 runs, writes the candidate's notes, and claim-checks all three on the release commit, recorded in HANDOVER.md; the owner approves the site draft and its publishing.
 19. **The licence obligations are met, and control claims match what exists.**
     - LICENSE, NOTICE and THIRD_PARTY_LICENSES.md are current, and the app bundle carries them. The complete corresponding source is the release's tag (AGPL-3.0-only).
     - If an SBOM is published, or docs/THREAT_MODEL.md lists the SBOM scripts as a control, then:
@@ -487,9 +522,13 @@ The owner approved these criteria on 2026-12-12 ("Approve them"). Each criterion
       - each library's version is the "current version" that `otool -L` prints, with no trailing ", weak";
       - otherwise, no SBOM is published and the threat model stops listing it as a control.
     - *Checked by:* the mounted image, the tag resolving to the image's commit, and `scripts/app-sbom.py` compared with `otool -L`.
-    - *Now:*
-      - The licence files are met for the `v1.0.0-dev.1` image, whose tag does not exist yet.
-      - The SBOM is not met: `scripts/app-sbom.py` hard-codes the version 1.0.0 and leaves ", weak" in the versions of weak-linked libraries.
+    - *Now:* partly met.
+      - The licence files: the release-candidate check found LICENSE, NOTICE, COPYRIGHT, THIRD_PARTY_LICENSES.md, PRIVACY.md and SOURCE.txt in the `34a1b4d` bundle; whether each is current was not re-checked. No tag exists, so the corresponding source is not yet the release's tag (criterion 17).
+      - The SBOM: since `5bda22c` (2026-12-30), `scripts/app-sbom.py` reads the version and build from the app's Info.plist, refusing a missing, malformed or foreign one. It keeps only each library's current version, without ", weak" or other annotations.
+        - `bash scripts/test-sbom.sh` runs 22 tests with a fake otool and the candidate's recorded `otool -L` output (mocked). They passed on the working tree of 2026-12-30 (benchmarks/results/2026-12-30-live-runs.md).
+        - Run once on the `34a1b4d` binary, the script's library list matched `otool -L`. HANDOVER.md's Process 12 row records this; no output was committed.
+        - No build runs the script, and no SBOM exists for any image. docs/THREAT_MODEL.md still lists the SBOM scripts as a control and now states the fix. `scripts/verification-sbom.py` was checked for the same two defects and has neither; it was not run.
+      - Left: the owner decides whether a release ships an SBOM. If it does, an agent generates the SBOM from the release image's binary and compares it with `otool -L`. If it does not, the threat model stops listing the scripts as a control. The tag is the owner's (criterion 17).
 20. **A withdrawal plan exists before anything is published.**
     - A short section of SECURITY.md says how a published build is withdrawn. The owner decides, as GOVERNANCE.md says. The steps are:
       - mark the GitHub release as withdrawn, and remove or replace its assets;
@@ -497,7 +536,15 @@ The owner approved these criteria on 2026-12-12 ("Approve them"). Each criterion
       - publish a notice, as a security advisory or an issue, that names the affected builds, the harm and what users should do;
       - record the withdrawal in HANDOVER.md.
     - *Checked by:* reading the section, and a dry run of the website step on a branch that is not published.
-    - *Now:* not met. No such plan exists.
+    - *Now:* partly met. A draft exists; it is not approved and has not been dry-run.
+      - SECURITY.md has a section "Withdrawing a release" (`dabb8e7`, 2026-12-30), marked as a draft pending the owner's approval. It names the owner as the one who decides (GOVERNANCE.md) and says when a build is withdrawn. Its steps cover the criterion's four:
+        - edit the release (a "Withdrawn:" title, the notice, pre-release status) and delete its assets;
+        - revert or change the download card on `main`, then publish `gh-pages` again by a fast-forward subtree push;
+        - publish an advisory or an issue that names the builds, the harm and what users should do;
+        - record each step in HANDOVER.md.
+      - It keeps the tag, because the AGPL source is owed to people who already have the build. It never replaces an asset under the same tag: a fixed build gets a new tag. HANDOVER.md records this as a departure from the criterion's "remove or replace its assets" that needs the owner's decision. Changing a criterion needs the owner's approval.
+      - None of its commands has been run, and the website step has not been dry-run.
+      - Left: the owner approves the section and decides on the departure; an agent then dry-runs the website step on an unpublished local branch, pushing nothing, and records it.
 21. **The branding review is done.** The owner's review of the name and the mark is recorded, with counsel as docs/BRANDING.md asks.
     - *Checked by:* the record.
     - *Now:* not done.
