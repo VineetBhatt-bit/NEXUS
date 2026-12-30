@@ -47,6 +47,13 @@ enum NexusTheme {
     /// Orange for warnings, dark enough in Light for text on a white card or a well.
     static let warning = adaptive(light: NSColor(red: 0.62, green: 0.32, blue: 0.0, alpha: 1),
                                   dark: NSColor(red: 1.0, green: 0.70, blue: 0.30, alpha: 1))
+    /// The ring round a focused field drawn in a well: the system's keyboard focus colour, which
+    /// follows the user's accent colour, at full strength. macOS gives that colour at half strength,
+    /// which with the default accent computes to about 2.2:1 on a white card in Light and 2.5:1 in
+    /// Dark, under the 3:1 a focus indicator needs (WCAG 1.4.11; ContrastAuditTests).
+    static let focusRing = Color(nsColor: NSColor(name: nil) { _ in
+        NSColor.keyboardFocusIndicatorColor.withAlphaComponent(1)
+    })
     /// A soft shadow under cards in Light; none in Dark, where borders separate surfaces.
     static let shadow = adaptive(light: NSColor(white: 0, alpha: 0.05), dark: NSColor(white: 0, alpha: 0))
     /// The app mark's tile and stroke, as in the owner's `assets/mark.svg` (#142b28, #b5edaa).
@@ -117,13 +124,13 @@ extension View {
             .overlay(shape.strokeBorder(NexusTheme.hairline, lineWidth: 1))
     }
 
-    /// The system focus ring colour as a border over a field drawn in a well, while it has
-    /// keyboard focus. The well's own background draws none.
+    /// The system focus ring colour, at full strength, as a border over a field drawn in a well,
+    /// while it has keyboard focus. The well's own background draws none.
     func wellFocusRing(_ focused: Bool, cornerRadius: CGFloat = 8) -> some View {
         overlay {
             if focused {
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .strokeBorder(Color(nsColor: .keyboardFocusIndicatorColor), lineWidth: 2)
+                    .strokeBorder(NexusTheme.focusRing, lineWidth: 2)
             }
         }
     }

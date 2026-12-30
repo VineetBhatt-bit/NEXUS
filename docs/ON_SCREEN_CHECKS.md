@@ -1376,6 +1376,7 @@ Before you start, turn on "Keyboard navigation" in System Settings → Keyboard,
 
 Tests cover only part of this:
 - CaptureConsentTests (mocked) cover that every capture start is refused without consent, that withdrawing consent stops the microphone and the screen on any page, and that only the model starts capture. CloudWithdrawalTests (mocked) cover that narrowing cloud consent or sharing stops an answer that could still reach the cloud.
+- PageAccessibilityAuditTests (mocked) host every page offscreen, in several states, and read SwiftUI's accessibility tree in process: no interactive element may lack a name, no image-only button may be named only by its symbol, no two controls on one page may share a name, and no control may be read as a busy indicator because of a spinner in its label. That tree is what the app gives assistive apps, not what VoiceOver says, and the sidebar's page rows, open menus and alerts are not read.
 - No test uses the keyboard or VoiceOver on these controls.
 
 ### A11Y.1: The capture controls with the keyboard only
@@ -1481,7 +1482,7 @@ Result: ☐ pass ☐ fail. What you saw:
 
 ## Part 12: measuring contrast (CONTRAST, criterion 5)
 
-Release criterion 5 asks for the text and control contrast of the privacy views to be measured, not estimated, in Light, Dark and Increase Contrast, and recorded in benchmarks/results/. Every contrast figure in the project so far was calculated from colour values, not measured on screen; the secondary text's "about 3.9:1 in Light" is such an estimate (HANDOVER.md, POLISH-1). This part is the procedure for measuring. It was written on 2026-12-30 against `e275f92`.
+Release criterion 5 asks for the text and control contrast of the privacy views to be measured, not estimated, in Light, Dark and Increase Contrast, and recorded in benchmarks/results/. Every contrast figure in the project so far was calculated from colour values, not measured on screen; the secondary text's "about 3.9:1 in Light" is such an estimate (HANDOVER.md, POLISH-1). StudioContrastTests computes the app's own colour pairs the same way and prints them; those numbers are estimates too and never fill the results file below. This part is the procedure for measuring. It was written on 2026-12-30 against `e275f92`.
 
 The thresholds. The criterion names WCAG 2.1 AA. WCAG 2.2 AA has the same contrast thresholds in the same success criteria, so one measurement serves both.
 - **Text** (1.4.3 Contrast (Minimum)): at least 4.5:1 against its background. Large text needs at least 3:1. Large means at least 18 point, or 14 point bold, in WCAG's points, which are 24 and about 18.7 CSS pixels. This procedure reads one macOS point as one CSS pixel; record that assumption with the results. On that reading only the 26-point bold page titles are large. All other text in these views is 11 to 15 points and needs 4.5:1.

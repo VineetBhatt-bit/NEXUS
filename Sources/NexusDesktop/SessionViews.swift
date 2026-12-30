@@ -15,14 +15,17 @@ struct PromptEditor<Accessory: View>: View {
     @Binding var text: String
     var mono: Bool
     var height: CGFloat
+    /// What assistive apps read for the box when the page shows the same label more than once.
+    var accessibleName: String?
     let accessory: Accessory
 
     init(label: String, text: Binding<String>, mono: Bool = false, height: CGFloat = 88,
-         @ViewBuilder accessory: () -> Accessory) {
+         accessibleName: String? = nil, @ViewBuilder accessory: () -> Accessory) {
         self.label = label
         self._text = text
         self.mono = mono
         self.height = height
+        self.accessibleName = accessibleName
         self.accessory = accessory()
     }
 
@@ -46,14 +49,15 @@ struct PromptEditor<Accessory: View>: View {
                 .frame(minHeight: height, maxHeight: max(height, 260))
                 .frame(height: height)
                 .wellBackground(cornerRadius: 10)
-                .accessibilityLabel(label)
+                .accessibilityLabel(accessibleName ?? label)
         }
     }
 }
 
 extension PromptEditor where Accessory == EmptyView {
-    init(label: String, text: Binding<String>, mono: Bool = false, height: CGFloat = 88) {
-        self.init(label: label, text: text, mono: mono, height: height) {
+    init(label: String, text: Binding<String>, mono: Bool = false, height: CGFloat = 88,
+         accessibleName: String? = nil) {
+        self.init(label: label, text: text, mono: mono, height: height, accessibleName: accessibleName) {
             EmptyView()
         }
     }
@@ -196,9 +200,12 @@ struct ResponsePanel: View {
 struct FormattedAnswer: View {
     let text: String
     var streaming: Bool = false
+    /// Which answer this is, for its copy buttons' names, when a page shows more than one answer.
+    var answerName: String?
 
     var body: some View {
         let blocks = text.components(separatedBy: "\u{60}\u{60}\u{60}")
+        let codeBlocks = blocks.count / 2
         VStack(alignment: .leading, spacing: 10) {
             ForEach(Array(blocks.enumerated()), id: \.offset) { index, part in
                 if index % 2 == 0 {
@@ -220,7 +227,8 @@ struct FormattedAnswer: View {
                         .last.map(String.init) ?? part
                     let langLine = part.split(separator: "\n", maxSplits: 1).first.map(String.init) ?? ""
                     let lang = langLine.trimmingCharacters(in: .whitespaces)
-                    CodeBlock(code: rawCode, language: lang.isEmpty ? nil : lang)
+                    CodeBlock(code: rawCode, language: lang.isEmpty ? nil : lang, block: (index + 1) / 2,
+                              blocks: codeBlocks, answerName: answerName)
                 }
             }
         }
@@ -255,6 +263,10 @@ struct StreamingCursor: View {
 struct CodeBlock: View {
     let code: String
     let language: String?
+    /// This block's place among the answer's code blocks, which its copy button's name gives.
+    var block = 1
+    var blocks = 1
+    var answerName: String?
     @State private var copied = false
 
     var body: some View {
@@ -277,6 +289,11 @@ struct CodeBlock: View {
                     Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc")
                 }
                 .buttonStyle(ChipButtonStyle())
+                // An answer can hold several blocks, and a page several answers (AccessibilityNames).
+                .accessibilityLabel(copied
+                                    ? "Copied"
+                                    : AccessibilityNames.copyCode(language: language, block: block, of: blocks,
+                                                                  answer: answerName))
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
@@ -959,8 +976,9 @@ struct MockPanel: View {
 
         if !studio.mockReviews.isEmpty {
             Card("Practice report") {
-                ForEach(studio.mockReviews) { review in
-                    DisclosureGroup(review.question) {
+                let questions = studio.mockReviews.map(\.question)
+                ForEach(Array(studio.mockReviews.enumerated()), id: \.element.id) { index, review in
+                    DisclosureGroup {
                         VStack(alignment: .leading, spacing: 12) {
                             Text(review.response)
                                 .italic()
@@ -973,6 +991,10 @@ struct MockPanel: View {
                         .wellBackground(cornerRadius: 10)
                         .textSelection(.enabled)
                         .padding(.top, 8)
+                    } label: {
+                        // The same question can be reviewed more than once (AccessibilityNames).
+                        Text(review.question)
+                            .accessibilityLabel(AccessibilityNames.practiceReview(questions: questions, index: index))
                     }
                 }
             }
@@ -1183,16 +1205,24 @@ struct CodingPanel: View {
             PromptEditor(label: "Source code", text: $studio.draftCode, mono: true, height: 155)
 
             ForEach($studio.caseRows) { $row in
+                // Every test case has the same boxes, so assistive apps also hear its number.
+                let number = (studio.caseRows.firstIndex { $0.id == row.id } ?? 0) + 1
+                let input = AccessibilityNames.testCaseField("Standard input", number: number)
+                let expected = AccessibilityNames.testCaseField("Expected output", number: number)
                 ViewThatFits(in: .horizontal) {
                     HStack(alignment: .bottom, spacing: 12) {
-                        PromptEditor(label: "Standard input", text: $row.input, mono: true, height: 42)
-                        PromptEditor(label: "Expected output", text: $row.expected, mono: true, height: 42)
-                        removeCaseButton(id: row.id)
+                        PromptEditor(label: "Standard input", text: $row.input, mono: true, height: 42,
+                                     accessibleName: input)
+                        PromptEditor(label: "Expected output", text: $row.expected, mono: true, height: 42,
+                                     accessibleName: expected)
+                        removeCaseButton(id: row.id, number: number)
                     }
                     VStack(alignment: .trailing, spacing: 8) {
-                        PromptEditor(label: "Standard input", text: $row.input, mono: true, height: 42)
-                        PromptEditor(label: "Expected output", text: $row.expected, mono: true, height: 42)
-                        removeCaseButton(id: row.id)
+                        PromptEditor(label: "Standard input", text: $row.input, mono: true, height: 42,
+                                     accessibleName: input)
+                        PromptEditor(label: "Expected output", text: $row.expected, mono: true, height: 42,
+                                     accessibleName: expected)
+                        removeCaseButton(id: row.id, number: number)
                     }
                 }
             }
@@ -1298,7 +1328,7 @@ struct CodingPanel: View {
     }
 
     @ViewBuilder
-    private func removeCaseButton(id: CaseRow.ID) -> some View {
+    private func removeCaseButton(id: CaseRow.ID, number: Int) -> some View {
         if studio.caseRows.count > 1 {
             Button {
                 studio.caseRows.removeAll { $0.id == id }
@@ -1308,7 +1338,7 @@ struct CodingPanel: View {
             }
             .buttonStyle(.plain)
             .padding(.bottom, 12)
-            .accessibilityLabel("Remove test case")
+            .accessibilityLabel(AccessibilityNames.removeTestCase(number: number))
         }
     }
 }

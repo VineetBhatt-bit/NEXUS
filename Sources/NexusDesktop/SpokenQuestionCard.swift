@@ -90,6 +90,10 @@ struct SpokenQuestionCard: View {
     private func lineRow(_ line: TranscriptLine) -> some View {
         let isQuestion = line.id == review.anchor
         let leftOut = review.leftOutToFit.contains(line.id)
+        // A line can read the same as another, such as "Okay." heard twice; its place tells them apart.
+        let number = (review.lines.firstIndex { $0.id == line.id } ?? 0) + 1
+        let sameLine = review.lines.filter { $0.rendered == line.rendered }.count > 1
+        let sameWords = review.lines.filter { $0.text == line.text }.count > 1
         let source = Text(line.source)
             .font(.caption.weight(.medium))
             .foregroundStyle(.secondary)
@@ -107,7 +111,8 @@ struct SpokenQuestionCard: View {
             // No accessibility value: SwiftUI gives a checkbox's custom value to assistive apps as
             // its value description, empty or not, which VoiceOver may speak instead of "checked"
             // or "unchecked" (M3). The tags go in the label.
-            .accessibilityLabel(Self.checkboxLabel(for: line, isQuestion: isQuestion, leftOut: leftOut))
+            .accessibilityLabel(Self.checkboxLabel(for: line, isQuestion: isQuestion, leftOut: leftOut,
+                                                   number: sameLine ? number : nil))
             VStack(alignment: .leading, spacing: 4) {
                 (source + Text(verbatim: "  ") + words)
                     .textSelection(.enabled)
@@ -134,7 +139,8 @@ struct SpokenQuestionCard: View {
                 .buttonStyle(.link)
                 .font(.caption.weight(.medium))
                 .fixedSize()
-                .accessibilityLabel("Use as question: " + line.text)
+                .accessibilityLabel(AccessibilityNames.transcriptLine("Use as question: " + line.text,
+                                                                      number: number, repeated: sameWords))
             }
         }
     }
@@ -245,11 +251,16 @@ struct SpokenQuestionCard: View {
 
     // MARK: Helpers
 
-    /// What assistive apps read for a line's checkbox: what ticking it does, the line, then the
-    /// tags the card shows under it, in the same order. Whether it is ticked is the checkbox's own
-    /// value, which nothing replaces.
-    static func checkboxLabel(for line: TranscriptLine, isQuestion: Bool, leftOut: Bool) -> String {
+    /// What assistive apps read for a line's checkbox: what ticking it does, the line, its place in
+    /// the list when `number` is given (for a line that reads the same as another), then the tags
+    /// the card shows under it, in the same order. Whether it is ticked is the checkbox's own value,
+    /// which nothing replaces.
+    static func checkboxLabel(for line: TranscriptLine, isQuestion: Bool, leftOut: Bool,
+                              number: Int? = nil) -> String {
         var label = (isQuestion ? "Question line, always sent: " : "Send ") + line.rendered
+        if let number {
+            label = AccessibilityNames.transcriptLine(label, number: number, repeated: true)
+        }
         if !line.isFinal {
             label += ", still being transcribed"
         }

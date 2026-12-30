@@ -22,8 +22,10 @@ struct ModelCheckRow: View {
                 } label: {
                     HStack(spacing: 6) {
                         if studio.checkingModel {
+                            // Hidden from assistive apps, so the button stays a button while it works.
                             ProgressView()
                                 .controlSize(.mini)
+                                .accessibilityHidden(true)
                         }
                         Text("Check model")
                     }

@@ -299,6 +299,9 @@ struct SidebarStatusBar: View {
                     .controlSize(.mini)
                     .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 3.5 }
                     .help("An answer is being generated")
+                    // In the sidebar's button: shown to assistive apps, it would make the button a
+                    // busy indicator. The toolbar says "Generating".
+                    .accessibilityHidden(true)
             }
         }
         .padding(.horizontal, 12)

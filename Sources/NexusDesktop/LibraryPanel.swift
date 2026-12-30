@@ -167,6 +167,8 @@ struct LibraryPanel: View {
             TextField("Search questions or responses", text: $search)
                 .textFieldStyle(.plain)
                 .focused($searchFocused)
+                // A plain field's placeholder is not a name, so assistive apps get the same words.
+                .accessibilityLabel("Search questions or responses")
                 // Escape clears the search, as in other Mac search fields.
                 .onExitCommand {
                     search = ""
@@ -206,12 +208,14 @@ struct LibraryPanel: View {
                 Text(entry.question)
                     .bold()
                     .fixedSize(horizontal: false, vertical: true)
-                FormattedAnswer(text: entry.answer)
+                FormattedAnswer(text: entry.answer, answerName: AccessibilityNames.savedAnswer(date: entry.date))
 
                 Button("Delete saved answer", role: .destructive) { deleting = entry }
                     .secondaryActionButton()
                     .controlSize(.small)
                     .padding(.top, 4)
+                    // Every open row has this button, so its name says which answer it deletes.
+                    .accessibilityLabel(AccessibilityNames.deleteSavedAnswer(date: entry.date))
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(12)
@@ -234,6 +238,11 @@ struct LibraryPanel: View {
                     .padding(.vertical, 3)
                     .pillBackground()
             }
+            // One name for the row, with the time to the second: two answers to one question can
+            // share the minute the row shows.
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(AccessibilityNames.savedAnswerRow(question: entry.question, date: entry.date,
+                                                                  mode: entry.mode))
         }
     }
 

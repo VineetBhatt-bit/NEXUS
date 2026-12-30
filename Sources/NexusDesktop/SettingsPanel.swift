@@ -123,7 +123,11 @@ struct SettingsPanel: View {
                 } label: {
                     HStack(spacing: 6) {
                         if studio.loadingModels {
-                            ProgressView().controlSize(.mini)
+                            // Hidden from assistive apps: a spinner in a button's label makes SwiftUI
+                            // give the whole button as a busy indicator (PageAccessibilityAuditTests).
+                            ProgressView()
+                                .controlSize(.mini)
+                                .accessibilityHidden(true)
                         }
                         Text("Refresh inventory")
                     }
@@ -190,6 +194,8 @@ struct SettingsPanel: View {
                 fieldRow("Endpoint") {
                     TextField("Full HTTPS endpoint", text: $studio.config.cloudEndpoint)
                         .modifier(WellFieldStyle())
+                        // The field's name beside it; a placeholder is not a name for assistive apps.
+                        .accessibilityLabel("Endpoint")
                         .onChange(of: studio.config.cloudEndpoint) { _, _ in
                             studio.config.cloudConsent = false
                             studio.config.cloudContext = []
@@ -200,6 +206,7 @@ struct SettingsPanel: View {
                 fieldRow("Model ID") {
                     TextField(studio.config.cloudProvider.modelPlaceholder, text: $studio.config.cloudModel)
                         .modifier(WellFieldStyle())
+                        .accessibilityLabel("Model ID")
                 }
                 fieldRow("Prompt") {
                     // The cloud prompt budget (INFE-1), remembered by Save provider.
@@ -219,6 +226,7 @@ struct SettingsPanel: View {
                     fieldRow("API key") {
                         SecureField("API key (leave empty to remove)", text: $key)
                             .modifier(WellFieldStyle())
+                            .accessibilityLabel("API key")
                     }
                 }
                 Button("Save provider") {
