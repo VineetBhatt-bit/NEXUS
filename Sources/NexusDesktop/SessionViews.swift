@@ -912,6 +912,8 @@ struct MockPanel: View {
             .padding(.vertical, 4)
             .frame(maxWidth: .infinity, alignment: .leading)
 
+            StarHelperSection()
+
             PromptEditor(label: "Your response", text: $studio.candidate, height: 116)
 
             // Three buttons do not fit one row in the narrowest window, so the row wraps (M5).

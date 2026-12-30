@@ -28,8 +28,19 @@ struct RubricReview: Identifiable {
 @MainActor
 final class MockInterview: ObservableObject {
     @Published var topic: InterviewMode = .technical
-    @Published var index = 0
+    /// The current question's place in the track's questions. Moving to another question clears the
+    /// STAR outline, which belongs to the question it was written for.
+    @Published var index = 0 {
+        didSet {
+            if index != oldValue {
+                star = StarStory()
+            }
+        }
+    }
     @Published var reply = ""
+    /// The optional STAR outline on the behavioural tracks. It is sent only once `useStarStory` has put
+    /// it into the reply.
+    @Published var star = StarStory()
     @Published private(set) var reviews = [MockReview]()
     @Published private(set) var rubricReviews = [RubricReview]()
 
@@ -75,10 +86,34 @@ final class MockInterview: ObservableObject {
         }
     }
 
-    /// End of session: clear the reply, the reviews and the rubric scores, and start again from
-    /// the first question. The chosen track is kept.
+    /// Whether the current track offers the STAR helper: the tracks scored with the behavioural rubric,
+    /// whose "star" criterion judges the situation, the candidate's own actions and the result.
+    var offersStarHelper: Bool {
+        RubricFamily(track: topic) == .behavioral
+    }
+
+    /// Whether putting the STAR outline into the reply would replace text the user typed there: the
+    /// reply has text and is not already the assembled outline. The view asks before replacing it.
+    var starWouldReplaceReply: Bool {
+        StarStory.hasText(reply) && reply != star.assembled
+    }
+
+    /// Puts the STAR outline into the reply, in STAR order (`StarStory.assembled`), replacing it. An
+    /// empty outline changes nothing, so it never clears a typed reply. Review and rubric scoring then
+    /// send the reply as they always do.
+    func useStarStory() {
+        let story = star.assembled
+        guard !story.isEmpty else {
+            return
+        }
+        reply = story
+    }
+
+    /// End of session: clear the reply, the STAR outline, the reviews and the rubric scores, and start
+    /// again from the first question. The chosen track is kept.
     func reset() {
         reply = ""
+        star = StarStory()
         reviews = []
         rubricReviews = []
         index = 0

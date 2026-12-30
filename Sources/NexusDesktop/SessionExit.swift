@@ -25,6 +25,8 @@ struct SessionWork {
     var hasReport = false
     var reply = ""
     var reviews = 0
+    /// The Mock page's STAR outline, assembled (`StarStory.assembled`).
+    var starStory = ""
     var transcript = ""
     /// A spoken question is waiting for review (DESK-R1).
     var reviewing = false
@@ -33,7 +35,7 @@ struct SessionWork {
         if answering || checking || hasReport || reviewing || turns > 0 || reviews > 0 {
             return true
         }
-        let texts = [question, answer, problem, code, reply, transcript]
+        let texts = [question, answer, problem, code, reply, starStory, transcript]
         if texts.contains(where: Self.hasText) {
             return true
         }

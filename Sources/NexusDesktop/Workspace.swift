@@ -604,6 +604,7 @@ final class Workspace: ObservableObject {
                     turns: answers.current.count, problem: coding.problem, code: coding.draftCode,
                     cases: coding.caseRows, checking: coding.checking, hasReport: coding.report != nil,
                     reply: mock.reply, reviews: mock.reviews.count + mock.rubricReviews.count,
+                    starStory: mock.star.assembled,
                     transcript: capture.transcript,
                     reviewing: spokenReview != nil)
     }
