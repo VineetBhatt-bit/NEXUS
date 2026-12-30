@@ -10,6 +10,8 @@ struct SpokenQuestionCard: View {
     @EnvironmentObject var studio: Workspace
     @ObservedObject var capture: CaptureController
     let review: SpokenQuestionReview
+    /// The user's Ask shortcut, ⌘↩ unless changed in Settings.
+    @ObservedObject var shortcuts = ShortcutSettings.shared
 
     /// Small print wider than this is hard to read on a wide window, so notes stop here.
     private static let readableWidth: CGFloat = 640
@@ -226,7 +228,7 @@ struct SpokenQuestionCard: View {
                 Label(review.answeredAt == nil ? "Answer spoken question" : "Answer again", systemImage: "waveform")
             }
             .primaryActionButton()
-            .keyboardShortcut(studio.returnAnswersSpokenReview ? .generateShortcut : nil)
+            .keyboardShortcut(studio.returnAnswersSpokenReview ? shortcuts.keyboardShortcut(for: .ask) : nil)
             .disabled(studio.busy || !studio.authorized || !review.canSend)
 
             Button("Discard") {
@@ -268,7 +270,8 @@ struct SpokenQuestionCard: View {
         if let answered = review.answeredAt {
             return "Answered at " + answered.formatted(date: .omitted, time: .standard) + "."
         }
-        return studio.mode.rawValue + " · " + studio.config.mode.rawValue + " inference · ⌘↩"
+        return studio.mode.rawValue + " · " + studio.config.mode.rawValue + " inference"
+            + AskShortcutCaption.suffix(shortcuts.shortcut(for: .ask), answersSpokenQuestion: false)
     }
 
     private var imageData: Data? {

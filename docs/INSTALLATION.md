@@ -35,6 +35,7 @@ Erase saved data first, then remove the app. Moving the app to the Trash removes
 | API keys for cloud providers | Login keychain, service `dev.vineetbhatt.nexusai`, one item per endpoint, accounts starting `cloud-` | Yes, for every endpoint |
 | Provider and inference settings | Preferences domain `dev.vineetbhatt.nexusai`, keys `endpoint`, `cloudModel`, `localModel`, `localContextTokens` and `localOutputTokens` | Yes |
 | Whether and for how long answers are saved, and two vault flags | The same domain, keys `saveHistory`, `retention`, `hasVault` and `eraseIncomplete` | No. `hasVault` is set to false. |
+| Keyboard shortcuts you changed in Settings (read from the code, not checked on screen) | The same domain, keys `shortcut.ask`, `shortcut.microphone`, `shortcut.screen` and `shortcut.endSession`, each written only once you change or clear that shortcut | No. "Reset to Defaults" in Settings removes them. |
 | Anything macOS itself saved in that domain, such as window positions | The same domain | No |
 | Microphone, speech recognition, and screen and system audio recording permissions | macOS's privacy database, for the bundle ID `dev.vineetbhatt.nexusai` | No |
 | The verifier's image IDs, if you built the verifier | `~/Library/Application Support/NEXUS AI Verifier/` (`core.id`, `full.id`) | No |

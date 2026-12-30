@@ -339,6 +339,7 @@ struct SettingsPanel: View {
             }
         }
         CloudControls()
+        ShortcutSettingsCard()
     }
 
     @ViewBuilder

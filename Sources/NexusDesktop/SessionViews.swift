@@ -320,6 +320,8 @@ struct CodeBlock: View {
 struct LivePanel: View {
     @EnvironmentObject var studio: Workspace
     @ObservedObject var capture: CaptureController
+    /// The user's Ask shortcut, ⌘↩ unless changed in Settings.
+    @ObservedObject var shortcuts = ShortcutSettings.shared
     @Environment(\.scenePhase) private var scenePhase
     @State private var access = CapturePermissionSnapshot.current()
 
@@ -473,11 +475,12 @@ struct LivePanel: View {
                 }
                 .primaryActionButton()
                 // While a spoken question waits for review, ⌘↩ answers it instead (DESK-R1).
-                .keyboardShortcut(studio.returnAnswersSpokenReview ? nil : .generateShortcut)
+                .keyboardShortcut(studio.returnAnswersSpokenReview ? nil : shortcuts.keyboardShortcut(for: .ask))
                 .disabled(studio.busy || studio.question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
 
                 Text(studio.config.mode.rawValue + " inference"
-                     + (studio.returnAnswersSpokenReview ? " · ⌘↩ answers the spoken question" : " · ⌘↩"))
+                     + AskShortcutCaption.suffix(shortcuts.shortcut(for: .ask),
+                                                 answersSpokenQuestion: studio.returnAnswersSpokenReview))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

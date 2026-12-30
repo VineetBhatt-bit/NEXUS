@@ -6,6 +6,8 @@ import SwiftUI
 struct NexusApp: App {
     @NSApplicationDelegateAdaptor(AppLifecycle.self) var delegate
     @StateObject var studio = Workspace()
+    /// The user's shortcuts for the main commands, which the Session menu reads.
+    @StateObject var shortcuts = ShortcutSettings.shared
 
     var body: some Scene {
         Window("NEXUS AI", id: "studio") {
@@ -22,7 +24,9 @@ struct NexusApp: App {
                 Button("Open Live Session") { sessionMenu.openLiveSession() }
                     .keyboardShortcut("l", modifiers: [.command, .shift])
                 Button("End Session…") { sessionMenu.endSession() }
-                    .keyboardShortcut(".", modifiers: [.command, .shift])
+                    .keyboardShortcut(shortcuts.keyboardShortcut(for: .endSession))
+                Divider()
+                CaptureMenuCommands(capture: studio.capture, menu: sessionMenu, shortcuts: shortcuts.map)
                 Divider()
                 Button("Show Answer Panel") { delegate.answerPanel.show(for: studio) }
                     .keyboardShortcut("p", modifiers: [.command, .option])
@@ -36,6 +40,14 @@ struct NexusApp: App {
             }
             .background(NexusTheme.canvas)
             .frame(width: 540, height: 420)
+        }
+        // Always shown: whether a session is active and what is recorded. It starts no capture.
+        MenuBarExtra {
+            MenuBarStatusMenu(studio: studio, capture: studio.capture,
+                              openStudio: { delegate.studioPresenter.present() },
+                              endSession: { sessionMenu.endSession() })
+        } label: {
+            MenuBarStatusLabel(capture: studio.capture)
         }
     }
 
