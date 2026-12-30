@@ -123,3 +123,4 @@ Copyright (c) 2026 Vineet Bhatt.
 | 2026-12-30 | Owner asked to complete the project | Claude Code (Opus fixes, Sonnet verification): review findings of seven features fixed with regression tests | `418894a` |
 | 2026-12-30 | Owner asked to complete the project; percentages are a judgement he may change | Claude Code (Opus update, Sonnet fact-check): status re-audit after seven features | `a81389d` |
 | 2026-12-30 | Owner asked to complete the project | Claude Code (Opus build, Sonnet review): opt-in hot-path timings and default-run growth guards | `2ac0671` |
+| 2026-12-30 | Owner asked to complete the project | Claude Code (Opus build, Sonnet review): Hindi and imperative question detection, error and language recognition in screen text; real tests | `85f0006` |
