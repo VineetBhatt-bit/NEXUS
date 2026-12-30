@@ -60,6 +60,11 @@ final class AnswerSession: ObservableObject {
     /// (CRIT-1): a Cloud answer until it completes, and a Hybrid one until it completes or starts
     /// streaming from the local model, after which it cannot fall back. Nil otherwise.
     private var cloudBound: InferenceConfiguration?
+    /// How each answer in `current` went, by entry id, for the session report.
+    private(set) var records: [UUID: RunRecord] = [:]
+    /// How the latest completed run went, answer or rubric score. It is set before `onAnswer` is
+    /// called, so the Mock studio's recorders can keep it with a review.
+    private(set) var lastRecord: RunRecord?
 
     init(
         engine: AnswerEngine,
@@ -149,6 +154,8 @@ final class AnswerSession: ObservableObject {
         if let scoring = input.scoring {
             // A rubric score is the model's reply in the rubric's format, not an answer: it never
             // becomes an earlier turn, a session entry or a saved answer (M5).
+            let elapsed = (ProcessInfo.processInfo.systemUptime - start) * 1000
+            lastRecord = record(of: progress, input: input, elapsedMS: elapsed, entryID: nil)
             input.onAnswer?(answer)
             report(Self.scoringReport(RubricDecoder.decode(answer, for: scoring)))
             return
@@ -163,8 +170,12 @@ final class AnswerSession: ObservableObject {
                                  firstTokenMS: progress.first, elapsedMS: elapsed)
         current.append(entry)
         if current.count > 100 {
-            current.removeFirst()
+            let dropped = current.removeFirst()
+            records[dropped.id] = nil
         }
+        let completed = record(of: progress, input: input, elapsedMS: elapsed, entryID: entry.id)
+        records[entry.id] = completed
+        lastRecord = completed
         // The turn records what it was derived from, so a cloud request without those
         // sharing permissions leaves it out (DATA-7): what its route sent, not every earlier
         // turn on the page (DATA-9).
@@ -190,6 +201,15 @@ final class AnswerSession: ObservableObject {
         }
     }
 
+    /// How a completed run went, as its route reported it, for the session report. A run whose
+    /// engine reported no route is recorded as neither local nor cloud.
+    private func record(of progress: RunProgress, input: AnswerRequest, elapsedMS: Double,
+                        entryID: UUID?) -> RunRecord {
+        RunRecord(page: input.page, label: route, isLocal: progress.routed ? progress.local : nil,
+                  sources: progress.sources, firstTokenMS: progress.first, elapsedMS: elapsedMS,
+                  entryID: entryID)
+    }
+
     /// The status line after a rubric score (M5). It says "Scored" only when at least one criterion
     /// shows a level, so it never contradicts the card. It decodes the reply as the Mock page's
     /// recorder does, against the same scoring request, and adds no number.
@@ -211,6 +231,7 @@ final class AnswerSession: ObservableObject {
         switch event {
         case .route(let chosen):
             route = chosen.label
+            progress.routed = true
             progress.local = chosen.isLocal
             progress.sources = chosen.sources
         case .token(let text):
@@ -283,12 +304,15 @@ final class AnswerSession: ObservableObject {
         runScoresRubric = false
         current = []
         conversation = []
+        records = [:]
+        lastRecord = nil
     }
 
     /// Remove a deleted answer so it is not sent as an earlier turn again.
     func forget(_ id: UUID) {
         current.removeAll { $0.id == id }
         conversation.removeAll { $0.id == id }
+        records[id] = nil
     }
 
     /// The earlier turns of this session from `origin`, before any cloud filtering. The spoken-question
@@ -304,6 +328,8 @@ final class AnswerSession: ObservableObject {
     var first: Double?
     /// Whether the latest route is the local model.
     var local = false
+    /// Whether the engine has reported a route.
+    var routed = false
     /// The sources of what the latest route sent. Until a route reports them, everything the
     /// request held, which is never less.
     var sources: Set<ContextSource>

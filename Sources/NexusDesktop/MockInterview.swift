@@ -8,6 +8,8 @@ struct MockReview: Identifiable {
     let question: String
     let response: String
     let feedback: String
+    /// How the review's request went, for the session report. Nil when it was not recorded.
+    var run: RunRecord?
 }
 
 /// One practice answer scored against the rubric (M5): what was asked and answered, and the
@@ -21,6 +23,8 @@ struct RubricReview: Identifiable {
     let question: String
     let response: String
     let result: RubricResult
+    /// How the scoring request went, for the session report. Nil when it was not recorded.
+    var run: RunRecord?
 }
 
 /// The Mock studio's practice round: the track, the current question, the user's reply,
@@ -59,12 +63,13 @@ final class MockInterview: ObservableObject {
 
     /// Returns a closure that records a review of the current question and reply when the
     /// feedback arrives. Both are captured now, so editing the reply or moving to the next
-    /// question while the feedback streams does not change what is recorded.
-    func reviewRecorder() -> @MainActor (String) -> Void {
+    /// question while the feedback streams does not change what is recorded. `run` is read when the
+    /// feedback arrives, and says how its request went.
+    func reviewRecorder(run: @escaping @MainActor () -> RunRecord? = { nil }) -> @MainActor (String) -> Void {
         let question = self.question
         let reply = self.reply
         return { [weak self] feedback in
-            self?.reviews.append(MockReview(question: question, response: reply, feedback: feedback))
+            self?.reviews.append(MockReview(question: question, response: reply, feedback: feedback, run: run()))
         }
     }
 
@@ -76,12 +81,13 @@ final class MockInterview: ObservableObject {
     /// Returns a closure that decodes the model's reply against the rubric and records it (M5). The
     /// track, question and reply are captured now, as `reviewRecorder` captures them, so the quotes
     /// are checked against the answer that was sent, whatever is edited while the reply streams.
-    func rubricRecorder() -> @MainActor (String) -> Void {
+    /// `run` is read when the reply arrives, as `reviewRecorder` reads it.
+    func rubricRecorder(run: @escaping @MainActor () -> RunRecord? = { nil }) -> @MainActor (String) -> Void {
         let request = scoringRequest
         return { [weak self] output in
             let result = RubricDecoder.decode(output, for: request)
             let review = RubricReview(track: request.track, question: request.question, response: request.answer,
-                                      result: result)
+                                      result: result, run: run())
             self?.rubricReviews.append(review)
         }
     }

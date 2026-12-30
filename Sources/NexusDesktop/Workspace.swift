@@ -553,7 +553,7 @@ final class Workspace: ObservableObject {
             configuration: config
         )
         if origin == .mock {
-            request.onAnswer = mock.reviewRecorder()
+            request.onAnswer = mock.reviewRecorder(run: { [weak self] in self?.answers.lastRecord })
         } else {
             request.onAnswer = onAnswer
         }
@@ -579,7 +579,7 @@ final class Workspace: ObservableObject {
             configuration: config
         )
         request.scoring = mock.scoringRequest
-        request.onAnswer = mock.rubricRecorder()
+        request.onAnswer = mock.rubricRecorder(run: { [weak self] in self?.answers.lastRecord })
         answers.ask(request)
     }
 

@@ -167,6 +167,8 @@ struct StudioWindow: View {
                 } else {
                     ToolbarItem { CaptureIndicator(capture: studio.capture, inToolbar: true) }
                 }
+                // Saves this session as a Markdown file, only where the user chooses.
+                ToolbarItem { SessionReportButton() }
                 ToolbarItem {
                     Button("End session", systemImage: "stop.circle") { studio.requestEnd() }
                         .labelStyle(.titleAndIcon)
