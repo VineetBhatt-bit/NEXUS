@@ -1,7 +1,11 @@
 <!doctype html>
 <!-- Copyright (c) 2026 Vineet Bhatt. Licensed under the GNU AGPL, version 3 only. -->
 <!-- Every claim on this page comes from the repository's own records (PROJECT_STATUS.md, README.md,
-     PRIVACY.md and docs/). Update it when they change. It loads nothing from other sites. -->
+     PRIVACY.md, docs/, docs/releases/ and benchmarks/results/). Update it when they change. It loads nothing
+     from other sites. -->
+<!-- Draft changes of 2026-12-30, pending the owner's approval before they are published: the claim check
+     for release criteria 9 and 18 (the "experimental, tested with mocks only" cloud label, and figures brought
+     up to the records of 27 December 2026). -->
 <html lang="en-GB">
 <head>
     <meta charset="utf-8">
@@ -75,7 +79,7 @@
                             Hindi, and read text from a part of the screen you choose. Speech needs Apple's on-device
                             language files. In Hindi, a question without "?" or a question word may not be found.
                         </p>
-                        <span class="status">Typed answers checked with a real model · capture seen working only briefly</span>
+                        <span class="status">Answers from a real model checked in a live test of the engine · capture seen working only briefly</span>
                     </li>
                     <li class="card">
                         <h3>Spoken-question review</h3>
@@ -136,8 +140,8 @@
                         <span>
                             Answers come from Ollama on your Mac. A cloud provider, an OpenAI-compatible HTTPS endpoint
                             you set up yourself, is used only after you switch it on for the session, and receives only
-                            the sources you allow. A provider can keep what it receives. The cloud path has only been
-                            tested with mocks; no real provider has been called.
+                            the sources you allow. A provider can keep what it receives. Cloud providers are
+                            experimental, tested with mocks only: no real provider has been called.
                         </span>
                     </li>
                     <li>
@@ -153,15 +157,17 @@
                             Speech recognition and screen text reading use Apple's on-device frameworks. Known secret
                             formats in screen text, such as API tokens, are masked before use, and so are email
                             addresses, card numbers and phone numbers in the forms it recognises. Lines that look like a
-                            problem's input or output keep emails and phone numbers. Masking misses some things, so
-                            check what you attach.
+                            problem's input or output keep emails and phone numbers. Transcripts, typed questions and
+                            your profile get a lighter filter that masks a few credential formats and email addresses
+                            only. Masking misses some things, so check what you attach.
                         </span>
                     </li>
                     <li>
                         <strong>Encrypted history, off by default.</strong>
                         <span>
                             Saving answers is off until you turn it on. Saved answers and your profile are encrypted
-                            with a key kept in your login Keychain; each record's ID and time are not encrypted.
+                            with a key kept in your login Keychain; each record's ID, save time and size are not
+                            hidden.
                             Erasing destroys the key and deletes the files on this Mac, and the app tells you if a file
                             could not be deleted. Earlier Time Machine backups can hold both the key and an older copy
                             of the data, and erasing cannot reach them.
@@ -195,13 +201,14 @@
             <div class="wrap">
                 <h2 id="status-title">What has been checked</h2>
                 <p class="section-intro">
-                    The project rates itself about 39 % complete, a judgement with a margin of about 5 points either
-                    way, and not yet releasable. It has run on one Mac only: an Apple M4 Pro with 24 GB of memory, on
-                    macOS 27.3.
+                    The project rates itself about 41 % complete, a judgement with a margin of about 5 points either
+                    way, and not yet releasable: its latest release-candidate check, on 27 December 2026, found none of
+                    the 22 release criteria fully met. It has run on one Mac only: an Apple M4 Pro with 24 GB of
+                    memory, on macOS 27.3 and 27.4.
                 </p>
                 <div class="table-wrap">
                     <table>
-                        <caption>What has been checked so far, from the project's own records on 10 December 2026</caption>
+                        <caption>What has been checked so far, from the project's own records on 27 December 2026</caption>
                         <thead>
                             <tr>
                                 <th scope="col">Part</th>
@@ -211,7 +218,7 @@
                         <tbody>
                             <tr>
                                 <th scope="row">Typed answers from a local model</th>
-                                <td>Checked live with Ollama and qwen3-coder:30b on 3 December 2026.</td>
+                                <td>The app's inference engine streamed a real answer from qwen3-coder:30b through Ollama in an opt-in live test on 3 December 2026. No on-screen check has yet recorded a typed answer.</td>
                             </tr>
                             <tr>
                                 <th scope="row">Code checks in containers</th>
@@ -223,11 +230,11 @@
                             </tr>
                             <tr>
                                 <th scope="row">Screen text reading</th>
-                                <td>Tested on generated images only; not yet checked in the app.</td>
+                                <td>Tested on generated images only, including 48,552 rendered images in the redaction benchmark on 17 December 2026. Screen capture itself has not run in any recorded check.</td>
                             </tr>
                             <tr>
                                 <th scope="row">Spoken-question review</th>
-                                <td>The first of seven on-screen checks passed.</td>
+                                <td>The first of seven on-screen checks passed on 8 December 2026. The code has changed since, so it has to be repeated before a release.</td>
                             </tr>
                             <tr>
                                 <th scope="row">Answer panel</th>
@@ -235,7 +242,15 @@
                             </tr>
                             <tr>
                                 <th scope="row">Cloud providers</th>
-                                <td>Tested with mocks only.</td>
+                                <td>Experimental, tested with mocks only. No real provider has been called.</td>
+                            </tr>
+                            <tr>
+                                <th scope="row">Test suite</th>
+                                <td>859 tests, 0 failures and 17 opt-in tests skipped, in a clean copy of the code on 27 December 2026. The app's view-model tests use mocks, so a passing suite does not show that it works end to end.</td>
+                            </tr>
+                            <tr>
+                                <th scope="row">Disk image</th>
+                                <td>Opened once from a disk image on 27 December 2026; the image was made on the same Mac. Only the running process was watched, and macOS's checks for downloaded apps were not exercised. Nothing has been published.</td>
                             </tr>
                             <tr>
                                 <th scope="row">Signed and notarised build</th>
@@ -300,7 +315,8 @@ open "dist/NEXUS AI.app"</code></pre>
                             Security, click Open, then Open Anyway, and enter your password.
                             <a href="https://support.apple.com/guide/mac-help/open-a-mac-app-from-an-unknown-developer-mh40616/mac">Apple's guide</a>
                             warns that overriding these settings is a common way for a Mac to get malware.
-                            Building from source avoids that step.
+                            These steps come from Apple's guide; the project has not yet followed them with a
+                            downloaded build. Building from source avoids that step.
                         </p>
                     </div>
                 </div>
