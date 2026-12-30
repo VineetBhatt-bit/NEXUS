@@ -16,6 +16,7 @@ struct SettingsPanel: View {
             switch page {
             case .models:
                 modelsPage
+                OllamaPortSettingsCard()
             case .api:
                 apiPage
             case .about:

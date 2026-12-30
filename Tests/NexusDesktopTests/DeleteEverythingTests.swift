@@ -44,6 +44,7 @@ final class DeleteEverythingTests: WorkspaceTestCase {
         workspace.config.localContextTokens = 32_768
         workspace.config.localOutputTokens = 8_192
         workspace.config.historyTurns = 6
+        workspace.config.localEndpoint = try XCTUnwrap(OllamaEndpoint(port: 11_500))
         workspace.config.mode = .cloud
         workspace.config.cloudConsent = true
         workspace.config.cloudContext = Set(ContextSource.allCases)
@@ -62,7 +63,7 @@ final class DeleteEverythingTests: WorkspaceTestCase {
     /// Every provider and inference setting the app keeps in UserDefaults, written out rather than
     /// taken from `ProviderSettings.Keys.all`, so a setting left out of that list is caught.
     private let providerSettingNames = ["endpoint", "cloudModel", "localModel", "localContextTokens",
-                                        "localOutputTokens", "cloudPromptTokens", "historyTurns"]
+                                        "localOutputTokens", "cloudPromptTokens", "historyTurns", "ollamaPort"]
 
     /// The provider settings still in UserDefaults.
     private func storedProviderSettings() -> [String] {
@@ -88,6 +89,7 @@ final class DeleteEverythingTests: WorkspaceTestCase {
         XCTAssertEqual(config.cloudPromptTokens, InferenceConfiguration.defaultCloudPromptTokens,
                        file: file, line: line)
         XCTAssertEqual(config.historyTurns, InferenceConfiguration.defaultHistoryTurns, file: file, line: line)
+        XCTAssertEqual(config.localEndpoint, .standard, file: file, line: line)
     }
 
     /// The vault's key is gone and its folder holds no file.

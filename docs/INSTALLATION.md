@@ -16,7 +16,7 @@ To create a local installer, run `./scripts/package-dmg.sh`. Verify the adjacent
 
 ## First session
 
-1. Start Ollama with an installed chat model. In **Models**, refresh the inventory. NEXUS only queries the loopback service on port 11434.
+1. Start Ollama with an installed chat model. In **Models**, refresh the inventory. NEXUS only queries the loopback service, 127.0.0.1, on port 11434, or on the port chosen under **Models** › **Ollama connection** when Ollama listens on another one. There is no setting for a host.
 2. Open **Live session**, type a question and choose **Generate answer**. Typed practice works with capture off.
 3. For capture, obtain participant consent, enable the consent switch, then select the microphone or a window. Review the speech and screen context before including it. macOS manages permissions.
 4. For coding, prepare the optional Linux verifier using the instructions in [VERIFICATION.md](VERIFICATION.md). Enter a problem, review the source and expected outputs, then choose **Run isolated tests**.
@@ -33,7 +33,7 @@ Erase saved data first, then remove the app. Moving the app to the Trash removes
 | Saved answers and the confirmed profile, encrypted | `~/Library/Application Support/dev.vineetbhatt.nexusai/sessions.sqlite`, with any SQLite `-journal`, `-wal` or `-shm` file beside it | Yes. The folder itself stays, empty; erasing creates it if it is missing. |
 | The vault's encryption key | Login keychain, service `dev.vineetbhatt.nexusai`, account `vault-key-v1` | Yes |
 | API keys for cloud providers | Login keychain, service `dev.vineetbhatt.nexusai`, one item per endpoint, accounts starting `cloud-` | Yes, for every endpoint |
-| Provider and inference settings | Preferences domain `dev.vineetbhatt.nexusai`, keys `endpoint`, `cloudModel`, `localModel`, `localContextTokens` and `localOutputTokens` | Yes |
+| Provider and inference settings | Preferences domain `dev.vineetbhatt.nexusai`, keys `endpoint`, `cloudModel`, `localModel`, `localContextTokens`, `localOutputTokens`, `cloudPromptTokens` and `ollamaPort` | Yes |
 | Whether and for how long answers are saved, and two vault flags | The same domain, keys `saveHistory`, `retention`, `hasVault` and `eraseIncomplete` | No. `hasVault` is set to false. |
 | Keyboard shortcuts you changed in Settings (read from the code, not checked on screen) | The same domain, keys `shortcut.ask`, `shortcut.microphone`, `shortcut.screen` and `shortcut.endSession`, each written only once you change or clear that shortcut | No. "Reset to Defaults" in Settings removes them. |
 | Anything macOS itself saved in that domain, such as window positions | The same domain | No |

@@ -10,7 +10,6 @@ public actor InferenceEngine {
     static let localRoutePrefix = "Ollama · "
     private let network: URLSession
     private let localNetwork: URLSession
-    private let localBase = URL(string: "http://127.0.0.1:11434")!
     private var cache: [(key: Data, answer: String)] = []
     private var cacheGeneration = UUID()
     /// Waits between cloud attempts. Tests pass one that records the waits instead of sleeping.
@@ -63,8 +62,14 @@ public actor InferenceEngine {
         cacheGeneration = UUID()
     }
 
+    /// The models Ollama lists on its default port, 11434. For the live tests and the benchmark.
     public func localModels() async throws -> [LocalModel] {
-        var request = URLRequest(url: localBase.appending(path: "api/tags"))
+        try await localModels(at: .standard)
+    }
+
+    /// The models Ollama lists on `endpoint`, which is always on this Mac's loopback address.
+    public func localModels(at endpoint: OllamaEndpoint) async throws -> [LocalModel] {
+        var request = URLRequest(url: endpoint.url("api/tags"))
         request.timeoutInterval = 6
         let (bytes, response) = try await localNetwork.bytes(for: request)
         defer { bytes.task.cancel() }
@@ -80,12 +85,13 @@ public actor InferenceEngine {
     /// Load an installed model into the local service before an interview. No user text is sent.
     /// Pass the window later requests will use: a different `num_ctx` makes Ollama reload the model.
     public func warmUp(model name: String,
-                       contextTokens: Int = InferenceConfiguration.defaultLocalContextTokens) async throws {
-        let inventory = try await localModels()
+                       contextTokens: Int = InferenceConfiguration.defaultLocalContextTokens,
+                       at endpoint: OllamaEndpoint = .standard) async throws {
+        let inventory = try await localModels(at: endpoint)
         let model = try Difficulty.quick.choose(inventory, preferred: name, vision: false)
         let window = try LocalBudget(model: model, requestedContext: contextTokens,
                                      requestedOutput: InferenceConfiguration.defaultLocalOutputTokens, image: false)
-        var request = URLRequest(url: localBase.appending(path: "api/generate"))
+        var request = URLRequest(url: endpoint.url("api/generate"))
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONSerialization.data(withJSONObject: [
@@ -234,14 +240,14 @@ public actor InferenceEngine {
 
     private func localAnswer(_ request: InterviewRequest, configuration: InferenceConfiguration,
                              onEvent: @escaping EventHandler) async throws {
-        let models = try await localModels()
+        let models = try await localModels(at: configuration.localEndpoint)
         let model = try LocalRouting.model(for: request, in: models, preferred: configuration.localModel,
                                            memory: configuration.localMemory)
         let budget = try LocalBudget(model: model, requestedContext: configuration.localContextTokens,
                                      requestedOutput: configuration.localOutputTokens, image: request.image != nil)
         let built = try Prompt.build(request, cloudScope: nil, tokenBudget: budget.inputTokens,
                                      historyTurns: configuration.historyTurnLimit)
-        let provider = OllamaChatProvider(endpoint: localBase.appending(path: "api/chat"), model: model.name,
+        let provider = OllamaChatProvider(endpoint: configuration.localEndpoint.url("api/chat"), model: model.name,
                                           budget: budget)
         let body = try provider.body(messages: built.messages, image: request.image)
         // The label says when the window forced the transcript below the excerpt the user could review.

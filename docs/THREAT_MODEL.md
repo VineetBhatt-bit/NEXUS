@@ -52,12 +52,12 @@ Risks: prompt injection, or sensitive context sent to a model.
 Risks: a remote model or a redirect impersonating local inference, or truncation dropping the system instructions.
 
 - **Controls:**
-  - loopback only (`127.0.0.1:11434`), with proxies disabled
+  - loopback only (`127.0.0.1`, port 11434 or the port chosen in Settings, 1024 to 65535; no host setting), with proxies disabled
   - the model inventory is filtered to exclude remote and cloud models
   - redirects are rejected
   - local requests ask Ollama to refuse an over-long prompt rather than truncate it (observed with Ollama 0.34.2; see docs/INFERENCE.md)
 - **Gaps:**
-  - The local endpoint is not authenticated (OLLAMA-PORT). When Ollama is not running, any process running as the user can listen on that port. It would then receive local and hybrid requests with their attachments, which need no cloud consent.
+  - The local endpoint is not authenticated (OLLAMA-PORT). When Ollama is not running, any process running as the user can listen on that port. It would then receive local and hybrid requests with their attachments, which need no cloud consent. The same holds for a port chosen in Settings, and a mistyped port can send these requests to another local program.
   - Older Ollama versions may ignore the request not to truncate.
 
 ## Cloud endpoint

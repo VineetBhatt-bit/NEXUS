@@ -9,6 +9,8 @@ protocol AnswerEngine: Sendable {
                 onEvent: @escaping InferenceEngine.EventHandler) async throws
     func clearCache() async
     func localModels() async throws -> [LocalModel]
+    /// The models Ollama lists on `endpoint`: this Mac's loopback address, on the port the user chose.
+    func localModels(at endpoint: OllamaEndpoint) async throws -> [LocalModel]
 }
 
 extension InferenceEngine: AnswerEngine {}

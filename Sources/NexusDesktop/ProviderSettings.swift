@@ -64,13 +64,15 @@ final class ProviderSettings: ObservableObject {
         static let localOutput = "localOutputTokens"
         static let cloudPrompt = "cloudPromptTokens"
         static let historyTurns = "historyTurns"
+        static let ollamaPort = "ollamaPort"
         /// Every setting this model keeps in UserDefaults.
-        static let all = [endpoint, cloudModel, localModel, localContext, localOutput, cloudPrompt, historyTurns]
+        static let all = [endpoint, cloudModel, localModel, localContext, localOutput, cloudPrompt, historyTurns,
+                          ollamaPort]
     }
 
-    /// The preferred local model, context window and answer length are remembered as soon as
-    /// they are chosen, and so is the earlier-turn count. The cloud endpoint, model and prompt
-    /// budget are remembered only by `saveProvider`.
+    /// The preferred local model, context window, answer length, earlier-turn count and Ollama
+    /// port are remembered as soon as they are chosen. The cloud endpoint, model and prompt budget
+    /// are remembered only by `saveProvider`.
     /// Consent is never remembered.
     @Published var config: InferenceConfiguration {
         didSet {
@@ -86,10 +88,19 @@ final class ProviderSettings: ObservableObject {
             if config.historyTurns != oldValue.historyTurns {
                 defaults.set(config.historyTurns, forKey: Keys.historyTurns)
             }
+            if config.localEndpoint != oldValue.localEndpoint {
+                defaults.set(config.localEndpoint.port, forKey: Keys.ollamaPort)
+                // The inventory and the last check came from the service on the old port.
+                models = []
+                modelStatus = Self.portChangedStatus
+                clearHealth()
+            }
         }
     }
     @Published private(set) var models = [LocalModel]()
     @Published private(set) var modelStatus = "Inventory has not been checked."
+    /// The inventory status after the Ollama port changed, until the next refresh.
+    static let portChangedStatus = "The Ollama port changed. Refresh the inventory."
     @Published private(set) var loadingModels = false
     /// The last "Check model" result, or nil before the first check (model health check). Ending the
     /// session and "Delete everything" clear it.
@@ -138,6 +149,9 @@ final class ProviderSettings: ObservableObject {
            InferenceConfiguration.historyTurnChoices.contains(turns) {
             loaded.historyTurns = turns
         }
+        if let port = defaults.object(forKey: Keys.ollamaPort) as? Int, let endpoint = OllamaEndpoint(port: port) {
+            loaded.localEndpoint = endpoint
+        }
         // Set the stored value directly, so `didSet` does not write it back.
         _config = Published(initialValue: loaded)
     }
@@ -147,14 +161,19 @@ final class ProviderSettings: ObservableObject {
         guard !loadingModels else { return }
         loadingModels = true
         defer { loadingModels = false }
+        let endpoint = config.localEndpoint
         do {
-            models = try await engine.localModels()
+            let found = try await engine.localModels(at: endpoint)
+            // When the port changed meanwhile, this inventory is the old service's.
+            guard endpoint == config.localEndpoint else { return }
+            models = found
             if models.isEmpty {
                 modelStatus = "No compatible model in Ollama."
             } else {
                 modelStatus = "\(models.count) local model\(models.count == 1 ? "" : "s") available"
             }
         } catch {
+            guard endpoint == config.localEndpoint else { return }
             models = []
             modelStatus = "Ollama unavailable. Start Ollama and refresh."
         }
@@ -204,7 +223,8 @@ final class ProviderSettings: ObservableObject {
             checkingModel = false
         }
         let generation = healthGeneration
-        let result = await modelCheck.check(model: name, contextTokens: config.localContextTokens)
+        let result = await modelCheck.check(model: name, contextTokens: config.localContextTokens,
+                                            endpoint: config.localEndpoint)
         guard generation == healthGeneration else {
             return
         }
@@ -244,8 +264,8 @@ final class ProviderSettings: ObservableObject {
     /// "Delete everything" (STO-8): return every inference and provider setting to its default.
     /// That is Local inference with automatic model choice, cloud consent off with nothing shared,
     /// no cloud endpoint or model, and the default context window, answer length, cloud prompt
-    /// budget and earlier-turn count. None of them stays in UserDefaults. Stored API keys are
-    /// deleted by `deleteAllAPIKeys`.
+    /// budget, earlier-turn count and Ollama port. None of them stays in UserDefaults. Stored API
+    /// keys are deleted by `deleteAllAPIKeys`.
     func resetToDefaults() {
         clearHealth()
         config = InferenceConfiguration()

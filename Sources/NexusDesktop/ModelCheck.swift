@@ -8,6 +8,8 @@ protocol ModelChecking: Sendable {
     /// Whether the installed model `name` is listed, described and answers a one-token request,
     /// loaded with a window of `contextTokens`.
     func check(model name: String, contextTokens: Int) async -> ModelHealth
+    /// The same check against the Ollama service on `endpoint`, the port the user chose.
+    func check(model name: String, contextTokens: Int, endpoint: OllamaEndpoint) async -> ModelHealth
 }
 
 extension OllamaModelCheck: ModelChecking {}

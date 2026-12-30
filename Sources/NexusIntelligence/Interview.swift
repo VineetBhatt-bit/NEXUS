@@ -241,6 +241,8 @@ public struct InferenceConfiguration: Sendable {
     /// How many earlier turns from the same page a prompt carries, newest first (session context,
     /// `SessionContext.swift`). A value outside 0...`maximumHistoryTurns` is clamped.
     public var historyTurns = InferenceConfiguration.defaultHistoryTurns
+    /// The local Ollama service: always this Mac's loopback address, on the port the user chose.
+    public var localEndpoint = OllamaEndpoint.standard
     public init() {}
 
     /// Provisional (2026-12-30), awaiting the owner's approval: a conservative budget that leaves

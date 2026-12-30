@@ -20,10 +20,11 @@ public enum ModelHealth: Sendable, Equatable {
 /// what does Ollama say about it (`POST /api/show`: size, quantisation, context length), and does
 /// it answer a one-token request (`POST /api/generate` with `num_predict` 1).
 ///
-/// Only the loopback address is contacted, through a session configured like the engine's local
-/// one (no proxy, cookies, cache or redirects). The one-token request carries the app's own fixed
-/// prompt, never the user's text, and the context window later requests use, so the model it loads
-/// stays loaded for them; it can take a lot of memory for as long as Ollama keeps the model.
+/// Only the loopback address is contacted, on the port the user chose (`OllamaEndpoint`), through a
+/// session configured like the engine's local one (no proxy, cookies, cache or redirects). The
+/// one-token request carries the app's own fixed prompt, never the user's text, and the context
+/// window later requests use, so the model it loads stays loaded for them; it can take a lot of
+/// memory for as long as Ollama keeps the model.
 public struct OllamaModelCheck: Sendable {
     /// The one-token request's prompt: the app's own text.
     static let probePrompt = "Reply with OK."
@@ -38,15 +39,24 @@ public struct OllamaModelCheck: Sendable {
 
     private static let sharedSession = InferenceEngine.makeSession(local: true)
     private let session: URLSession
-    private let base = URL(string: "http://127.0.0.1:11434")!
+    private let endpoint: OllamaEndpoint
 
-    public init() {
+    /// A check of the service on `endpoint`, Ollama's default port unless the user chose another.
+    public init(endpoint: OllamaEndpoint = .standard) {
         session = Self.sharedSession
+        self.endpoint = endpoint
     }
 
     /// A check through `session`, for tests.
-    init(session: URLSession) {
+    init(session: URLSession, endpoint: OllamaEndpoint = .standard) {
         self.session = session
+        self.endpoint = endpoint
+    }
+
+    /// `check(model:contextTokens:)` against the service on `endpoint` instead, the port the user
+    /// chose. The app calls this one, so a changed port applies to the next check.
+    public func check(model name: String, contextTokens: Int, endpoint: OllamaEndpoint) async -> ModelHealth {
+        await OllamaModelCheck(session: session, endpoint: endpoint).check(model: name, contextTokens: contextTokens)
     }
 
     /// Check the installed model `name`, loading it with a window of `contextTokens` (at most the
@@ -56,7 +66,7 @@ public struct OllamaModelCheck: Sendable {
         do {
             inventory = try await models()
         } catch {
-            return .notResponding(Self.reason(error))
+            return .notResponding(Self.reason(error, endpoint: endpoint))
         }
         guard let model = inventory.first(where: { $0.name == name }) else {
             return .notInstalled
@@ -68,7 +78,7 @@ public struct OllamaModelCheck: Sendable {
             // Removed after the inventory was read.
             return .notInstalled
         } catch {
-            return .notResponding(Self.reason(error))
+            return .notResponding(Self.reason(error, endpoint: endpoint))
         }
         do {
             let seconds = try await answerOneToken(model, contextTokens: contextTokens)
@@ -76,7 +86,7 @@ public struct OllamaModelCheck: Sendable {
         } catch OllamaReplyFailure.notFound {
             return .notInstalled
         } catch {
-            return .installed(details, problem: Self.reason(error))
+            return .installed(details, problem: Self.reason(error, endpoint: endpoint))
         }
     }
 
@@ -95,7 +105,7 @@ public struct OllamaModelCheck: Sendable {
 
     /// The local chat models Ollama lists, read as `InferenceEngine.localModels` reads them.
     private func models() async throws -> [LocalModel] {
-        var request = URLRequest(url: base.appending(path: "api/tags"))
+        var request = URLRequest(url: endpoint.url("api/tags"))
         request.timeoutInterval = Self.inventoryTimeout
         let body: Data
         do {
@@ -130,7 +140,7 @@ public struct OllamaModelCheck: Sendable {
     }
 
     private func post(_ path: String, _ body: [String: Any], timeout: TimeInterval) throws -> URLRequest {
-        var request = URLRequest(url: base.appending(path: path))
+        var request = URLRequest(url: endpoint.url(path))
         request.httpMethod = "POST"
         request.timeoutInterval = timeout
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -165,13 +175,13 @@ public struct OllamaModelCheck: Sendable {
 
     // MARK: Reasons
 
-    /// One sentence for the user on why a step failed.
-    static func reason(_ error: Error) -> String {
+    /// One sentence for the user on why a step failed, naming the address of the service on `endpoint`.
+    static func reason(_ error: Error, endpoint: OllamaEndpoint = .standard) -> String {
         switch error {
         case let error as URLError:
             switch error.code {
             case .cannotConnectToHost, .cannotFindHost, .networkConnectionLost, .notConnectedToInternet:
-                return "Ollama is not running at 127.0.0.1:11434."
+                return "Ollama is not running at \(endpoint.address)."
             case .timedOut:
                 return "Ollama did not answer in time."
             case .cancelled:
