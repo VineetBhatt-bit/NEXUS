@@ -259,10 +259,18 @@ public actor Vault {
     /// version are written in one transaction, so a failed upgrade leaves the file as it was.
     /// The version is read again inside the transaction, because another connection may have
     /// upgraded the vault since it was first read.
+    ///
+    /// A write-protected vault that needs an upgrade is refused with a message that says so, and is
+    /// not changed: it cannot be upgraded, and this code reads only the format it writes. A
+    /// write-protected vault at that format opens as before.
     private static func upgradeFormat(of handle: OpaquePointer, upgrades: [String]) throws {
         let target = upgrades.count
-        guard try checkedFormat(of: handle, supported: target) < target else {
+        let found = try checkedFormat(of: handle, supported: target)
+        guard found < target else {
             return
+        }
+        guard sqlite3_db_readonly(handle, "main") != 1 else {
+            throw StorageError.database(writeProtectedMessage(found: found, target: target))
         }
         try execute("BEGIN IMMEDIATE", on: handle)
         do {
@@ -278,6 +286,12 @@ public actor Vault {
             sqlite3_exec(handle, "ROLLBACK", nil, nil, nil)
             throw error
         }
+    }
+
+    /// Why a write-protected vault in an older format was not opened.
+    static func writeProtectedMessage(found: Int, target: Int) -> String {
+        "The saved history uses vault format \(found) and must be upgraded to format \(target), but its "
+            + "file is write-protected. Nothing was changed. Allow writing to the file, then open NEXUS AI again."
     }
 
     private static func execute(_ sql: String, on handle: OpaquePointer) throws {

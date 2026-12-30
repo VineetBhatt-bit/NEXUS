@@ -87,9 +87,13 @@ final class ProviderSettings: ObservableObject {
     @Published private(set) var models = [LocalModel]()
     @Published private(set) var modelStatus = "Inventory has not been checked."
     @Published private(set) var loadingModels = false
-    /// The last "Check model" result, or nil before the first check (model health check).
+    /// The last "Check model" result, or nil before the first check (model health check). Ending the
+    /// session and "Delete everything" clear it.
     @Published private(set) var health: ModelHealthReport?
     @Published private(set) var checkingModel = false
+    /// Counts the clears of `health`, so a check that was running when it was cleared does not bring a
+    /// result back.
+    private var healthGeneration = 0
 
     private let engine: AnswerEngine
     private let modelCheck: any ModelChecking
@@ -191,8 +195,18 @@ final class ProviderSettings: ObservableObject {
         defer {
             checkingModel = false
         }
+        let generation = healthGeneration
         let result = await modelCheck.check(model: name, contextTokens: config.localContextTokens)
+        guard generation == healthGeneration else {
+            return
+        }
         health = ModelHealthReport(model: name, health: result)
+    }
+
+    /// Forgets the last "Check model" result, and the result of a check still running.
+    private func clearHealth() {
+        healthGeneration += 1
+        health = nil
     }
 
     /// Remember the cloud endpoint and model, and change the stored API key when asked.
@@ -224,6 +238,7 @@ final class ProviderSettings: ObservableObject {
     /// no cloud endpoint or model, and the default context window, answer length and cloud prompt
     /// budget. None of them stays in UserDefaults. Stored API keys are deleted by `deleteAllAPIKeys`.
     func resetToDefaults() {
+        clearHealth()
         config = InferenceConfiguration()
         // `didSet` wrote back what changed. Remove every setting, as on a Mac that never chose one.
         for key in Keys.all {
@@ -238,9 +253,10 @@ final class ProviderSettings: ObservableObject {
         try await Task.detached { try keys.deleteAllAPIKeys() }.value
     }
 
-    /// End of session: withdraw cloud consent and the cloud context scope, and return to
-    /// local inference. Consent is per session.
+    /// End of session: withdraw cloud consent and the cloud context scope, return to local
+    /// inference, and forget the last "Check model" result. Consent is per session.
     func endSession() {
+        clearHealth()
         config.cloudConsent = false
         config.cloudContext = []
         config.mode = .local

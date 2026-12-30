@@ -196,6 +196,8 @@ public final class CaptureController: ObservableObject {
     private var channel: ScreenChannel?
     /// The source chosen in the picker, kept while it is read or paused.
     private var screenFilter: SCContentFilter?
+    /// Gives the running stream rate changes, in order; nil while no stream runs.
+    private var rateUpdates: StreamRateUpdates?
     private var region = CGRect(x: 0, y: 0, width: 1, height: 1)
     private var revision = 0
     private var freezeID = UUID()
@@ -362,6 +364,7 @@ public final class CaptureController: ObservableObject {
     }
 
     private func beginScreen(_ filter: SCContentFilter, id: UUID) async {
+        let startedRate = screenAnalysisRate
         guard let configuration = streamConfiguration(contentSize: filter.contentRect.size,
                                                       pointPixelScale: CGFloat(filter.pointPixelScale),
                                                       capturesAudio: screenSpeech != nil) else {
@@ -400,6 +403,11 @@ public final class CaptureController: ObservableObject {
             isScreenActive = true
             isSystemAudioActive = configuration.capturesAudio
             status = configuration.capturesAudio ? "Screen analysis and system-audio transcription are active." : "Screen analysis is active."
+            let updates = rateUpdates(for: stream, filter: filter, capturesAudio: configuration.capturesAudio,
+                                      startedAt: startedRate, id: id)
+            rateUpdates = updates
+            // A rate chosen while the stream was starting is applied now.
+            updates.request(screenAnalysisRate)
         } catch {
             if screenID == id { stopScreen(); status = error.localizedDescription }
         }
@@ -542,15 +550,22 @@ public final class CaptureController: ObservableObject {
     }
 
     /// Pauses screen analysis: the stream and its system-audio recognizer stop, the screen text and
-    /// a frozen image are cleared, and the chosen source and the transcript are kept. A source still
-    /// being chosen is not paused; stop it.
+    /// a frozen image are cleared, and the chosen source and the transcript are kept. The transcript
+    /// includes the lines already heard from system audio, which can still be attached, as the status
+    /// line says. A source still being chosen is not paused; stop it.
+    ///
+    /// The system picker stays active and its observer registered while paused: the kept source came
+    /// from that picker session, and `resumeScreen` reads it again without asking. The observer's
+    /// events carry the old stream's ID, so a picker change while paused is ignored. Whether macOS
+    /// needs the picker active to read the kept source again has not been checked on a real share.
     public func pauseScreen() {
         guard isScreenActive else {
             return
         }
         releaseScreenStream()
         isScreenPaused = true
-        status = "Screen analysis paused. The chosen source and the transcript are kept."
+        status = "Screen analysis paused. The chosen source and the transcript, including system-audio lines, "
+            + "are kept."
     }
 
     /// Reads the paused source again, without the picker, with system audio when asked. Does nothing
@@ -591,25 +606,33 @@ public final class CaptureController: ObservableObject {
         await beginScreen(filter, id: id)
     }
 
-    /// Gives a running stream the current screen-analysis rate. A paused or stopped source gets it
-    /// when it starts.
+    /// Gives a running stream the current screen-analysis rate, after any change still being applied
+    /// (`StreamRateUpdates`). A stream still starting gets it once it runs, and a paused or stopped
+    /// source when it starts.
     private func updateRunningStream() {
-        guard isScreenActive, let stream, let filter = screenFilter,
-              let configuration = streamConfiguration(contentSize: filter.contentRect.size,
-                                                      pointPixelScale: CGFloat(filter.pointPixelScale),
-                                                      capturesAudio: isSystemAudioActive) else {
-            return
-        }
-        let id = screenID
-        Task { @MainActor [weak self] in
+        rateUpdates?.request(screenAnalysisRate)
+    }
+
+    /// The rate updates for `stream`, which started at `rate`. A failed change leaves the stream at
+    /// its rate before and says so in the status line. Not checked on a real share: a failure of
+    /// `SCStream.updateConfiguration` has never been seen, and no test reaches this closure.
+    private func rateUpdates(for stream: SCStream, filter: SCContentFilter, capturesAudio: Bool,
+                             startedAt rate: ScreenAnalysisRate, id: UUID) -> StreamRateUpdates {
+        StreamRateUpdates(startedAt: rate) { [weak self] rate in
+            guard let configuration = ScreenStreamSettings.configuration(
+                contentSize: filter.contentRect.size, pointPixelScale: CGFloat(filter.pointPixelScale),
+                rate: rate, capturesAudio: capturesAudio
+            ) else {
+                return
+            }
             do {
                 try await stream.updateConfiguration(configuration)
             } catch {
-                guard let self, self.screenID == id else {
-                    return
+                if let self, self.screenID == id {
+                    self.status = "The new screen analysis rate applies when screen analysis starts again: "
+                        + error.localizedDescription
                 }
-                self.status = "The new screen analysis rate applies when screen analysis starts again: "
-                    + error.localizedDescription
+                throw error
             }
         }
     }
@@ -632,6 +655,8 @@ public final class CaptureController: ObservableObject {
     private func releaseScreenStream() {
         discardImage()
         screenID = nil
+        rateUpdates?.end()
+        rateUpdates = nil
         let old = stream
         channel?.close()
         stream = nil

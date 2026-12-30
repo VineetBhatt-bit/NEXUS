@@ -5,7 +5,6 @@
 // Mocked: a fake engine, a temporary vault, a fake runner, a fake key store and a fake capture service
 // (see TestDoubles.swift). Every model reply is the fake engine's fixed text, so these tests show what
 // the app sends and records, not how any model reviews or scores a story.
-import Combine
 import Foundation
 import NexusIntelligence
 import XCTest
@@ -97,24 +96,27 @@ final class StarHelperWorkspaceTests: WorkspaceTestCase {
         workspace.mock.star = outline
         workspace.mock.useStarStory()
 
-        // "Next question", as the view does it.
+        // "Next question": a replica of the view's two statements (SessionViews.swift), not the view
+        // itself, so it can drift from the view.
         workspace.mockIndex += 1
         workspace.candidate = ""
         XCTAssertEqual(workspace.mock.star, StarStory())
         XCTAssertEqual(workspace.mockQuestion, MockInterview.questions(for: .hr)[1])
     }
 
-    // Views observe only `Workspace`, so a change to the outline must reach it before it happens.
-    func testOutlineChangesReachTheViewsBeforeTheyHappen() {
+    // Regression (STAR review, findings 1 and 4): the track picker writes `mockTopic`, which kept the
+    // outline; on Technical the helper is hidden, yet the outline still made the quit question appear.
+    // This replaces a test of `objectWillChange` forwarding that passed without the STAR code.
+    func testChangingTheTrackClearsTheOutlineAndItsSessionWork() {
         let workspace = makeWorkspace()
-        var seen: [StarStory] = []
-        let subscription = workspace.objectWillChange.sink { [unowned workspace] _ in
-            seen.append(workspace.mock.star)
-        }
-        defer { subscription.cancel() }
+        workspace.mockTopic = .behavioral
+        workspace.mock.star = outline
+        XCTAssertTrue(workspace.hasSessionWork)
 
-        workspace.mock.star.situation = "Our release was at risk."
-        XCTAssertEqual(seen.last, StarStory(), "The views were told only after the outline changed")
-        XCTAssertEqual(workspace.mock.star.situation, "Our release was at risk.")
+        workspace.mockTopic = .technical
+        XCTAssertEqual(workspace.mock.star, StarStory(), "The outline outlived its track")
+        XCTAssertFalse(workspace.hasSessionWork, "A hidden outline still counted as session work")
+        workspace.mockTopic = .behavioral
+        XCTAssertEqual(workspace.mock.star, StarStory())
     }
 }

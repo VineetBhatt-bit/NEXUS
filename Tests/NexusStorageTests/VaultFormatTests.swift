@@ -256,6 +256,64 @@ final class VaultFormatTests: XCTestCase {
         XCTAssertEqual(profile, VaultUpgradeTests.savedProfile)
     }
 
+    // Regression (vault review, finding 1): a write-protected vault at format 0 failed with SQLite's bare
+    // "attempt to write a readonly database", because the upgrade's transaction could not write the new
+    // version. It is now refused with a message that names the cause, and is not changed.
+    func testAWriteProtectedVaultThatNeedsAnUpgradeIsRefusedWithItsReasonAndNotChanged() throws {
+        try copyFixture()
+        try FileManager.default.setAttributes([.posixPermissions: 0o400], ofItemAtPath: store.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: store.path) }
+        let before = try Data(contentsOf: store)
+        let expected = Vault.writeProtectedMessage(found: 0, target: 1)
+        XCTAssertThrowsError(try Vault.open(at: store, keys: HeldKeys(VaultUpgradeTests.key))) { error in
+            guard case StorageError.database(let message) = error else {
+                return XCTFail("Unexpected error: \(error)")
+            }
+            XCTAssertEqual(message, expected)
+        }
+        XCTAssertEqual(try Data(contentsOf: store), before, "A write-protected vault was changed")
+        XCTAssertEqual(try files(), ["sessions.sqlite"])
+        XCTAssertEqual(try formatVersion(at: store), "integer 0")
+    }
+
+    // The version is read again inside the upgrade's transaction: when another connection upgraded the
+    // vault after it was first read, the steps are not run a second time. (Coverage for the vault review's
+    // finding 2; the code was already there.)
+    func testAnUpgradeAnotherConnectionFinishedFirstIsNotRunAgain() async throws {
+        try copyFixture()
+        // A hypothetical chain (test data, not this code's) whose one step fails if it runs twice.
+        let chain = ["CREATE TABLE step0 (x)"]
+        var other: OpaquePointer?
+        defer { sqlite3_close(other) }
+        XCTAssertEqual(sqlite3_open_v2(store.path, &other, SQLITE_OPEN_READWRITE, nil), SQLITE_OK)
+        XCTAssertEqual(sqlite3_exec(other, "BEGIN IMMEDIATE", nil, nil, nil), SQLITE_OK)
+        XCTAssertEqual(sqlite3_exec(other, "CREATE TABLE step0 (x); PRAGMA user_version = 1", nil, nil, nil),
+                       SQLITE_OK)
+
+        // The open reads format 0, which is still the committed one, then waits for the write lock.
+        let store = self.store
+        let opening = Task.detached { () -> Result<TimeInterval, Error> in
+            let started = Date()
+            do {
+                _ = try Vault(url: store, key: VaultUpgradeTests.key, upgrades: chain)
+                return .success(Date().timeIntervalSince(started))
+            } catch {
+                return .failure(error)
+            }
+        }
+        try await Task.sleep(nanoseconds: 500_000_000)
+        XCTAssertEqual(sqlite3_exec(other, "COMMIT", nil, nil, nil), SQLITE_OK)
+
+        switch await opening.value {
+        case .success(let waited):
+            XCTAssertGreaterThan(waited, 0.3, "The open did not wait for the other connection's upgrade")
+        case .failure(let error):
+            XCTFail("The upgrade ran again: \(error)")
+        }
+        XCTAssertEqual(try formatVersion(at: store), "integer 1")
+        XCTAssertEqual(try tableNames(at: store), ["records", "step0"])
+    }
+
     func testAVaultFromANewerVersionIsRefusedAndNeverModified() async throws {
         try copyFixture()
         try writeFormatVersion(99, at: store)

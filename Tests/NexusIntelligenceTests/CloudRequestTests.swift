@@ -15,6 +15,8 @@ private final class RetryProtocol: URLProtocol {
         case fail(URLError.Code)
         /// HTTP 200 with the start of a stream, then, once the test has seen its token, a lost connection.
         case streamThenFail(String, URLError.Code)
+        /// HTTP 200, then a failure before any of the stream arrives.
+        case acceptedThenFail(URLError.Code)
     }
 
     struct Sent {
@@ -106,6 +108,9 @@ private final class RetryProtocol: URLProtocol {
                 _ = seen.wait(timeout: .now() + 5)
                 client?.urlProtocol(self, didFailWithError: URLError(code))
             }
+        case .acceptedThenFail(let code):
+            respond(status: 200, headers: [:])
+            client?.urlProtocol(self, didFailWithError: URLError(code))
         }
     }
 
@@ -305,6 +310,21 @@ final class CloudRequestTests: XCTestCase {
         let seconds = await waits.seconds
         XCTAssertEqual(seconds, [])
         XCTAssertEqual(RetryProtocol.cloudRequests.count, 1)
+    }
+
+    // Regression (providers review, finding 3): a connection lost after the provider's 200 response
+    // was retried, so a request the provider had accepted, and may bill, was sent again.
+    func testALostConnectionAfterTheProviderAcceptedTheRequestIsNotRetried() async throws {
+        let waits = Waits()
+        let driver = engine([.acceptedThenFail(.networkConnectionLost), answered()], waits: waits)
+        let events = Events()
+        let error = await failure(driver, events: events)
+        XCTAssertEqual((error as? URLError)?.code, .networkConnectionLost)
+        let seconds = await waits.seconds
+        XCTAssertEqual(seconds, [], "A request the provider accepted was retried")
+        XCTAssertEqual(RetryProtocol.cloudRequests.count, 1)
+        let text = await events.text
+        XCTAssertEqual(text, "")
     }
 
     func testCancellingDuringTheWaitSendsNoRetry() async throws {

@@ -158,6 +158,9 @@ final class CaptureMenuCommandTests: WorkspaceTestCase {
     }
 
     /// The menu bar item's End Session… is the Session menu's, so it asks before anything ends.
+    /// This exercises only `SessionMenu.endSession`, which predates the menu bar item, so it passes
+    /// without the menu bar code. That the item calls it is checked by a source test
+    /// (`testTheAppShowsTheMenuBarItemAndTheCommandsReadTheShortcuts`).
     func testEndSessionFromTheMenuBarAsksFirst() {
         let workspace = makeWorkspace()
         workspace.question = "Live question"
@@ -198,7 +201,8 @@ final class MenuBarSourceTests: XCTestCase {
                       "The Session menu has no capture commands")
     }
 
-    /// The app's fixed menu shortcuts are reserved, so no command can take them.
+    /// The app's fixed menu shortcuts are reserved, so no command can take them. Every app source file is
+    /// scanned, not only NexusApp.swift, so a fixed shortcut added elsewhere is caught too.
     func testTheAppsFixedMenuShortcutsAreReserved() throws {
         let app = try source("Sources/NexusDesktop/NexusApp.swift")
         let fixed = [
@@ -209,7 +213,15 @@ final class MenuBarSourceTests: XCTestCase {
             XCTAssertTrue(app.contains(line), "The app no longer has \(line)")
             XCTAssertTrue(ReservedShortcut.all.contains { $0.storage == storage }, "\(storage) is not reserved")
         }
-        let bound = app.components(separatedBy: ".keyboardShortcut(\"").count - 1
+        let folder = root.appendingPathComponent("Sources/NexusDesktop")
+        let names = try FileManager.default.contentsOfDirectory(atPath: folder.path)
+            .filter { $0.hasSuffix(".swift") && $0 != "KeyboardShortcuts.swift" }
+        XCTAssertTrue(names.contains("NexusApp.swift"))
+        var bound = 0
+        for name in names {
+            let text = try source("Sources/NexusDesktop/" + name)
+            bound += text.components(separatedBy: ".keyboardShortcut(\"").count - 1
+        }
         XCTAssertEqual(bound, fixed.count, "A new fixed menu shortcut is not in the reserved list")
     }
 

@@ -25,7 +25,8 @@ struct RunRecord: Equatable {
 /// Pure: it reads only what it is given, so tests build it from fixed input. Every text that came from
 /// a person or a model (questions, answers, practice replies, feedback, quotes, improvements and route
 /// labels) is written as quoted plain text through `MarkdownText`, so it cannot add a link, an image, a
-/// heading, HTML or any other structure. Routes are as the engine reported them, and a request shared
+/// heading, HTML or any other structure, except that a renderer may still auto-link a bare e-mail
+/// address, which then shows its own address. Routes are as the engine reported them, and a request shared
 /// with a cloud provider is marked in its heading and says what it sent. Rubric levels appear only
 /// with their grounded quotes, as the Mock page shows them (CLAUDE.md, "Practice rubric").
 ///
@@ -318,7 +319,9 @@ struct SessionReport {
 /// Each ASCII punctuation character that can start or shape Markdown, in CommonMark, GitHub or common
 /// editors, is written after a backslash, which CommonMark allows before any ASCII punctuation: all of
 /// them but the six that never do (" ' , ; ? /). So no link, image, heading, list, table, code, HTML,
-/// entity, autolink, mention or emphasis can form. Control characters other than the tab, and the
+/// entity, autolink, mention or emphasis can form, with one exception: GitHub-flavoured Markdown still
+/// auto-links a bare e-mail address, whose visible text is then the address itself
+/// (`testABareEmailAddressIsTheOnlyLinkAndShowsItsOwnAddress`). Control characters other than the tab, and the
 /// bidirectional marks, embeddings, overrides and isolates, become U+FFFD, so they cannot hide or
 /// reorder the text.
 enum MarkdownText {

@@ -56,7 +56,7 @@ final class SessionReportWorkspaceTests: WorkspaceTestCase {
         let running = workspace.sessionReport(exported: exported)
         XCTAssertTrue(running.generating, "The running answer is not said to be left out")
         XCTAssertTrue(running.entries.isEmpty)
-        XCTAssertFalse(workspace.hasSessionReport, "An answer still running is something to report")
+        XCTAssertFalse(workspace.hasSessionReport, "A still-running answer alone is not yet something to report")
         await engine.release()
         await finish(workspace)
 

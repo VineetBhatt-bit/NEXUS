@@ -106,7 +106,8 @@ struct ShortcutSettingsCard: View {
 
 /// Records the next key press as a command's shortcut. While it records, a local key-down monitor
 /// takes every key press of this app, so the press reaches no menu, field or button: even ⌘Q is
-/// only read, and refused as reserved. It never sees other apps' keys.
+/// only read, and refused as reserved. It never sees other apps' keys. Recording stops when the app
+/// stops being active or a window stops being the key window, so keys typed elsewhere are not taken.
 @MainActor
 final class ShortcutRecorder: ObservableObject {
     /// The command being recorded, or nil.
@@ -114,6 +115,13 @@ final class ShortcutRecorder: ObservableObject {
     /// Why the last key press was refused, or empty.
     @Published private(set) var message = ""
     private var monitor: KeyDownMonitor?
+    private let notifications: NotificationCenter
+    private var observers: [NSObjectProtocol] = []
+
+    /// `notifications` is where the app and window notifications are observed; tests pass their own.
+    init(notifications: NotificationCenter = .default) {
+        self.notifications = notifications
+    }
 
     func start(_ command: ShortcutCommand, settings: ShortcutSettings) {
         stop()
@@ -128,11 +136,24 @@ final class ShortcutRecorder: ObservableObject {
                 self.record(event, settings: settings)
             }
         }
+        for name in [NSApplication.didResignActiveNotification, NSWindow.didResignKeyNotification] {
+            // Delivered on the main queue, as `queue` asks.
+            let observer = notifications.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.stop()
+                }
+            }
+            observers.append(observer)
+        }
     }
 
     func stop() {
         monitor = nil
         recording = nil
+        for observer in observers {
+            notifications.removeObserver(observer)
+        }
+        observers = []
     }
 
     private func record(_ event: NSEvent, settings: ShortcutSettings) {

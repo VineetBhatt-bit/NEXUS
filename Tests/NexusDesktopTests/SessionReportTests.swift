@@ -548,5 +548,26 @@ final class SessionReportTests: XCTestCase {
         XCTAssertEqual(permissions, 0o600)
         let missing = folder.appendingPathComponent("no such folder").appendingPathComponent("report.md")
         XCTAssertThrowsError(try SessionReportFile.write(text, to: missing))
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), ["report.md"],
+                       "A staged file was left behind")
+    }
+
+    // Regression (reports review, finding 2): the report was written with the default permissions
+    // (0644 under the usual umask) and narrowed to 0600 only afterwards, so other local users could
+    // briefly read it. The file it is written to is now created for the user only.
+    func testTheReportIsNeverOnDiskForOtherUsers() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer {
+            try? FileManager.default.removeItem(at: folder)
+        }
+        let file = folder.appendingPathComponent("report.md")
+        let text = report(entries: [entry(1, question: "q", answer: "a")]).markdown(in: india)
+        let staged = try SessionReportFile.stage(text, beside: file)
+        XCTAssertEqual(staged.deletingLastPathComponent().path, folder.path, "Staged outside the chosen folder")
+        let permissions = try FileManager.default.attributesOfItem(atPath: staged.path)[.posixPermissions] as? Int
+        XCTAssertEqual(permissions, 0o600, "The report existed with wider permissions than the user's own")
+        XCTAssertEqual(try String(contentsOf: staged, encoding: .utf8), text)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path), "Staging wrote the chosen file")
     }
 }

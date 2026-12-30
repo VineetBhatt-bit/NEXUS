@@ -85,7 +85,10 @@ enum ModelCheckText {
         case .installed(_, let problem):
             return "\(report.model) is installed but did not answer. \(problem)"
         case .notInstalled:
-            return "\(report.model) is not installed in Ollama. Refresh the inventory, or pull the model in Ollama."
+            // Also a model that is installed but is not a local chat model: a cloud model, or one without
+            // the completion capability (models review, finding 3).
+            return "\(report.model) is not an installed local chat model in Ollama. Refresh the inventory, "
+                + "or pull the model in Ollama."
         case .notResponding(let reason):
             return "\(report.model) could not be checked. \(reason)"
         }

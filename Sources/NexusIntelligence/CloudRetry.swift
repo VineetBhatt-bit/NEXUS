@@ -14,8 +14,10 @@ struct ProviderRejection: Error, Equatable {
 /// Bounded retries with exponential backoff for a cloud request's transient failures (INT-8).
 ///
 /// - Only a lost connection and HTTP 429, 502, 503 and 504 are retried. Every other HTTP 4xx and
-///   5xx ends the request at once, and so does any failure after answer text has arrived: the
-///   engine raises those as another error type, which this policy never retries.
+///   5xx ends the request at once, and so does any failure after answer text has arrived, or after
+///   the provider answered with a success status: the engine raises those as other error types,
+///   which this policy never retries. A lost connection is therefore retried only before any
+///   response arrived.
 /// - Before retry `n` the request waits `initialDelay × 2^(n−1)`, at most `maximumDelay`.
 /// - A Retry-After wait is honoured up to `retryAfterCap`: the request waits the longer of it and
 ///   the backoff. A provider that asks for longer is not retried, so the user is not kept waiting.

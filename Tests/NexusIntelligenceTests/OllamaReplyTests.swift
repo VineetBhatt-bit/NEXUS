@@ -106,6 +106,19 @@ final class OllamaReplyTests: XCTestCase {
         XCTAssertThrowsError(try OllamaInventory.decode(data("not json")))
     }
 
+    /// Hand-written. Regression (models review, finding 4, pre-existing): a format or context length of an
+    /// unexpected type in one model failed the whole `/api/tags` reply, so no local model was listed.
+    func testOneModelsWrongTypedFormatOrContextLengthLeavesTheRestOfTheInventory() throws {
+        let reply = #"{"models":["#
+            + #"{"name":"a:1b","size":10,"details":{"format":"gguf","context_length":"4096"}},"#
+            + #"{"name":"b:1b","size":10,"details":{"format":7}},"#
+            + #"{"name":"c:1b","size":10,"details":{"format":"gguf","context_length":8192}}"#
+            + #"]}"#
+        let models = try OllamaInventory.decode(data(reply))
+        XCTAssertEqual(models.map(\.name), ["a:1b", "c:1b"], "A model without a readable format was listed")
+        XCTAssertEqual(models.map(\.contextLength), [nil, 8192])
+    }
+
     // MARK: /api/show
 
     func testTheRecordedShowReplyIsRead() throws {
@@ -157,6 +170,34 @@ final class OllamaReplyTests: XCTestCase {
         XCTAssertEqual(capabilities.first, "c1")
         XCTAssertFalse(capabilities.contains { $0.contains("bad") })
         XCTAssertEqual(try show(#"{"details":{"quantization_level":"Q4\u202EK"}}"#).quantization, nil)
+    }
+
+    /// Hand-written. Regression (models review, finding 1): one value of an unexpected type, a number for
+    /// a label or a number among the capabilities, failed the whole reply, so the model was reported as
+    /// not responding instead of having that one field left out.
+    func testShowFieldsOfAnUnexpectedTypeAreLeftOutAlone() throws {
+        let mixed = try show(#"{"details":{"parameter_size":30,"quantization_level":"Q4"},"#
+                             + #""capabilities":["completion",1,null,{"a":1}]}"#)
+        XCTAssertNil(mixed.parameterSize)
+        XCTAssertEqual(mixed.quantization, "Q4")
+        XCTAssertEqual(mixed.capabilities, ["completion"])
+
+        let nulls = try show(#"{"details":{"family":null,"parameter_size":"8B"},"capabilities":"completion"}"#)
+        XCTAssertNil(nulls.family)
+        XCTAssertEqual(nulls.parameterSize, "8B")
+        XCTAssertEqual(nulls.capabilities, [], "Capabilities that are not a list are left out")
+
+        let info = try show(#"{"details":"8B","model_info":{"general.parameter_count":8030261248}}"#)
+        XCTAssertEqual(info.parameterCount, 8_030_261_248, "Details that are not an object failed the reply")
+        XCTAssertNil(info.parameterSize)
+
+        // A section of the wrong type still counts as describing nothing, and an error is never ignored.
+        XCTAssertThrowsError(try show(#"{"details":"8B","model_info":[1]}"#)) {
+            XCTAssertEqual($0 as? OllamaReplyFailure, .unreadable)
+        }
+        XCTAssertThrowsError(try show(#"{"details":{},"error":7}"#)) {
+            XCTAssertEqual($0 as? OllamaReplyFailure, .unreadable, "A malformed error was read as a success")
+        }
     }
 
     // MARK: /api/generate

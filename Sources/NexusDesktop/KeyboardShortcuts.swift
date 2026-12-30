@@ -309,7 +309,9 @@ struct ReservedShortcut: Equatable {
     }
 
     /// The standard macOS shortcuts (the app, window and Edit menus, and system-wide keys such as
-    /// Spotlight and the screenshot keys), then the app's own fixed menu shortcuts.
+    /// Spotlight and the screenshot keys), the ones the studio window's own menus and text fields add
+    /// (the sidebar, toolbar and tab bar, Find, spelling and the paste variants), then the app's own
+    /// fixed menu shortcuts.
     static let all: [ReservedShortcut] = [
         ReservedShortcut("cmd+q", "Quit"),
         ReservedShortcut("cmd+w", "Close Window"),
@@ -336,6 +338,20 @@ struct ReservedShortcut: Equatable {
         ReservedShortcut("shift+cmd+3", "Screenshot"),
         ReservedShortcut("shift+cmd+4", "Screenshot of a Selection"),
         ReservedShortcut("shift+cmd+5", "Screenshot and Recording Options"),
+        ReservedShortcut("ctrl+cmd+s", "Show Sidebar"),
+        ReservedShortcut("opt+cmd+t", "Show Toolbar"),
+        ReservedShortcut("shift+cmd+t", "Show Tab Bar"),
+        ReservedShortcut("shift+cmd+\\", "Show All Tabs"),
+        ReservedShortcut("cmd+f", "Find"),
+        ReservedShortcut("opt+cmd+f", "Find and Replace"),
+        ReservedShortcut("cmd+g", "Find Next"),
+        ReservedShortcut("shift+cmd+g", "Find Previous"),
+        ReservedShortcut("cmd+e", "Use Selection for Find"),
+        ReservedShortcut("cmd+j", "Jump to Selection"),
+        ReservedShortcut("shift+cmd+;", "Show Spelling and Grammar"),
+        ReservedShortcut("cmd+;", "Check Document Now"),
+        ReservedShortcut("opt+cmd+v", "Paste Style"),
+        ReservedShortcut("opt+shift+cmd+v", "Paste and Match Style"),
         ReservedShortcut("shift+cmd+l", "Open Live Session"),
         ReservedShortcut("opt+cmd+p", "Show Answer Panel"),
     ]

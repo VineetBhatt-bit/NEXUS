@@ -31,7 +31,7 @@ struct StarHelperSection: View {
             }
             .confirmationDialog("Replace your response with the STAR outline?", isPresented: $confirmingReplace) {
                 Button("Replace response") {
-                    studio.mock.useStarStory()
+                    studio.mock.useStarStory(replacingTypedText: true)
                 }
                 Button("Cancel", role: .cancel) {}
             } message: {

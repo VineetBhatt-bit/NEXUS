@@ -353,8 +353,10 @@ struct ModelRecord: Decodable {
 
         init(from decoder: Decoder) throws {
             let container = try decoder.container(keyedBy: CodingKeys.self)
-            format = try container.decodeIfPresent(String.self, forKey: .format)
-            context_length = try container.decodeIfPresent(Int.self, forKey: .context_length)
+            // A wrong-typed format leaves this model out (`localChat` needs one); a wrong-typed context
+            // length leaves the length unknown. Neither fails the rest of the inventory.
+            format = (try? container.decodeIfPresent(String.self, forKey: .format)) ?? nil
+            context_length = (try? container.decodeIfPresent(Int.self, forKey: .context_length)) ?? nil
             let size = try? container.decodeIfPresent(String.self, forKey: .parameter_size)
             parameter_size = ModelText.label(size)
             let quantization = try? container.decodeIfPresent(String.self, forKey: .quantization_level)

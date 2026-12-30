@@ -108,6 +108,23 @@ final class ShortcutConflictTests: XCTestCase {
         XCTAssertEqual(ShortcutProblem.reserved("Quit").message(for: quit), "⌘Q is reserved for Quit.")
     }
 
+    // Regression (menu bar review, finding 1): shortcuts the studio window's own menus and text fields
+    // already have, such as the sidebar's ⌃⌘S and Find's ⌘F, could be given to a command.
+    func testTheWindowsOwnMenuShortcutsAreRefusedForEveryCommand() throws {
+        let window = ["ctrl+cmd+s": "Show Sidebar", "opt+cmd+t": "Show Toolbar", "shift+cmd+t": "Show Tab Bar",
+                      "shift+cmd+\\": "Show All Tabs", "cmd+f": "Find", "opt+cmd+f": "Find and Replace",
+                      "cmd+g": "Find Next", "shift+cmd+g": "Find Previous", "cmd+e": "Use Selection for Find",
+                      "cmd+j": "Jump to Selection", "shift+cmd+;": "Show Spelling and Grammar",
+                      "cmd+;": "Check Document Now", "opt+cmd+v": "Paste Style",
+                      "opt+shift+cmd+v": "Paste and Match Style"]
+        for (text, name) in window {
+            let shortcut = try XCTUnwrap(Shortcut(storage: text), text)
+            for command in ShortcutCommand.allCases {
+                XCTAssertEqual(ShortcutMap.standard.problem(assigning: shortcut, to: command), .reserved(name), text)
+            }
+        }
+    }
+
     func testOnlyAnExactMatchConflicts() throws {
         for text in ["shift+cmd+q", "opt+cmd+q", "ctrl+opt+cmd+h", "shift+cmd+,", "shift+cmd+w"] {
             let shortcut = try XCTUnwrap(Shortcut(storage: text))
@@ -247,6 +264,25 @@ final class ShortcutSettingsTests: XCTestCase {
 
     private var storedKeys: Set<String> {
         Set((defaults.persistentDomain(forName: suiteName) ?? [:]).keys)
+    }
+
+    // Regression (menu bar review, finding 2): recording stayed armed after the user switched to another
+    // app or window, and its key monitor kept taking every key press of this app.
+    func testRecordingStopsWhenTheAppOrAWindowLosesFocus() async throws {
+        _ = NSApplication.shared
+        let settings = ShortcutSettings(defaults: defaults)
+        let center = NotificationCenter()
+        for name in [NSApplication.didResignActiveNotification, NSWindow.didResignKeyNotification] {
+            let recorder = ShortcutRecorder(notifications: center)
+            recorder.start(.microphone, settings: settings)
+            XCTAssertEqual(recorder.recording, .microphone)
+            center.post(name: name, object: nil)
+            for _ in 0..<200 where recorder.recording != nil {
+                try await Task.sleep(nanoseconds: 10_000_000)
+            }
+            XCTAssertNil(recorder.recording, "\(name.rawValue) left the recorder armed")
+        }
+        XCTAssertEqual(settings.map, .standard, "Stopping changed a shortcut")
     }
 
     func testANewStoreHasTheDefaultsAndStoresNothing() {

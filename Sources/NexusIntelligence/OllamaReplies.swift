@@ -66,17 +66,49 @@ public struct ModelDetails: Sendable, Equatable {
     /// The largest context length accepted; anything larger is left out as implausible.
     static let contextLimit = 1 << 30
 
+    /// The reply, read leniently: a label, capability or section of an unexpected type is left out
+    /// rather than failing the whole reply. Only `error` is strict, so that a malformed error is never
+    /// read as a success.
     private struct Reply: Decodable {
         struct Details: Decodable {
             var family: String?
             var parameter_size: String?
             var quantization_level: String?
+
+            private enum CodingKeys: String, CodingKey {
+                case family, parameter_size, quantization_level
+            }
+
+            init(from decoder: Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                family = Reply.text(container, .family)
+                parameter_size = Reply.text(container, .parameter_size)
+                quantization_level = Reply.text(container, .quantization_level)
+            }
         }
 
         var details: Details?
         var model_info: [String: InfoValue]?
         var capabilities: [String]?
         var error: String?
+
+        private enum CodingKeys: String, CodingKey {
+            case details, model_info, capabilities, error
+        }
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            details = (try? container.decodeIfPresent(Details.self, forKey: .details)) ?? nil
+            model_info = (try? container.decodeIfPresent([String: InfoValue].self, forKey: .model_info)) ?? nil
+            let listed = (try? container.decodeIfPresent([InfoValue].self, forKey: .capabilities)) ?? nil
+            capabilities = listed.map { $0.compactMap(\.text) }
+            error = try container.decodeIfPresent(String.self, forKey: .error)
+        }
+
+        /// The text at `key`, or nil when it is missing or not text.
+        static func text<Key: CodingKey>(_ container: KeyedDecodingContainer<Key>, _ key: Key) -> String? {
+            ((try? container.decodeIfPresent(InfoValue.self, forKey: key)) ?? nil)?.text
+        }
     }
 
     /// One `model_info` value. Only whole numbers and text are read; anything else, such as a

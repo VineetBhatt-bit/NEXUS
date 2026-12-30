@@ -138,7 +138,10 @@ final class CapturePauseTests: XCTestCase {
         XCTAssertFalse(capture.isScreenActive)
         XCTAssertFalse(capture.isScreenPending, "A paused source must not read as a pending start")
         XCTAssertFalse(capture.isSystemAudioActive)
-        XCTAssertEqual(capture.status, "Screen analysis paused. The chosen source and the transcript are kept.")
+        // Regression (capture review, finding 4): the status did not say that system-audio lines heard
+        // before the pause stay in the transcript, which can still be attached.
+        XCTAssertEqual(capture.status, "Screen analysis paused. The chosen source and the transcript, including "
+                       + "system-audio lines, are kept.")
         // Nothing hidden can be attached: the screen text and the image show only while reading.
         XCTAssertEqual(capture.screenText, "")
         XCTAssertEqual(capture.screenSummary, "")

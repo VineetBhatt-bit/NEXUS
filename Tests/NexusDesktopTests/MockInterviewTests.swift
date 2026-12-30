@@ -129,7 +129,7 @@ final class MockInterviewTests: WorkspaceTestCase {
         workspace.mock.objectWillChange.send()
         XCTAssertEqual(replies.count, beforeSend + 1)
 
-        let record = workspace.mock.reviewRecorder()
+        let record = workspace.mock.reviewRecorder(run: { nil })
         let beforeReview = reviewCounts.count
         record("feedback")
         XCTAssertEqual(reviewCounts.dropFirst(beforeReview).first, 0,

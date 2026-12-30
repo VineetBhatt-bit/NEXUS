@@ -126,9 +126,10 @@ final class StarStoryTests: XCTestCase {
         XCTAssertEqual(round.scoringRequest.answer, round.reply, "Scoring would not score the reply")
         XCTAssertTrue(round.reviewPrompt.hasSuffix("My response: " + round.reply))
 
-        // Using it again after an edit to the outline replaces the reply with the new outline.
+        // Using it again after an edit to the outline replaces the reply with the new outline, once the
+        // user has agreed: the reply then differs from the outline, so the view asks first.
         round.star.task = "I had to keep the date."
-        round.useStarStory()
+        round.useStarStory(replacingTypedText: true)
         XCTAssertEqual(
             round.reply,
             "Our release was at risk.\n\nI had to keep the date.\n\nI asked for help.\n\nWe shipped."
@@ -160,10 +161,30 @@ final class StarStoryTests: XCTestCase {
         XCTAssertFalse(round.starWouldReplaceReply, "A blank reply needs no question")
         round.reply = "Something I typed."
         XCTAssertTrue(round.starWouldReplaceReply, "Typed text would be replaced without asking")
-        round.useStarStory()
+        round.useStarStory(replacingTypedText: true)
         XCTAssertFalse(round.starWouldReplaceReply, "A reply that is the outline needs no question")
         round.reply += " And a sentence I added."
         XCTAssertTrue(round.starWouldReplaceReply, "An edited reply would be replaced without asking")
+    }
+
+    // Regression (STAR review, finding 2): `useStarStory` overwrote typed text whenever it was called,
+    // relying on the view to ask first.
+    func testTypedTextIsReplacedOnlyWhenTheUserAgreed() {
+        let round = MockInterview()
+        round.topic = .behavioral
+        round.star = story("Our release was at risk.", "", "I asked for help.", "")
+        round.reply = "Something I typed."
+        round.useStarStory()
+        XCTAssertEqual(round.reply, "Something I typed.", "Typed text was replaced without the user agreeing")
+        round.useStarStory(replacingTypedText: true)
+        XCTAssertEqual(round.reply, "Our release was at risk.\n\nI asked for help.")
+
+        // A reply that is an earlier outline differs from the outline now, so it too waits for agreement.
+        round.star.result = "We shipped."
+        round.useStarStory()
+        XCTAssertEqual(round.reply, "Our release was at risk.\n\nI asked for help.")
+        round.useStarStory(replacingTypedText: true)
+        XCTAssertEqual(round.reply, "Our release was at risk.\n\nI asked for help.\n\nWe shipped.")
     }
 
     func testMovingToAnotherQuestionAndEndingTheRoundClearTheOutline() {
@@ -177,9 +198,29 @@ final class StarStoryTests: XCTestCase {
         XCTAssertEqual(round.star, StarStory(), "The outline outlived its question")
 
         round.star = outline
-        round.topic = .hr
-        XCTAssertEqual(round.star, outline, "Changing the track cleared the outline")
         round.reset()
         XCTAssertEqual(round.star, StarStory(), "Ending the round kept the outline")
+    }
+
+    // Regression (STAR review, finding 1): changing the track kept the outline, so it could be used as
+    // the reply to another track's question, or stay as unseen session work on a track without the helper.
+    func testChangingTheTrackClearsTheOutline() {
+        let round = MockInterview()
+        round.topic = .behavioral
+        let outline = story("S", "T", "A", "R")
+        round.star = outline
+        round.topic = .behavioral
+        XCTAssertEqual(round.star, outline, "Setting the same track cleared the outline")
+        round.topic = .hr
+        XCTAssertEqual(round.star, StarStory(), "The outline outlived its track")
+
+        // Behavioural, then a track without the helper, then back: the outline does not come back.
+        round.topic = .behavioral
+        round.star = outline
+        round.topic = .technical
+        XCTAssertFalse(round.offersStarHelper)
+        XCTAssertEqual(round.star, StarStory(), "An outline the user cannot see was kept")
+        round.topic = .behavioral
+        XCTAssertEqual(round.star, StarStory(), "Returning to the track brought an old outline back")
     }
 }

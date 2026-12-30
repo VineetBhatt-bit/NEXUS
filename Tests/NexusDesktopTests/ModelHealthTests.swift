@@ -133,7 +133,8 @@ final class ModelHealthTests: WorkspaceTestCase {
         let failed = ModelHealthReport(model: name, health: .installed(details, problem: "Out of memory."))
         XCTAssertEqual(ModelCheckText.summary(failed), "\(name) is installed but did not answer. Out of memory.")
         XCTAssertEqual(ModelCheckText.summary(ModelHealthReport(model: "gone:7b", health: .notInstalled)),
-                       "gone:7b is not installed in Ollama. Refresh the inventory, or pull the model in Ollama.")
+                       "gone:7b is not an installed local chat model in Ollama. Refresh the inventory, "
+                           + "or pull the model in Ollama.")
         XCTAssertEqual(ModelCheckText.summary(ModelHealthReport(model: name, health: .notResponding("Not running."))),
                        "\(name) could not be checked. Not running.")
 
@@ -251,6 +252,46 @@ final class ModelHealthTests: WorkspaceTestCase {
         XCTAssertEqual(calls.count, 1)
         let gaveUp = await check.gaveUp
         XCTAssertFalse(gaveUp, "The held check had to give up by itself")
+    }
+
+    // Regression (models review, finding 2): the last result survived the end of the session and
+    // "Delete everything", and a check still running when they happened wrote its result afterwards.
+    func testEndingTheSessionOrResettingForgetsTheResultAndACheckStillRunning() async throws {
+        let check = FakeModelCheck()
+        await check.set(result: .notResponding("Not running."))
+        let workspace = await workspace(models: [small], check: check, memory: budget(gib: 64))
+        await workspace.checkModel()
+        XCTAssertNotNil(workspace.modelHealth)
+        workspace.end()
+        XCTAssertNil(workspace.modelHealth, "Ending the session kept the last check")
+
+        await workspace.checkModel()
+        XCTAssertNotNil(workspace.modelHealth)
+        workspace.provider.resetToDefaults()
+        XCTAssertNil(workspace.modelHealth, "Resetting the settings kept the last check")
+
+        // A check that is running when the session ends reports nothing afterwards.
+        await check.set(holds: true)
+        let running = Task {
+            await workspace.checkModel()
+        }
+        for _ in 0..<500 where await check.calls.count < 3 {
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        XCTAssertTrue(workspace.checkingModel)
+        workspace.end()
+        await check.release()
+        await running.value
+        XCTAssertNil(workspace.modelHealth, "A check that was running when the session ended wrote its result")
+        XCTAssertFalse(workspace.checkingModel)
+        let gaveUp = await check.gaveUp
+        XCTAssertFalse(gaveUp, "The held check had to give up by itself")
+
+        // A check started afterwards reports as before.
+        await check.set(holds: false)
+        await workspace.checkModel()
+        XCTAssertEqual(workspace.modelHealth,
+                       ModelHealthReport(model: small.name, health: .notResponding("Not running.")))
     }
 
     func testTheDashboardWarnsOnlyWhenTheChosenLocalModelDoesNotFit() async {

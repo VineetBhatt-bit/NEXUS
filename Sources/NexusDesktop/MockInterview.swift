@@ -31,7 +31,16 @@ struct RubricReview: Identifiable {
 /// and the reviews and rubric scores collected this session.
 @MainActor
 final class MockInterview: ObservableObject {
-    @Published var topic: InterviewMode = .technical
+    /// The practice track. Changing it clears the STAR outline, as moving to another question does: the
+    /// outline belongs to the track and question it was written for, and on a track without the helper
+    /// it would be session work the user cannot see.
+    @Published var topic: InterviewMode = .technical {
+        didSet {
+            if topic != oldValue {
+                star = StarStory()
+            }
+        }
+    }
     /// The current question's place in the track's questions. Moving to another question clears the
     /// STAR outline, which belongs to the question it was written for.
     @Published var index = 0 {
@@ -65,7 +74,7 @@ final class MockInterview: ObservableObject {
     /// feedback arrives. Both are captured now, so editing the reply or moving to the next
     /// question while the feedback streams does not change what is recorded. `run` is read when the
     /// feedback arrives, and says how its request went.
-    func reviewRecorder(run: @escaping @MainActor () -> RunRecord? = { nil }) -> @MainActor (String) -> Void {
+    func reviewRecorder(run: @escaping @MainActor () -> RunRecord?) -> @MainActor (String) -> Void {
         let question = self.question
         let reply = self.reply
         return { [weak self] feedback in
@@ -82,7 +91,7 @@ final class MockInterview: ObservableObject {
     /// track, question and reply are captured now, as `reviewRecorder` captures them, so the quotes
     /// are checked against the answer that was sent, whatever is edited while the reply streams.
     /// `run` is read when the reply arrives, as `reviewRecorder` reads it.
-    func rubricRecorder(run: @escaping @MainActor () -> RunRecord? = { nil }) -> @MainActor (String) -> Void {
+    func rubricRecorder(run: @escaping @MainActor () -> RunRecord?) -> @MainActor (String) -> Void {
         let request = scoringRequest
         return { [weak self] output in
             let result = RubricDecoder.decode(output, for: request)
@@ -104,12 +113,16 @@ final class MockInterview: ObservableObject {
         StarStory.hasText(reply) && reply != star.assembled
     }
 
-    /// Puts the STAR outline into the reply, in STAR order (`StarStory.assembled`), replacing it. An
-    /// empty outline changes nothing, so it never clears a typed reply. Review and rubric scoring then
-    /// send the reply as they always do.
-    func useStarStory() {
+    /// Puts the STAR outline into the reply, in STAR order (`StarStory.assembled`). An empty outline
+    /// changes nothing, so it never clears a typed reply. Text the user typed in the reply
+    /// (`starWouldReplaceReply`) is replaced only when `replacingTypedText` says the user agreed to it;
+    /// otherwise nothing changes. Review and rubric scoring then send the reply as they always do.
+    func useStarStory(replacingTypedText: Bool = false) {
         let story = star.assembled
         guard !story.isEmpty else {
+            return
+        }
+        guard replacingTypedText || !starWouldReplaceReply else {
             return
         }
         reply = story

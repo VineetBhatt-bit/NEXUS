@@ -20,11 +20,42 @@ extension Workspace {
 
 /// Writes a session report to the file the user chose.
 enum SessionReportFile {
-    /// Writes `text` to `url`, replacing any file there, and makes it readable and writable by the user
-    /// only, because the report holds the session's questions and answers unencrypted.
+    /// Writes `text` to `url`, replacing any file there. The report holds the session's questions and
+    /// answers unencrypted, so it is readable and writable by the user only from the moment it exists:
+    /// it is written to a new file beside `url` that is created with that mode (`stage`), then renamed
+    /// over `url` in one step, so no reader ever sees a partial report or one with wider permissions.
     static func write(_ text: String, to url: URL) throws {
-        try Data(text.utf8).write(to: url, options: .atomic)
-        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+        let staged = try stage(text, beside: url)
+        guard rename(staged.path, url.path) == 0 else {
+            let code = errno
+            unlink(staged.path)
+            throw POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO)
+        }
+    }
+
+    /// Writes `text` to a new hidden file in `url`'s folder, created for the user only (mode 0600), and
+    /// returns it. Nothing else is changed. The file is removed again if writing it fails.
+    static func stage(_ text: String, beside url: URL) throws -> URL {
+        let name = "." + url.lastPathComponent + "." + UUID().uuidString + ".tmp"
+        let staged = url.deletingLastPathComponent().appendingPathComponent(name)
+        let descriptor = open(staged.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
+        guard descriptor >= 0 else {
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+        }
+        let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+        do {
+            // The umask can only narrow the mode `open` was given; this makes it exactly 0600.
+            guard fchmod(descriptor, 0o600) == 0 else {
+                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+            }
+            try handle.write(contentsOf: Data(text.utf8))
+            try handle.close()
+        } catch {
+            try? handle.close()
+            unlink(staged.path)
+            throw error
+        }
+        return staged
     }
 }
 

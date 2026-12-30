@@ -148,7 +148,8 @@ public actor InferenceEngine {
             // running answer when cloud permission narrows (CRIT-1), and that cancellation is what
             // stops a retry after consent is withdrawn. `permitCloud` runs again, but on the settings
             // the request started with, so it cannot see a later change by itself. Nothing is
-            // retried after the first answer token: that failure is `Partial`.
+            // retried after the first answer token (`Partial`), or once the provider has accepted
+            // the request with a success status (`Accepted`), since it may already be billing it.
             try await cloudRetry.run(pause: pause, permit: {
                 try Task.checkCancellation()
                 try Self.permitCloud(request, configuration, fallbackReason: fallbackReason)
@@ -157,6 +158,8 @@ public actor InferenceEngine {
                                    cacheEnabled: cacheEnabled, onEvent: onEvent)
             })
         } catch let error as Partial {
+            throw error.cause
+        } catch let error as Accepted {
             throw error.cause
         } catch let rejection as ProviderRejection {
             throw InferenceFailure.rejected(rejection.status)
@@ -276,6 +279,11 @@ public actor InferenceEngine {
     /// A failure after answer text arrived. It is never retried and never falls back.
     private struct Partial: Error { let cause: Error }
 
+    /// A cloud failure after the provider answered with a success status but before any answer text,
+    /// such as a connection lost mid-stream. The provider accepted the request and may bill it, so it
+    /// is never retried (`RetryPolicy` stops for any error it does not know).
+    private struct Accepted: Error { let cause: Error }
+
     private func exchange(_ provider: some ChatProvider, body: Data, modelLabel: String,
                           sources: Set<ContextSource>, cacheEnabled: Bool,
                           onEvent: @escaping EventHandler) async throws {
@@ -332,6 +340,7 @@ public actor InferenceEngine {
             } onCancel: { bytes.task.cancel() }
         } catch {
             if !collected.isEmpty { throw Partial(cause: error) }
+            if !isLocal { throw Accepted(cause: error) }
             throw error
         }
         if cacheEnabled, generation == cacheGeneration {
