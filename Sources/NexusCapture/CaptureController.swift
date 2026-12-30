@@ -93,6 +93,8 @@ private final class ScreenChannel: NSObject, SCStreamOutput, SCStreamDelegate, @
     private var lastFailure: Double = -.infinity
     private var latestBuffer: CVPixelBuffer?
     private var isClosed = false
+    /// The check of `latestBuffer` for a change the pacing held back. Used only on `screenQueue`.
+    private let recheck = FrameRecheck()
 
     init(audio: SpeechStream?, region: CGRect, revision: Int, reading: @escaping @Sendable (ScreenReading, Int) -> Void, warning: @escaping @Sendable (String, Int) -> Void, ended: @escaping @Sendable (String) -> Void) {
         self.audio = audio; self.region = region; self.revision = revision
@@ -106,11 +108,23 @@ private final class ScreenChannel: NSObject, SCStreamOutput, SCStreamDelegate, @
         }
     }
 
+    /// Paces reading at the rate the user chose (`OCRPacing`), and checks the latest frame again
+    /// under it, so a change held back under the old rate is read when the new one allows.
+    func setRate(_ rate: ScreenAnalysisRate) {
+        screenQueue.async {
+            self.reader.pace(at: rate)
+            if let frame = self.latestBuffer {
+                self.analyze(frame)
+            }
+        }
+    }
+
     func close() {
         regionLock.withLock { isClosed = true }
         screenQueue.async {
             self.latestBuffer = nil
             self.reader.reset()
+            self.recheck.cancel()
         }
     }
 
@@ -151,6 +165,13 @@ private final class ScreenChannel: NSObject, SCStreamOutput, SCStreamDelegate, @
                 warning("Screen OCR: " + error.localizedDescription, currentRevision)
                 lastFailure = now
             }
+        }
+        // A change the pacing held back is read when it is due, even if no newer frame arrives.
+        recheck.replace(at: reader.recheckAt, on: screenQueue) { [weak self] in
+            guard let self, let frame = self.latestBuffer else {
+                return
+            }
+            self.analyze(frame)
         }
     }
     func stream(_ stream: SCStream, didStopWithError error: Error) { ended(error.localizedDescription) }
@@ -392,6 +413,8 @@ public final class CaptureController: ObservableObject {
                 self.stopScreen(); self.status = "Screen capture ended: " + error
             }
         })
+        // OCR keeps to the chosen rate even while the stream runs at another (`StreamRateUpdates`).
+        channel.setRate(screenAnalysisRate)
         let stream = SCStream(filter: filter, configuration: configuration, delegate: channel)
         self.stream = stream
         self.channel = channel
@@ -608,9 +631,10 @@ public final class CaptureController: ObservableObject {
 
     /// Gives a running stream the current screen-analysis rate, after any change still being applied
     /// (`StreamRateUpdates`). A stream still starting gets it once it runs, and a paused or stopped
-    /// source when it starts.
+    /// source when it starts. Its OCR pacing takes the rate at once, even if the stream refuses it.
     private func updateRunningStream() {
         rateUpdates?.request(screenAnalysisRate)
+        channel?.setRate(screenAnalysisRate)
     }
 
     /// The rate updates for `stream`, which started at `rate`. A failed change leaves the stream at

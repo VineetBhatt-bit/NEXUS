@@ -84,12 +84,33 @@ public final class ScreenFrameAnalyzer {
     private var previousDigest: SHA256.Digest?
     private var previousRevision = -1
     private var previousCrop: CGRect?
+    /// The signature of the frame read last, kept only while the reading is paced.
+    private var previousSignature: FrameSignature?
+    private var pacing: OCRPacing?
+    /// The revision of the region read last. A reset keeps it, so a frame of the same region read
+    /// again after a failed read or an unavailable frame still waits for the chosen interval.
+    private var pacedRevision: Int?
+    /// When a change the pacing held back is due, in seconds of system uptime; nil when none waits.
+    /// The caller checks the latest frame again then (`FrameRecheck`).
+    private(set) var recheckAt: TimeInterval?
+
+    /// Paces reading at `rate` (`OCRPacing`, `FrameChange`). Until it is called, as in tests and the
+    /// benchmark, every frame that differs from the one read last is read at once.
+    func pace(at rate: ScreenAnalysisRate) {
+        if pacing == nil {
+            pacing = OCRPacing(rate: rate)
+        } else {
+            pacing?.choose(rate)
+        }
+    }
 
     func reset() {
         previousDigest = nil
         previousCrop = nil
         previousRevision = -1
         latest = nil
+        previousSignature = nil
+        recheckAt = nil
     }
 
     /// Produce a user-requested JPEG of the selected region only. Hide the full OCR line for
@@ -117,7 +138,13 @@ public final class ScreenFrameAnalyzer {
         return nil
     }
 
-    public func read(_ pixelBuffer: CVPixelBuffer, region: CGRect, revision: Int) throws -> ScreenReading? {
+    /// Reads `region` of `pixelBuffer` and returns nil when it is not read. A frame identical to the one
+    /// read last is never read. Once paced, a changed frame of the revision read last is read only when
+    /// `OCRPacing` allows it at `now`, and a held-back frame sets `recheckAt`. The first frame of a new
+    /// revision, which the user's choice of region makes, is read at once.
+    public func read(_ pixelBuffer: CVPixelBuffer, region: CGRect, revision: Int,
+                     at now: TimeInterval = ProcessInfo.processInfo.systemUptime) throws -> ScreenReading? {
+        recheckAt = nil
         guard !region.isEmpty, !region.isNull else { reset(); return ScreenReading(text: "", summary: "Select a nonempty region.", milliseconds: 0) }
         let start = DispatchTime.now().uptimeNanoseconds
         let entireImage = CIImage(cvPixelBuffer: pixelBuffer)
@@ -128,18 +155,36 @@ public final class ScreenFrameAnalyzer {
         guard crop.width >= 1, crop.height >= 1 else { reset(); return ScreenReading(text: "", summary: "Region too small.", milliseconds: 0) }
         let digest = regionDigest(of: pixelBuffer, crop: crop)
         let selected = entireImage.cropped(to: crop).transformed(by: CGAffineTransform(translationX: -crop.minX, y: -crop.minY))
-        if let digest, digest == previousDigest, previousCrop == crop, previousRevision == revision {
+        let sameSource = previousCrop == crop && previousRevision == revision
+        if let digest, digest == previousDigest, sameSource {
             // ScreenChannel already holds this new frame. Point the cached crop at the same
             // IOSurface so the previous full frame can return to ScreenCaptureKit's buffer pool.
             if let boxes = latest?.1 { latest = (selected, boxes) }
             return nil
         }
+        let signature = pacing == nil ? nil : FrameSignature(pixelBuffer: pixelBuffer, crop: crop)
+        var large = true
+        // A frame of another size or crop, or one after a reset, is not compared: it counts as large.
+        if sameSource, let previousSignature, let signature,
+           let change = FrameChange(from: previousSignature, to: signature) {
+            large = change.isLarge
+        }
+        if let pacing, revision == pacedRevision, case .wait(let due) = pacing.decision(large: large, at: now) {
+            // `latest` keeps the frame read last, so a frozen image still matches its masks: these
+            // changed pixels have not been read, and may hold text the masks do not cover.
+            recheckAt = due
+            return nil
+        }
+        // A read that fails counts too, so a retry after it also waits for the chosen interval.
+        pacing?.recordRead(large: large, at: now)
+        pacedRevision = revision
         let lines = try ScreenText.recognize(selected).lines
         let (text, summary) = ScreenStructure.describe(lines)
         latest = (selected, ScreenPrivacy.sensitiveBounds(in: lines))
         previousRevision = revision
         previousCrop = crop
         previousDigest = digest
+        previousSignature = signature
         return ScreenReading(text: text, summary: summary, milliseconds: Double(DispatchTime.now().uptimeNanoseconds - start) / 1_000_000)
     }
 
