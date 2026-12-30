@@ -118,3 +118,4 @@ Copyright (c) 2026 Vineet Bhatt.
 | 2026-12-30 | Owner asked to complete the project | Claude Code (Opus build, Sonnet review): Markdown session reports with escaped untrusted text; real builder tests | `cd33141` |
 | 2026-12-30 | Owner asked to complete the project; the retry values and budget default are his to approve | Claude Code (Opus build, Sonnet review, fix): provider protocol, cloud retries with backoff, cloud prompt budget | `6405a81` |
 | 2026-12-30 | Owner asked to complete the project; the memory reserve is his to approve | Claude Code (Opus build, Sonnet review): model health check on request and memory-aware local model choice | `a750d84` |
+| 2026-12-30 | Owner asked to complete the project | Claude Code (Opus build, Sonnet review): menu bar status item and configurable shortcuts | `e044a12` |
