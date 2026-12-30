@@ -126,3 +126,4 @@ Copyright (c) 2026 Vineet Bhatt.
 | 2026-12-30 | Owner asked to complete the project | Claude Code (Opus build, Sonnet review): Hindi and imperative question detection, error and language recognition in screen text; real tests | `85f0006` |
 | 2026-12-30 | Owner asked to complete the project; the constants are his to approve | Claude Code (Opus build, Sonnet review): perceptual change detection and adaptive OCR pacing; real tests | `f16d78b` |
 | 2026-12-30 | Owner asked to complete the project | Claude Code (Opus build, Sonnet review): nine-language code tokenizer with fuzz tests | `574341f` |
+| 2026-12-30 | Owner asked to complete the project | Claude Code (Opus build, Sonnet review): scored routing classifier and configurable earlier-turn count; real tests | `80ae672` |
