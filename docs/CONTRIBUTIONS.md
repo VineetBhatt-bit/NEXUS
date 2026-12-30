@@ -134,3 +134,4 @@ Copyright (c) 2026 Vineet Bhatt.
 | 2026-12-30 | Owner asked to complete the project | Claude Code (Opus build, Sonnet review): chat-template marker neutralisation in untrusted evidence | `062a2a3` |
 | 2026-12-30 | Owner asked to complete the project; provider choice and limits are his to approve | Claude Code (Opus build, Sonnet review): native Anthropic and Gemini clients and a Groq preset, mock-tested | `49b214e` |
 | 2026-12-30 | Owner asked to complete the project | Claude Code (Opus build, Sonnet review): job-description context source and generated practice questions | `ee70b60` |
+| 2026-12-30 | Owner asked to complete the project | Claude Code (Opus build, Sonnet review): read-only permissions guide and on-request connection check | `0889fb7` |
