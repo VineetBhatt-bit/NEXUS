@@ -390,6 +390,8 @@ struct LivePanel: View {
                 }
                 .disabled(!studio.authorized)
 
+                CapturePauseControls(capture: capture)
+
                 if !capture.status.isEmpty {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Image(systemName: "info.circle")
@@ -568,8 +570,8 @@ struct LivePanel: View {
             CaptureButton(
                 label: capture.isMicrophonePending
                     ? "Cancel mic request"
-                    : (capture.isMicrophoneActive ? "Stop mic" : "Start mic"),
-                icon: capture.isMicrophoneActive ? "mic.slash.fill" : "mic.fill",
+                    : (capture.isMicrophoneActive || capture.isMicrophonePaused ? "Stop mic" : "Start mic"),
+                icon: capture.isMicrophoneActive || capture.isMicrophonePaused ? "mic.slash.fill" : "mic.fill",
                 active: capture.isMicrophoneActive
             ) {
                 studio.toggleMicrophone()
@@ -578,8 +580,10 @@ struct LivePanel: View {
             CaptureButton(
                 label: capture.isScreenPending
                     ? "Cancel sharing request"
-                    : (capture.isScreenActive ? "Stop sharing" : "Choose window or display…"),
-                icon: capture.isScreenActive ? "stop.circle.fill" : "rectangle.on.rectangle",
+                    : (capture.isScreenActive || capture.isScreenPaused
+                        ? "Stop sharing" : "Choose window or display…"),
+                icon: capture.isScreenActive || capture.isScreenPaused
+                    ? "stop.circle.fill" : "rectangle.on.rectangle",
                 active: capture.isScreenActive
             ) {
                 studio.toggleScreen()

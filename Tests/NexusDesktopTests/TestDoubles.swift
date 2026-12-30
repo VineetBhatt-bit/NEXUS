@@ -515,7 +515,9 @@ actor FakeRunner: CodeRunner {
 /// - a start makes its source active at once, or pending while `holdsStarts` is set, until
 ///   `finishPendingStarts()`;
 /// - a stop clears its source, and a pending start that was stopped never becomes active,
-///   as the controller abandons it.
+///   as the controller abandons it;
+/// - a pause makes a running source paused, and a resume makes a paused source active, or
+///   pending while `holdsStarts` is set; either does nothing to a source in another state.
 @MainActor
 final class FakeCaptureService: CaptureService {
     enum Call: Equatable {
@@ -524,6 +526,10 @@ final class FakeCaptureService: CaptureService {
         case stopMicrophone
         case stopScreen
         case stopAll
+        case pauseMicrophone
+        case resumeMicrophone(CaptureLanguage)
+        case pauseScreen
+        case resumeScreen(includeSystemAudio: Bool, locale: CaptureLanguage)
     }
 
     private(set) var calls: [Call] = []
@@ -533,6 +539,9 @@ final class FakeCaptureService: CaptureService {
     private(set) var isScreenPending = false
     /// Starts stay pending, as while a permission prompt or the picker is showing.
     var holdsStarts = false
+    private(set) var isMicrophonePaused = false
+    private(set) var isScreenPaused = false
+    var screenAnalysisRate = ScreenAnalysisRate.standard
 
     /// The starts recorded, of either source.
     var starts: [Call] {
@@ -585,12 +594,14 @@ final class FakeCaptureService: CaptureService {
         calls.append(.stopMicrophone)
         isMicrophoneActive = false
         isMicrophonePending = false
+        isMicrophonePaused = false
     }
 
     func stopScreen() {
         calls.append(.stopScreen)
         isScreenActive = false
         isScreenPending = false
+        isScreenPaused = false
     }
 
     func stopAll() {
@@ -599,6 +610,50 @@ final class FakeCaptureService: CaptureService {
         isMicrophonePending = false
         isScreenActive = false
         isScreenPending = false
+        isMicrophonePaused = false
+        isScreenPaused = false
+    }
+
+    func pauseMicrophone() {
+        calls.append(.pauseMicrophone)
+        if isMicrophoneActive {
+            isMicrophoneActive = false
+            isMicrophonePaused = true
+        }
+    }
+
+    func resumeMicrophone(locale: CaptureLanguage) async {
+        calls.append(.resumeMicrophone(locale))
+        guard isMicrophonePaused else {
+            return
+        }
+        isMicrophonePaused = false
+        if holdsStarts {
+            isMicrophonePending = true
+        } else {
+            isMicrophoneActive = true
+        }
+    }
+
+    func pauseScreen() {
+        calls.append(.pauseScreen)
+        if isScreenActive {
+            isScreenActive = false
+            isScreenPaused = true
+        }
+    }
+
+    func resumeScreen(includeSystemAudio: Bool, locale: CaptureLanguage) async {
+        calls.append(.resumeScreen(includeSystemAudio: includeSystemAudio, locale: locale))
+        guard isScreenPaused else {
+            return
+        }
+        isScreenPaused = false
+        if holdsStarts {
+            isScreenPending = true
+        } else {
+            isScreenActive = true
+        }
     }
 }
 

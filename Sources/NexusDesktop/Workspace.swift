@@ -103,6 +103,8 @@ final class Workspace: ObservableObject {
     /// What starts and stops capture: `capture` itself unless a test injects another. Private,
     /// so only this model starts it, after checking consent (M3).
     private let captureService: any CaptureService
+    /// The stored screen-analysis rate, handed to `captureService` at once and on every change.
+    let captureSettings: CaptureSettings
     let saved: SavedData
     let answers: AnswerSession
     let coding: CodingSession
@@ -131,7 +133,11 @@ final class Workspace: ObservableObject {
         self.confirmDeleteEverything = confirmDeleteEverything
         let capture = CaptureController()
         self.capture = capture
-        self.captureService = captureService ?? capture
+        let service = captureService ?? capture
+        self.captureService = service
+        self.captureSettings = CaptureSettings(defaults: defaults) { rate in
+            service.screenAnalysisRate = rate
+        }
         let relay = MessageRelay()
         let saved = SavedData(service: vaultService, defaults: defaults, report: { relay.send($0) })
         self.saved = saved
@@ -664,12 +670,13 @@ final class Workspace: ObservableObject {
 
     // MARK: Capture
 
-    /// The Live page's microphone button: stops a running or requested microphone capture at
-    /// once, or else starts one, which `startMicrophone` refuses without consent. Returns the
+    /// The Live page's microphone button: stops a running, requested or paused microphone capture
+    /// at once, or else starts one, which `startMicrophone` refuses without consent. Returns the
     /// start, so a test can wait for it.
     @discardableResult
     func toggleMicrophone() -> Task<Void, Never>? {
-        if captureService.isMicrophoneActive || captureService.isMicrophonePending {
+        if captureService.isMicrophoneActive || captureService.isMicrophonePending
+            || captureService.isMicrophonePaused {
             captureService.stopMicrophone()
             return nil
         }
@@ -678,12 +685,12 @@ final class Workspace: ObservableObject {
         }
     }
 
-    /// The Live page's screen button: stops a running or requested screen capture at once, or
-    /// else starts one, which `chooseScreen` refuses without consent. Returns the start, so a
+    /// The Live page's screen button: stops a running, requested or paused screen capture at once,
+    /// or else starts one, which `chooseScreen` refuses without consent. Returns the start, so a
     /// test can wait for it.
     @discardableResult
     func toggleScreen() -> Task<Void, Never>? {
-        if captureService.isScreenActive || captureService.isScreenPending {
+        if captureService.isScreenActive || captureService.isScreenPending || captureService.isScreenPaused {
             captureService.stopScreen()
             return nil
         }
@@ -719,6 +726,50 @@ final class Workspace: ObservableObject {
 
     func stopScreen() {
         captureService.stopScreen()
+    }
+
+    /// The Live page's pause button for the microphone: resumes it while paused, which
+    /// `resumeMicrophone` refuses without consent, or else pauses it. Returns the resume, so a test
+    /// can wait for it.
+    @discardableResult
+    func togglePauseMicrophone() -> Task<Void, Never>? {
+        guard captureService.isMicrophonePaused else {
+            captureService.pauseMicrophone()
+            return nil
+        }
+        return Task {
+            await self.resumeMicrophone()
+        }
+    }
+
+    /// The same for screen analysis.
+    @discardableResult
+    func togglePauseScreen() -> Task<Void, Never>? {
+        guard captureService.isScreenPaused else {
+            captureService.pauseScreen()
+            return nil
+        }
+        return Task {
+            await self.resumeScreen()
+        }
+    }
+
+    /// Starts the paused microphone again, in the Live page's speech language. Without the
+    /// session's consent nothing is resumed (M3).
+    func resumeMicrophone() async {
+        guard consentAllowsCapture() else {
+            return
+        }
+        await captureService.resumeMicrophone(locale: speechLocale)
+    }
+
+    /// Reads the paused source again, with system audio if its switch is on. Without the session's
+    /// consent nothing is resumed (M3).
+    func resumeScreen() async {
+        guard consentAllowsCapture() else {
+            return
+        }
+        await captureService.resumeScreen(includeSystemAudio: includeSystemAudio, locale: speechLocale)
     }
 
     /// Whether capture may start now. Says why not on the status line.

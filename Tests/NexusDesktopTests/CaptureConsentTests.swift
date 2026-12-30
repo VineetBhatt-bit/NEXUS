@@ -203,12 +203,14 @@ final class CaptureConsentTests: WorkspaceTestCase {
 }
 
 /// A source check, not a behaviour test: it reads the files under Sources/NexusDesktop and runs
-/// no app code. It fails if a file starts capture on the controller directly, past the model's
-/// consent check (M3). It matches text only, so another name for the controller would escape it.
+/// no app code. It fails if a file starts or resumes capture on the controller directly, past the
+/// model's consent check (M3). It matches text only, so another name for the controller would escape it.
 final class CaptureConsentSourceTests: XCTestCase {
     static let forbidden = [
         "capture.startMicrophone(",
         "capture.chooseScreen(",
+        "capture.resumeMicrophone(",
+        "capture.resumeScreen(",
     ]
 
     static func violations(in text: String) -> [String] {
@@ -242,6 +244,8 @@ final class CaptureConsentSourceTests: XCTestCase {
             "Task { await capture.startMicrophone(locale: studio.speechLocale) }",
             "await studio.capture.chooseScreen(includeSystemAudio: studio.includeSystemAudio,",
             "await self.capture.startMicrophone()",
+            "Task { await capture.resumeMicrophone(locale: studio.speechLocale) }",
+            "await studio.capture.resumeScreen(includeSystemAudio: true, locale: .automatic)",
         ]
         for line in caught {
             XCTAssertFalse(Self.violations(in: line).isEmpty, "Missed: \(line)")
@@ -251,6 +255,9 @@ final class CaptureConsentSourceTests: XCTestCase {
             "await captureService.chooseScreen(includeSystemAudio: includeSystemAudio, locale: speechLocale)",
             "studio.toggleMicrophone()",
             "capture.stopMicrophone()",
+            "await captureService.resumeMicrophone(locale: speechLocale)",
+            "studio.togglePauseScreen()",
+            "capture.pauseScreen()",
         ]
         for line in ordinary {
             XCTAssertEqual(Self.violations(in: line), [], "Flagged: \(line)")

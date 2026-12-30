@@ -5,7 +5,7 @@ import NexusCapture
 /// requested. `CaptureController` is the real one. Tests inject a fake, so no microphone,
 /// recognizer or screen picker is used.
 ///
-/// Only `Workspace` calls the start methods, after checking the session's consent (M3).
+/// Only `Workspace` calls the start and resume methods, after checking the session's consent (M3).
 @MainActor
 protocol CaptureService: AnyObject {
     var isMicrophoneActive: Bool { get }
@@ -21,6 +21,22 @@ protocol CaptureService: AnyObject {
     func stopScreen()
     /// Stops every source, including a start still waiting for a prompt or the picker.
     func stopAll()
+
+    /// The microphone is paused: nothing is recorded and the transcript is kept.
+    var isMicrophonePaused: Bool { get }
+    /// Screen analysis is paused: nothing is read, and the chosen source and the transcript are kept.
+    var isScreenPaused: Bool { get }
+    /// How often the chosen source is read. Settings sets it from the stored choice.
+    var screenAnalysisRate: ScreenAnalysisRate { get set }
+
+    /// Pauses a running microphone. Does nothing otherwise.
+    func pauseMicrophone()
+    /// Starts a paused microphone again. Only `Workspace` calls it, after checking consent (M3).
+    func resumeMicrophone(locale: CaptureLanguage) async
+    /// Pauses running screen analysis. Does nothing otherwise.
+    func pauseScreen()
+    /// Reads the paused source again. Only `Workspace` calls it, after checking consent (M3).
+    func resumeScreen(includeSystemAudio: Bool, locale: CaptureLanguage) async
 }
 
 extension CaptureController: CaptureService {}

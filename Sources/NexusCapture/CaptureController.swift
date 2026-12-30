@@ -167,8 +167,16 @@ public final class CaptureController: ObservableObject {
     /// The still the user froze for review. Tests set it through `@testable import`.
     @Published public internal(set) var frozenJPEG: Data?
     @Published public private(set) var status = "Capture is off."
-    @Published public private(set) var isMicrophoneActive = false
-    @Published public private(set) var isScreenActive = false
+    /// The microphone is being transcribed. Tests set it through `@testable import`.
+    @Published public internal(set) var isMicrophoneActive = false
+    /// The chosen source is being read. Tests set it through `@testable import`.
+    @Published public internal(set) var isScreenActive = false
+    /// The microphone was paused: nothing is recorded, the transcript is kept, and
+    /// `resumeMicrophone` starts it again.
+    @Published public private(set) var isMicrophonePaused = false
+    /// Screen analysis was paused: the stream is stopped, the chosen source and the transcript are
+    /// kept, and `resumeScreen` reads the same source again without the picker.
+    @Published public private(set) var isScreenPaused = false
     @Published public private(set) var isSystemAudioActive = false
     @Published public private(set) var audioLevel: Double = 0
     @Published public private(set) var detectedLanguage = ""
@@ -186,11 +194,22 @@ public final class CaptureController: ObservableObject {
     private var observer: SelectionObserver?
     private var stream: SCStream?
     private var channel: ScreenChannel?
+    /// The source chosen in the picker, kept while it is read or paused.
+    private var screenFilter: SCContentFilter?
     private var region = CGRect(x: 0, y: 0, width: 1, height: 1)
     private var revision = 0
     private var freezeID = UUID()
     private var clearedSegments: Set<UUID> = []
     private var levels: [String: Double] = [:]
+
+    /// How often the chosen source is read. A change applies to a running stream at once.
+    public var screenAnalysisRate = ScreenAnalysisRate.standard {
+        didSet {
+            if screenAnalysisRate != oldValue {
+                updateRunningStream()
+            }
+        }
+    }
 
     public init() { authorization = .system }
 
@@ -204,6 +223,8 @@ public final class CaptureController: ObservableObject {
 
     public func startMicrophone(locale: CaptureLanguage = .automatic) async {
         guard micID == nil, !Task.isCancelled else { return }
+        // A start replaces a pause.
+        isMicrophonePaused = false
         let id = UUID()
         micID = id
         await withTaskCancellationHandler {
@@ -256,6 +277,10 @@ public final class CaptureController: ObservableObject {
 
     public func chooseScreen(includeSystemAudio: Bool = false, locale: CaptureLanguage = .automatic) async {
         guard screenID == nil, !Task.isCancelled else { return }
+        // Choosing again replaces a paused source and its picker session.
+        if isScreenPaused {
+            stopScreen()
+        }
         let id = UUID()
         screenID = id
         await withTaskCancellationHandler {
@@ -271,16 +296,7 @@ public final class CaptureController: ObservableObject {
     private func requestScreen(id: UUID, includeSystemAudio: Bool, locale: CaptureLanguage) async {
         guard !Task.isCancelled, screenID == id else { return }
         if includeSystemAudio {
-            do {
-                try await authorizeSpeech()
-                try Task.checkCancellation()
-                guard screenID == id else { return }
-                screenSpeech = try speechStream(locale, source: TranscriptLine.systemAudio, id: id)
-            } catch {
-                if screenID == id {
-                    stopScreen()
-                    if !(error is CancellationError) { status = error.localizedDescription }
-                }
+            guard await prepareSystemAudio(id: id, locale: locale) else {
                 return
             }
         }
@@ -315,21 +331,45 @@ public final class CaptureController: ObservableObject {
         picker.present()
     }
 
+    /// Authorizes speech and makes the system-audio recognizer for the screen start `id`. False
+    /// when the start must not go on: it was stopped or replaced, or speech failed, which stops it.
+    private func prepareSystemAudio(id: UUID, locale: CaptureLanguage) async -> Bool {
+        do {
+            try await authorizeSpeech()
+            try Task.checkCancellation()
+            guard screenID == id else {
+                return false
+            }
+            screenSpeech = try speechStream(locale, source: TranscriptLine.systemAudio, id: id)
+            return true
+        } catch {
+            if screenID == id {
+                stopScreen()
+                if !(error is CancellationError) {
+                    status = error.localizedDescription
+                }
+            }
+            return false
+        }
+    }
+
+    /// What ScreenCaptureKit is asked for, at the current screen-analysis rate. Nil when the
+    /// source has no visible area.
+    func streamConfiguration(contentSize: CGSize, pointPixelScale: CGFloat,
+                             capturesAudio: Bool) -> SCStreamConfiguration? {
+        ScreenStreamSettings.configuration(contentSize: contentSize, pointPixelScale: pointPixelScale,
+                                           rate: screenAnalysisRate, capturesAudio: capturesAudio)
+    }
+
     private func beginScreen(_ filter: SCContentFilter, id: UUID) async {
-        let configuration = SCStreamConfiguration()
-        let size = filter.contentRect.size
-        guard size.width > 0, size.height > 0 else { stopScreen(); status = "The selected source has no visible area."; return }
-        let scale = min(CGFloat(filter.pointPixelScale), 2560 / max(size.width, size.height))
-        configuration.width = max(2, Int(size.width * scale) / 2 * 2)
-        configuration.height = max(2, Int(size.height * scale) / 2 * 2)
-        configuration.pixelFormat = kCVPixelFormatType_32BGRA
-        configuration.minimumFrameInterval = CMTime(value: 1, timescale: 2)
-        configuration.queueDepth = 3
-        configuration.showsCursor = false
-        configuration.capturesAudio = screenSpeech != nil
-        configuration.excludesCurrentProcessAudio = true
-        configuration.sampleRate = 16_000
-        configuration.channelCount = 1
+        guard let configuration = streamConfiguration(contentSize: filter.contentRect.size,
+                                                      pointPixelScale: CGFloat(filter.pointPixelScale),
+                                                      capturesAudio: screenSpeech != nil) else {
+            stopScreen()
+            status = "The selected source has no visible area."
+            return
+        }
+        screenFilter = filter
         let channel = ScreenChannel(audio: screenSpeech, region: region, revision: revision, reading: { [weak self] reading, revision in
             Task { @MainActor in
                 guard let self, self.screenID == id, self.revision == revision else { return }
@@ -461,32 +501,156 @@ public final class CaptureController: ObservableObject {
     }
 
     public func stopMicrophone() {
-        micID = nil
-        microphone?.stop(); microphone = nil
-        micSpeech?.stop(); micSpeech = nil
-        finishLines(from: TranscriptLine.microphone)
-        isMicrophoneActive = false
-        levels.removeValue(forKey: TranscriptLine.microphone)
-        audioLevel = levels.values.max() ?? 0
+        releaseMicrophone()
+        isMicrophonePaused = false
         status = "Microphone capture stopped."
     }
 
     public func stopScreen() {
+        releaseScreenStream()
+        if let observer {
+            SCContentSharingPicker.shared.remove(observer)
+            SCContentSharingPicker.shared.isActive = false
+        }
+        observer = nil
+        screenFilter = nil
+        isScreenPaused = false
+        status = "Screen capture stopped."
+    }
+
+    // MARK: Pause and resume
+
+    /// Pauses a running microphone: the input and its recognizer stop, so nothing is recorded,
+    /// and the transcript is kept. A start still waiting for a prompt is not paused; stop it.
+    public func pauseMicrophone() {
+        guard isMicrophoneActive else {
+            return
+        }
+        releaseMicrophone()
+        isMicrophonePaused = true
+        status = "Microphone paused. The transcript is kept."
+    }
+
+    /// Starts a paused microphone again through the start path, which checks the permissions again;
+    /// macOS asks only for one not yet granted. Does nothing unless it is paused. The caller checks
+    /// the session's consent first (M3).
+    public func resumeMicrophone(locale: CaptureLanguage = .automatic) async {
+        guard isMicrophonePaused else {
+            return
+        }
+        await startMicrophone(locale: locale)
+    }
+
+    /// Pauses screen analysis: the stream and its system-audio recognizer stop, the screen text and
+    /// a frozen image are cleared, and the chosen source and the transcript are kept. A source still
+    /// being chosen is not paused; stop it.
+    public func pauseScreen() {
+        guard isScreenActive else {
+            return
+        }
+        releaseScreenStream()
+        isScreenPaused = true
+        status = "Screen analysis paused. The chosen source and the transcript are kept."
+    }
+
+    /// Reads the paused source again, without the picker, with system audio when asked. Does nothing
+    /// unless it is paused. The caller checks the session's consent first (M3).
+    public func resumeScreen(includeSystemAudio: Bool = false, locale: CaptureLanguage = .automatic) async {
+        guard isScreenPaused, screenID == nil, !Task.isCancelled else {
+            return
+        }
+        isScreenPaused = false
+        let id = UUID()
+        screenID = id
+        await withTaskCancellationHandler {
+            await restartScreen(id: id, includeSystemAudio: includeSystemAudio, locale: locale)
+        } onCancel: {
+            Task { @MainActor [weak self] in
+                guard let self, self.screenID == id else {
+                    return
+                }
+                self.stopScreen()
+            }
+        }
+    }
+
+    private func restartScreen(id: UUID, includeSystemAudio: Bool, locale: CaptureLanguage) async {
+        guard let filter = screenFilter else {
+            stopScreen()
+            status = "Choose the window, application, or display again."
+            return
+        }
+        if includeSystemAudio {
+            guard await prepareSystemAudio(id: id, locale: locale) else {
+                return
+            }
+        }
+        guard screenID == id, !Task.isCancelled else {
+            return
+        }
+        await beginScreen(filter, id: id)
+    }
+
+    /// Gives a running stream the current screen-analysis rate. A paused or stopped source gets it
+    /// when it starts.
+    private func updateRunningStream() {
+        guard isScreenActive, let stream, let filter = screenFilter,
+              let configuration = streamConfiguration(contentSize: filter.contentRect.size,
+                                                      pointPixelScale: CGFloat(filter.pointPixelScale),
+                                                      capturesAudio: isSystemAudioActive) else {
+            return
+        }
+        let id = screenID
+        Task { @MainActor [weak self] in
+            do {
+                try await stream.updateConfiguration(configuration)
+            } catch {
+                guard let self, self.screenID == id else {
+                    return
+                }
+                self.status = "The new screen analysis rate applies when screen analysis starts again: "
+                    + error.localizedDescription
+            }
+        }
+    }
+
+    /// Stops the microphone's input and recognizer, and finishes its lines.
+    private func releaseMicrophone() {
+        micID = nil
+        microphone?.stop()
+        microphone = nil
+        micSpeech?.stop()
+        micSpeech = nil
+        finishLines(from: TranscriptLine.microphone)
+        isMicrophoneActive = false
+        levels.removeValue(forKey: TranscriptLine.microphone)
+        audioLevel = levels.values.max() ?? 0
+    }
+
+    /// Stops the screen stream and its system-audio recognizer, finishes their lines, and clears
+    /// the screen text and a frozen image. The picker session and the chosen source are kept.
+    private func releaseScreenStream() {
         discardImage()
         screenID = nil
-        if let observer { SCContentSharingPicker.shared.remove(observer); SCContentSharingPicker.shared.isActive = false }
-        observer = nil
         let old = stream
         channel?.close()
-        stream = nil; channel = nil
-        if let old { Task { try? await old.stopCapture() } }
-        screenSpeech?.stop(); screenSpeech = nil
+        stream = nil
+        channel = nil
+        if let old {
+            Task {
+                try? await old.stopCapture()
+            }
+        }
+        screenSpeech?.stop()
+        screenSpeech = nil
         finishLines(from: TranscriptLine.systemAudio)
-        isScreenActive = false; isSystemAudioActive = false
+        isScreenActive = false
+        isSystemAudioActive = false
         levels.removeValue(forKey: TranscriptLine.systemAudio)
         audioLevel = levels.values.max() ?? 0
-        screenText = ""; screenSummary = ""; lastOCRMilliseconds = 0
-        status = "Screen capture stopped."
+        screenText = ""
+        screenSummary = ""
+        lastOCRMilliseconds = 0
     }
 
     public func stopAll() {
