@@ -16,6 +16,8 @@ struct NexusApp: App {
                 .frame(minWidth: 740, minHeight: 560)
                 // Quitting asks first when this session has work (DESK-24).
                 .onAppear { delegate.studio = studio }
+                // Once, at the first launch: what the app asks macOS for. It requests nothing.
+                .permissionsGuideOnFirstLaunch()
         }
         .defaultSize(width: 1180, height: 790)
         .windowToolbarStyle(.unifiedCompact)

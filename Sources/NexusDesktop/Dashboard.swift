@@ -11,6 +11,7 @@ struct Dashboard: View {
             hero
             shortcuts
             status
+            ConnectionHealthCard()
         }
     }
 

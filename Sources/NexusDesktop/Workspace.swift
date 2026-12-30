@@ -112,6 +112,9 @@ final class Workspace: ObservableObject {
     let coding: CodingSession
     let mock = MockInterview()
     let provider: ProviderSettings
+    /// "Check connections" (connection health), through the same engine and key store. Runs only
+    /// when the user asks.
+    let connections: ConnectionHealth
     private let engine: AnswerEngine
     private let confirmExit: @MainActor (SessionExit) -> Bool
     /// Asks before "Delete everything" (STO-8): true only when the user confirms.
@@ -150,6 +153,7 @@ final class Workspace: ObservableObject {
         self.provider = ProviderSettings(engine: engine, keys: keyStore, defaults: defaults, report: { relay.send($0) },
                                          modelCheck: modelCheck)
         self.engine = engine
+        self.connections = ConnectionHealth(probes: ConnectionProbes(engine: engine, keys: keyStore))
         relay.target = self
         saved.objectWillChange
             .sink { [weak self] _ in self?.objectWillChange.send() }

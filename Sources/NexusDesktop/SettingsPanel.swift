@@ -355,6 +355,7 @@ struct SettingsPanel: View {
         CloudControls()
         ScreenAnalysisSettingsCard()
         ShortcutSettingsCard()
+        PermissionsGuideCard()
     }
 
     @ViewBuilder
