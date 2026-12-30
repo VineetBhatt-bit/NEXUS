@@ -4,6 +4,8 @@ import NexusIntelligence
 
 struct SettingsPanel: View {
     let page: Page
+    /// What About says this build is. Tests pass their own.
+    var build = BuildIdentity.current
     @EnvironmentObject var studio: Workspace
     @State private var confirmErase = false
     @State private var key = ""
@@ -158,6 +160,8 @@ struct SettingsPanel: View {
     @ViewBuilder
     private var apiPage: some View {
         Card("Cloud provider") {
+            ExperimentalCloudNotice()
+
             Text("Enter a compatible HTTPS Chat Completions endpoint. "
                  + "Saving a provider does not enable cloud processing.")
                 .foregroundStyle(.secondary)
@@ -237,7 +241,9 @@ struct SettingsPanel: View {
             }
             HairlineDivider()
             SettingsRows {
-                LabeledContent("Development version", value: "1.0.0")
+                // From the bundle's Info.plist. A pre-release keeps the "Development" labels here and
+                // below; the owner decides when a release drops them (release criterion 16).
+                LabeledContent("Development version", value: build.versionText)
                 HairlineDivider()
                 LabeledContent("Founder and project owner", value: "Vineet Bhatt")
             }
@@ -360,6 +366,7 @@ struct CloudControls: View {
                 if studio.config.mode != .local {
                     HairlineDivider()
                     VStack(alignment: .leading, spacing: 10) {
+                        ExperimentalCloudNotice()
                         let dest = URL(string: studio.config.cloudEndpoint)?.host ?? "an unconfigured endpoint"
                         Toggle("Allow sending my question to \(dest) this session", isOn: $studio.config.cloudConsent)
                             .disabled(studio.config.cloudEndpoint.isEmpty)
@@ -391,6 +398,27 @@ struct CloudControls: View {
 
     func label(_ source: ContextSource) -> String {
         source.sharingLabel
+    }
+}
+
+/// Release criterion 9: no real cloud provider has ever been called, so the Cloud provider card and
+/// the cloud consent controls say so. The wording is provisional and awaits the owner's approval.
+struct ExperimentalCloudNotice: View {
+    static let text = "Experimental: tested with mocks only, never with a real provider."
+
+    var body: some View {
+        Label {
+            Text(Self.text)
+                .foregroundStyle(.primary)
+                .fixedSize(horizontal: false, vertical: true)
+        } icon: {
+            Image(systemName: "testtube.2")
+                .foregroundStyle(NexusTheme.warning)
+        }
+        .font(.callout)
+        // Read as the words alone, without the symbol's name.
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Self.text)
     }
 }
 
