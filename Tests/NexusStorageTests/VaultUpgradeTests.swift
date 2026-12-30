@@ -27,8 +27,10 @@ private final class FixtureKeys: VaultKeySource {
     }
 }
 
-/// Release criterion 14: a vault written by the last published build opens at this commit with every
-/// record unchanged.
+/// Release criterion 14: a vault written by the code of the last development build prepared for
+/// publishing (`v1.0.0-dev.1`, which was built but never published) opens at this commit with every
+/// record unchanged. This is a fixture test, not an end-to-end upgrade: no app bundle is installed
+/// over another.
 ///
 /// The fixture is a real database written by `NexusStorage` at `46d2a97` (`v1.0.0-dev.1`); see
 /// Fixtures/README.md for how it was made. The key comes from an in-memory source, not the Keychain, so
@@ -143,7 +145,7 @@ final class VaultUpgradeTests: XCTestCase {
         }
     }
 
-    func testTheFixtureIsTheVaultWrittenByThePublishedBuild() throws {
+    func testTheFixtureIsTheVaultWrittenByTheDevelopmentBuild() throws {
         let data = try Data(contentsOf: Self.fixture)
         let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
         XCTAssertEqual(digest, Self.fixtureSHA256,
@@ -158,7 +160,7 @@ final class VaultUpgradeTests: XCTestCase {
         XCTAssertNil(data.range(of: Data("Test Candidate".utf8)), "Plain profile in the fixture")
     }
 
-    func testAVaultFromThePublishedBuildOpensWithEveryRecordUnchanged() async throws {
+    func testAVaultFromTheDevelopmentBuildOpensWithEveryRecordUnchanged() async throws {
         let keys = FixtureKeys(Self.key)
         let vault = try Vault.open(at: store, keys: keys)
         XCTAssertEqual(keys.created, 0, "Opening an existing vault must not create a key")
@@ -171,7 +173,7 @@ final class VaultUpgradeTests: XCTestCase {
         XCTAssertEqual(profile, Self.savedProfile)
     }
 
-    func testAVaultFromThePublishedBuildStaysUsableAfterTheUpgrade() async throws {
+    func testAVaultFromTheDevelopmentBuildStaysUsableAfterTheUpgrade() async throws {
         let vault = try Vault.open(at: store, keys: FixtureKeys(Self.key))
         let added = SessionEntry(id: Self.id(6), date: Date(timeIntervalSince1970: 1_767_000_000),
                                  mode: "Algorithms", question: "Saved after the upgrade", answer: "new answer",
@@ -188,7 +190,7 @@ final class VaultUpgradeTests: XCTestCase {
         XCTAssertEqual(profile, Self.savedProfile, "Retention must keep the profile")
     }
 
-    func testAVaultFromThePublishedBuildIsNotReplacedWhenItsKeyIsMissing() async throws {
+    func testAVaultFromTheDevelopmentBuildIsNotReplacedWhenItsKeyIsMissing() async throws {
         let lost = FixtureKeys(nil)
         XCTAssertThrowsError(try Vault.open(at: store, keys: lost)) { error in
             guard case StorageError.vaultKeyMissing(let records) = error else {

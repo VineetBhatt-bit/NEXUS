@@ -2,7 +2,8 @@
 
 ## vault-46d2a97.sqlite
 
-A vault written by the code of the last published build, so that `VaultUpgradeTests` can check
+A vault written by the code of the last development build prepared for publishing (`v1.0.0-dev.1`,
+built but never published), so that `VaultUpgradeTests` can check
 that this commit still opens it and reads every record unchanged (release criterion 14,
 "Upgrading keeps the user's data").
 
