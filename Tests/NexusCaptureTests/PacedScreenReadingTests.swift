@@ -56,6 +56,24 @@ final class PacedScreenReadingTests: XCTestCase {
         XCTAssertLessThan(try brightness(of: analyzer.frozenImage(revision: 0), at: middle), 60)
     }
 
+    /// Review fix (2026-12-30): while a change was held back, the frozen still kept a lazy view of the
+    /// pool buffer of the frame read last, pinning it for up to 4 s, and drew whatever that buffer held
+    /// when the still was made. Here the test reuses the read frame's buffer, as ScreenCaptureKit reuses
+    /// a returned one: the still must keep the pixels that were read.
+    func testAHeldBackChangeLeavesTheFrozenImageIndependentOfThePoolBuffer() throws {
+        let analyzer = ScreenFrameAnalyzer()
+        analyzer.pace(at: .twoPerSecond)
+        let square = CGRect(x: 500, y: 300, width: 12, height: 12)
+        let middle = CGPoint(x: square.midX, y: square.midY)
+        let plain = try frame(["Binary search"], onIOSurface: true)
+        let withCaret = try frame(["Binary search"], marks: [caret], onIOSurface: true)
+        XCTAssertNotNil(try analyzer.read(plain, region: unit, revision: 0, at: 10))
+        XCTAssertNil(try analyzer.read(withCaret, region: unit, revision: 0, at: 10.1), "held back")
+        try paint(plain, square)
+        XCTAssertGreaterThan(try brightness(of: analyzer.frozenImage(revision: 0), at: middle), 200,
+                             "The still drew the reused buffer, not the frame that was read")
+    }
+
     func testANewRegionIsReadAtOnceAndThenPaced() throws {
         let analyzer = ScreenFrameAnalyzer()
         analyzer.pace(at: .twoPerSecond)
@@ -133,13 +151,18 @@ final class PacedScreenReadingTests: XCTestCase {
     // MARK: Helpers
 
     /// Black Menlo 18 text on a white 640 × 400 32BGRA frame, as ScreenCaptureKit delivers, one line per entry
-    /// from the top left, with black `marks` given from the top left.
-    private func frame(_ lines: [String], marks: [CGRect] = []) throws -> CVPixelBuffer {
+    /// from the top left, with black `marks` given from the top left. `onIOSurface` backs it with an
+    /// IOSurface, as ScreenCaptureKit's pool buffers are.
+    private func frame(_ lines: [String], marks: [CGRect] = [], onIOSurface: Bool = false) throws -> CVPixelBuffer {
         let width = 640
         let height = 400
         var optional: CVPixelBuffer?
-        let attributes = [kCVPixelBufferCGImageCompatibilityKey: true,
-                          kCVPixelBufferCGBitmapContextCompatibilityKey: true] as CFDictionary
+        var options: [CFString: Any] = [kCVPixelBufferCGImageCompatibilityKey: true,
+                                        kCVPixelBufferCGBitmapContextCompatibilityKey: true]
+        if onIOSurface {
+            options[kCVPixelBufferIOSurfacePropertiesKey] = [CFString: Any]()
+        }
+        let attributes = options as CFDictionary
         XCTAssertEqual(CVPixelBufferCreate(nil, width, height, kCVPixelFormatType_32BGRA, attributes, &optional),
                        kCVReturnSuccess)
         let buffer = try XCTUnwrap(optional)
@@ -169,6 +192,25 @@ final class PacedScreenReadingTests: XCTestCase {
             context.fill(CGRect(x: mark.minX, y: CGFloat(height) - mark.maxY, width: mark.width, height: mark.height))
         }
         return buffer
+    }
+
+    /// Paints `rect`, given from the top left, black in a 32BGRA `buffer` drawn by `frame`.
+    private func paint(_ buffer: CVPixelBuffer, _ rect: CGRect) throws {
+        CVPixelBufferLockBaseAddress(buffer, [])
+        defer {
+            CVPixelBufferUnlockBaseAddress(buffer, [])
+        }
+        let base = try XCTUnwrap(CVPixelBufferGetBaseAddress(buffer)).assumingMemoryBound(to: UInt8.self)
+        let stride = CVPixelBufferGetBytesPerRow(buffer)
+        for row in Int(rect.minY)..<Int(rect.maxY) {
+            for column in Int(rect.minX)..<Int(rect.maxX) {
+                let pixel = base + row * stride + column * 4
+                pixel[0] = 0
+                pixel[1] = 0
+                pixel[2] = 0
+                pixel[3] = 255
+            }
+        }
     }
 
     /// The red component, 0 to 255, of the pixel at `point`, from the top left, of a JPEG.

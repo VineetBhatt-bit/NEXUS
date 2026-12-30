@@ -450,6 +450,66 @@ final class CodeTokenizerTests: XCTestCase {
         }
     }
 
+    // MARK: Review fixes (2026-12-30)
+
+    func testABackslashAtTheEndOfALineEndsAStringWhereTheLanguageHasNoContinuation() {
+        // Java and Go have no backslash-newline in a string, and untagged code is read cautiously.
+        let cases: [(CodingLanguage?, String)] = [
+            (.java, "s = \"a\\\nif (x) {}"), (.go, "s := \"a\\\nif x {}"), (.go, "r := 'a\\\nif x {}"),
+            (.rust, "c = '\\\nif x {}"), (nil, "s = \"a\\\nif x {}"), (.java, "s = \"a\\\r\nif (x) {}")
+        ]
+        for (language, code) in cases {
+            let found = runs(code, language)
+            let name = language?.displayName ?? "untagged"
+            XCTAssertEqual(found.first?.kind, .string, "\(name): \(found)")
+            XCTAssertFalse(found.first?.text.contains("if") ?? true, "\(name): \(found)")
+            XCTAssertTrue(found.contains(keyword("if")), "\(name): \(found)")
+        }
+    }
+
+    func testABackslashAtTheEndOfALineContinuesAStringInCJavaScriptAndPython() {
+        // C, C++, JavaScript and Python continue the string on the next line, after LF or CRLF alike.
+        let cases: [(CodingLanguage, String)] = [
+            (.c, "s = \"a\\\nif\";"), (.cpp, "s = \"a\\\r\nif\";"), (.javascript, "s = 'a\\\r\nif';"),
+            (.typescript, "s = \"a\\\nif\";"), (.python, "s = 'a\\\r\nif'")
+        ]
+        for (language, code) in cases {
+            let found = runs(code, language)
+            XCTAssertEqual(found.filter { $0.kind == .string }.count, 1, "\(language.displayName): \(found)")
+            XCTAssertEqual(found.first?.text.hasSuffix("if\"") == true || found.first?.text.hasSuffix("if'") == true,
+                           true, "\(language.displayName): \(found)")
+            XCTAssertFalse(found.contains(keyword("if")), "\(language.displayName): \(found)")
+        }
+    }
+
+    func testJSXClosingAndSelfClosingTagsAreNotRegularExpressions() {
+        XCTAssertEqual(runs("<b>x</b><i>y</i>", .javascript), [])
+        XCTAssertEqual(runs("<Foo a={x} /> </div>", .javascript), [])
+        XCTAssertEqual(runs("<Foo {...props}/>\nreturn x", .typescript), [keyword("return")])
+        // A regular expression that starts with ">" still reads as one.
+        XCTAssertEqual(runs("s.replace(/</g, a).replace(/>/g, b)", .javascript), [string("/</g"), string("/>/g")])
+    }
+
+    func testAMemberNamedLikeAKeywordIsPlain() {
+        XCTAssertEqual(runs("x.default = obj.delete(); y.catch(e)", .javascript), [])
+        XCTAssertEqual(runs("self.list = args.dict", .python), [])
+        XCTAssertEqual(runs("a?.default", .typescript), [])
+        // Spread and range dots are not member access; Rust's .await and Java's .class are keywords.
+        XCTAssertEqual(runs("[...new Set(a)]", .javascript), [keyword("new"), type("Set")])
+        XCTAssertEqual(runs("f().await", .rust), [keyword("await")])
+        XCTAssertEqual(runs("Main.class", .java), [keyword("class")])
+    }
+
+    func testUntaggedCodeTakesAHashAndABlankAsAComment() {
+        XCTAssertEqual(runs("# if you want, for each\nreturn x", nil), [comment("# if you want, for each"),
+                                                                       keyword("return")])
+        XCTAssertEqual(runs("x = 1  # if", nil), [number("1"), comment("# if")])
+        XCTAssertEqual(runs("#", nil), [comment("#")])
+        // A directive, an id or a hash inside a word is not one.
+        XCTAssertEqual(runs("#include <stdio.h>\nint x;", nil), [keyword("int")])
+        XCTAssertEqual(runs("a#if b", nil), [keyword("if")])
+    }
+
     // MARK: Fence names
 
     func testFenceNamesPickTheLanguage() {

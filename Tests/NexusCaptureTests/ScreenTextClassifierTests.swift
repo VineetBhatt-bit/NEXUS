@@ -220,6 +220,79 @@ final class ScreenTextClassifierTests: XCTestCase {
         }
     }
 
+    func testAPlainPhraseBeforeErrorIsNotADiagnostic() {
+        // Prose on a slide or in a tutorial (review fix, 2026-12-30). A tool or stage word still makes one.
+        for line in ["Common error: forgetting the base case", "Another warning: the loop never ends",
+                     "One error: off by one"] {
+            XCTAssertTrue(ScreenTextClassifier.diagnostics(in: line).isEmpty, line)
+        }
+        assertDiagnostics("Build error: Missing module 'Foo'", [(.error, nil)])
+        assertDiagnostics("PHP Parse error: syntax error, unexpected end of file", [(.error, nil)])
+        assertDiagnostics("Compilation error: expected ';'", [(.error, nil)])
+    }
+
+    func testASingleInterpolationMarkerDoesNotMakeSwift() {
+        // "\(" is also a regular expression's escaped parenthesis (review fix, 2026-12-30).
+        XCTAssertNil(ScreenTextClassifier.codeLanguage(in: #"pattern = r"\(\d+\)""#))
+        XCTAssertNil(ScreenTextClassifier.codeLanguage(in: #"Match \(\d{3}\) \d{3}-\d{4} for phone numbers"#))
+        XCTAssertEqual(ScreenTextClassifier.codeLanguage(in: "func greet() {\n    print(\"Hi \\(name)\")\n}"), .swift)
+    }
+
+    // MARK: - Hostile input
+
+    func testHostileLinesTakeTimeInProportionToTheirLength() {
+        // OCR text is untrusted (review fix, 2026-12-30). Several diagnostic patterns hold more than one
+        // whitespace quantifier, which backtracked in cubic time over a run of blanks: "File", 1,000
+        // spaces and "x" took about 4.5 s. Each input must take at most 40 times as long as ordinary code
+        // of about the same length, plus a margin for timer noise.
+        let blanks = String(repeating: " ", count: 1_000)
+        let hostile = [
+            "File " + blanks + "x", "at " + blanks + "(", "at " + blanks + "x:1:2", "File \"" + blanks + "\", line",
+            "File " + String(repeating: " \u{301}", count: 500) + "x",
+            "File " + String(repeating: "\u{00A0}", count: 1_000) + "x", "thread " + blanks + "'main'",
+            String(repeating: " \t", count: 500) + "error: x" + blanks + "y",
+            "File " + String(repeating: " ", count: 100_000) + "x",
+            "at " + String(repeating: "\t", count: 100_000) + "x",
+            String(repeating: "x", count: 100_000), String(repeating: "a.", count: 50_000),
+            String(repeating: "error:\u{301}", count: 10_000), String(repeating: "at a (", count: 20_000),
+            String(repeating: "File \"a.py\", line 1\r\n", count: 4_000), ""
+        ]
+        let ordinaryLine = "let total = compute(alpha, 42) + beta\n"
+        var ordinaryTimes: [Int: Double] = [:]
+        for text in hostile {
+            let lines = max(1, text.count / ordinaryLine.count)
+            let ordinary = ordinaryTimes[lines] ?? fastest(of: String(repeating: ordinaryLine, count: lines))
+            ordinaryTimes[lines] = ordinary
+            let bound = 40 * ordinary + 0.25
+            let seconds = fastest(of: text, stoppingUnder: bound)
+            XCTAssertLessThan(seconds, bound, "\(text.prefix(12).debugDescription)… (\(text.count) characters): "
+                              + "\(seconds) s against \(ordinary) s for ordinary code")
+        }
+        // Still read as before.
+        assertDiagnostics("File   \"main.py\",   line 3", [(.traceLine, .python)])
+        assertDiagnostics("Traceback (most recent call last):\r\nKeyError: 'id'\r\n",
+                          [(.traceLine, .python), (.runtimeError, .python)])
+        let long = "main.swift:3:5: error: " + String(repeating: "x", count: 5_000)
+        XCTAssertEqual(ScreenTextClassifier.diagnostics(in: long).first?.line.count, 300)
+    }
+
+    /// The fastest of up to three classifications of `text`, in seconds; it stops at the first under
+    /// `bound`.
+    private func fastest(of text: String, stoppingUnder bound: Double = 0) -> Double {
+        let clock = ContinuousClock()
+        var best = Double.infinity
+        for _ in 0..<3 {
+            let elapsed = clock.measure {
+                _ = ScreenTextClassifier.classify(text)
+            }
+            best = min(best, Double(elapsed.components.seconds) + Double(elapsed.components.attoseconds) / 1e18)
+            if best < bound {
+                break
+            }
+        }
+        return best
+    }
+
     // MARK: - Summary
 
     func testTheSummaryNamesTheLanguageWhatWasRecognizedAndTheHeadlinesFirst() {

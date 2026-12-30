@@ -142,6 +142,16 @@ enum GrowthGuard {
         return (attempts, checksum)
     }
 
+    /// Whether any of up to `attempts` measurements is over the limit, stopping at the first that is.
+    /// The guard's own power test asks whether quadratic work shows at all, so a burst of load that
+    /// lifts one attempt's small side does not fail it.
+    static func anyAttemptIsPathological(_ measure: () -> Measurement) -> Bool {
+        for _ in 0..<attempts where measure().isPathological {
+            return true
+        }
+        return false
+    }
+
     /// One attempt: the best time of `samples` runs of each piece of work, alternating which goes first.
     static func measure(small: HotPathWork, large: HotPathWork) -> (measurement: Measurement, checksum: Int) {
         let clock = ContinuousClock()

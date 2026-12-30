@@ -278,7 +278,8 @@ enum ScreenTextClassifier {
             ("import SwiftUI", 3), ("import Foundation", 3), ("import UIKit", 3), ("import XCTest", 3),
             ("guard let ", 3), ("some View", 3), ("@Published", 3), ("@MainActor", 3), ("inout ", 3),
             ("override func ", 3), ("var body", 3), ("weak self", 3), ("try await", 3), ("if let ", 2),
-            ("@State ", 2), ("\\(", 2), ("case .", 2), ("protocol ", 1), ("extension ", 1), ("func ", 1),
+            // "\\(" is also a regular expression's escaped parenthesis, so it takes another marker.
+            ("@State ", 2), ("\\(", 1), ("case .", 2), ("protocol ", 1), ("extension ", 1), ("func ", 1),
             ("?? ", 1), ("init(", 1)
         ]))
     ]
@@ -351,20 +352,51 @@ enum ScreenTextClassifier {
     }
 
     /// The diagnostic `line` holds, or nil. Formats are tried from the most specific to generic
-    /// "error:" and "warning:" lines.
+    /// "error:" and "warning:" lines, on the line as `matchable` gives it.
     static func diagnostic(for line: String, patterns: Patterns) -> ScreenDiagnostic? {
         let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
             return nil
         }
-        let found = locatedDiagnostic(trimmed, patterns: patterns)
-            ?? traceDiagnostic(trimmed, patterns: patterns)
-            ?? crashDiagnostic(trimmed, patterns: patterns)
-            ?? genericDiagnostic(trimmed, patterns: patterns)
+        let matched = matchable(trimmed)
+        let found = locatedDiagnostic(matched, patterns: patterns)
+            ?? traceDiagnostic(matched, patterns: patterns)
+            ?? crashDiagnostic(matched, patterns: patterns)
+            ?? genericDiagnostic(matched, patterns: patterns)
         guard let found else {
             return nil
         }
         return ScreenDiagnostic(kind: found.0, language: found.1, line: String(trimmed.prefix(300)))
+    }
+
+    /// The most characters of a line the patterns read. A diagnostic says what it is at its start.
+    static let matchLimit = 1_000
+
+    /// `line` with each run of whitespace made one space, cut to `matchLimit` characters: what the
+    /// patterns read. Several patterns hold more than one whitespace quantifier, which backtrack in
+    /// cubic time over a long run of blanks ("File", 1,000 spaces and "x" took about 4.5 s), so a run
+    /// of one space keeps every match linear. OCR text is untrusted.
+    static func matchable(_ line: String) -> String {
+        var result = ""
+        var count = 0
+        var afterSpace = false
+        for character in line {
+            if character.isWhitespace {
+                if afterSpace {
+                    continue
+                }
+                afterSpace = true
+                result.append(" ")
+            } else {
+                afterSpace = false
+                result.append(character)
+            }
+            count += 1
+            if count == matchLimit {
+                break
+            }
+        }
+        return result
     }
 
     private typealias Found = (ScreenDiagnostic.Kind, CodeLanguage?)
@@ -559,6 +591,8 @@ enum ScreenTextClassifier {
         if lower.contains(": warning:") {
             return (.warning, nil)
         }
+        // "Build error: …", "PHP Parse error: …": up to three plain words, the last naming a tool or a
+        // stage, so prose such as "Common error: forgetting the base case" is not one.
         for (marker, kind) in [(" error: ", ScreenDiagnostic.Kind.error), (" warning: ", .warning)] {
             guard let range = lower.range(of: marker) else {
                 continue
@@ -566,7 +600,7 @@ enum ScreenTextClassifier {
             let before = lower[..<range.lowerBound]
             let words = before.split(separator: " ").map(String.init)
             let plain = before.allSatisfy { $0.isLetter || $0 == " " }
-            if plain && words.count <= 3 && !codeWordsBeforeName.contains(words.last ?? "") {
+            if plain && words.count <= 3 && toolWordsBeforeSeverity.contains(words.last ?? "") {
                 return (kind, nil)
             }
         }
@@ -592,9 +626,11 @@ enum ScreenTextClassifier {
         return ["null", "nil", "none", "true", "false", "undefined"].contains(value.lowercased())
     }
 
-    private static let codeWordsBeforeName: Set<String> = [
-        "let", "var", "val", "const", "case", "if", "elif", "while", "not", "and", "or", "return", "private",
-        "public", "static", "final", "guard"
+    /// The word before "error:" or "warning:" in a tool's message: "Build error:", "Linker warning:".
+    private static let toolWordsBeforeSeverity: Set<String> = [
+        "build", "compile", "compiler", "compilation", "link", "linker", "linking", "runtime", "syntax",
+        "parse", "parser", "parsing", "type", "fatal", "internal", "uncaught", "unhandled", "assertion",
+        "test", "lint", "linter", "deprecation", "segmentation"
     ]
 
     static func language(forExtension ext: Substring) -> CodeLanguage? {

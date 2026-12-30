@@ -111,6 +111,9 @@ private func startsAsItsKind(_ kind: CodeTokenKind, _ text: String, _ language: 
             return text.hasPrefix("#")
         case .sql:
             return text.hasPrefix("--") || text.hasPrefix("/*")
+        case nil:
+            // The untagged reading also takes "# " for a comment.
+            return text.hasPrefix("#") || text.hasPrefix("//") || text.hasPrefix("/*")
         default:
             return text.hasPrefix("//") || text.hasPrefix("/*")
         }

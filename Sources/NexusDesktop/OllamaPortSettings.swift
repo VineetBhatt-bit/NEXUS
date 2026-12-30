@@ -27,9 +27,10 @@ enum OllamaPortText {
 }
 
 extension Workspace {
-    /// Use the Ollama port typed in `text`, and read the inventory of the service on it. Changes
-    /// nothing and returns false when `text` is not a port from 1024 to 65535. The host is always
-    /// this Mac's loopback address.
+    /// Use the Ollama port typed in `text`, and read the inventory of the service on it. When a read
+    /// of the old port is running, that refresh reads the new port once it ends. Changes nothing and
+    /// returns false when `text` is not a port from 1024 to 65535. The host is always this Mac's
+    /// loopback address.
     @discardableResult
     func useOllamaPort(_ text: String) async -> Bool {
         guard let endpoint = OllamaEndpoint(text: text) else {

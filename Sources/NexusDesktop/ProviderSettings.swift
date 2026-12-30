@@ -156,24 +156,45 @@ final class ProviderSettings: ObservableObject {
         _config = Published(initialValue: loaded)
     }
 
-    /// Read the local model inventory from Ollama. Does nothing while a refresh runs.
+    /// Read the local model inventory from Ollama. Does nothing while a refresh runs, except that a
+    /// refresh whose port changed while it read discards what it read and reads the new port, so a
+    /// port chosen during a read is read too.
     func refreshModels() async {
-        guard !loadingModels else { return }
+        guard !loadingModels else {
+            return
+        }
         loadingModels = true
-        defer { loadingModels = false }
-        let endpoint = config.localEndpoint
-        do {
-            let found = try await engine.localModels(at: endpoint)
-            // When the port changed meanwhile, this inventory is the old service's.
-            guard endpoint == config.localEndpoint else { return }
+        defer {
+            loadingModels = false
+        }
+        var endpoint = config.localEndpoint
+        while true {
+            let result: Result<[LocalModel], Error>
+            do {
+                result = .success(try await engine.localModels(at: endpoint))
+            } catch {
+                result = .failure(error)
+            }
+            // When the port changed meanwhile, this result is the old service's: read the new one.
+            guard endpoint == config.localEndpoint else {
+                endpoint = config.localEndpoint
+                continue
+            }
+            show(result)
+            return
+        }
+    }
+
+    private func show(_ result: Result<[LocalModel], Error>) {
+        switch result {
+        case .success(let found):
             models = found
             if models.isEmpty {
                 modelStatus = "No compatible model in Ollama."
             } else {
                 modelStatus = "\(models.count) local model\(models.count == 1 ? "" : "s") available"
             }
-        } catch {
-            guard endpoint == config.localEndpoint else { return }
+        case .failure:
             models = []
             modelStatus = "Ollama unavailable. Start Ollama and refresh."
         }

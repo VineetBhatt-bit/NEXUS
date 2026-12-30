@@ -70,10 +70,10 @@ final class CodeHighlightTests: XCTestCase {
     }
 
     func testTheFencePicksTheLanguage() {
-        let code = "x = 1  # if"
+        let code = "x = 1  #if"
         let python = scalarColours(FormattedAnswer.highlight(code, language: "python"))
         XCTAssertEqual(python.last ?? nil, CodeHighlighter.colour(for: .comment))
-        // Untagged code gets the cautious C-like reading, where "#" opens no comment.
+        // Untagged code gets the cautious C-like reading, where "#" with no blank after it opens no comment.
         let untagged = scalarColours(FormattedAnswer.highlight(code))
         XCTAssertEqual(untagged.last ?? nil, CodeHighlighter.colour(for: .keyword))
     }

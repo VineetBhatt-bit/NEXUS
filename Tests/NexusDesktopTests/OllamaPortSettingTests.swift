@@ -32,7 +32,9 @@ extension ModelChecking {
 
 /// An engine that records the endpoint of every inventory read and the configuration of every
 /// question. It can hold the next inventory read until the test releases it; a held read gives up by
-/// itself after `gateDeadline`, so a test that never releases it fails instead of hanging.
+/// itself after `gateDeadline`, so a test that never releases it fails instead of hanging. Each port
+/// can list its own models or fail on its own, as two services would; a read answers as its port did
+/// when the read began.
 actor PortRecordingEngine: AnswerEngine {
     private(set) var inventoryEndpoints: [OllamaEndpoint] = []
     /// Inventory reads that named no port. The app must always name one.
@@ -40,7 +42,9 @@ actor PortRecordingEngine: AnswerEngine {
     private(set) var configurations: [InferenceConfiguration] = []
     private(set) var timedOut = false
     private var models: [LocalModel] = []
+    private var modelsByEndpoint: [OllamaEndpoint: [LocalModel]] = [:]
     private var inventoryFailure: Error?
+    private var failuresByEndpoint: [OllamaEndpoint: Error] = [:]
     private var holdsNextInventory = false
     private var held: CheckedContinuation<Void, Never>?
 
@@ -52,8 +56,16 @@ actor PortRecordingEngine: AnswerEngine {
         self.models = models
     }
 
+    func set(models: [LocalModel], at endpoint: OllamaEndpoint) {
+        modelsByEndpoint[endpoint] = models
+    }
+
     func set(inventoryFailure: Error?) {
         self.inventoryFailure = inventoryFailure
+    }
+
+    func set(inventoryFailure: Error, at endpoint: OllamaEndpoint) {
+        failuresByEndpoint[endpoint] = inventoryFailure
     }
 
     func holdNextInventory() {
@@ -82,6 +94,8 @@ actor PortRecordingEngine: AnswerEngine {
 
     func localModels(at endpoint: OllamaEndpoint) async throws -> [LocalModel] {
         inventoryEndpoints.append(endpoint)
+        let found = modelsByEndpoint[endpoint] ?? models
+        let failure = failuresByEndpoint[endpoint] ?? inventoryFailure
         if holdsNextInventory {
             holdsNextInventory = false
             await withCheckedContinuation { continuation in
@@ -92,10 +106,10 @@ actor PortRecordingEngine: AnswerEngine {
                 }
             }
         }
-        if let inventoryFailure {
-            throw inventoryFailure
+        if let failure {
+            throw failure
         }
-        return models
+        return found
     }
 
     private func giveUp() {
@@ -322,9 +336,10 @@ final class OllamaPortSettingTests: WorkspaceTestCase {
         XCTAssertEqual(workspace.models.map(\.name), ["port:1b"])
     }
 
-    func testAnInventoryReadFromTheOldPortIsDiscarded() async throws {
+    func testAnInventoryReadFromTheOldPortIsDiscardedAndTheNewPortRead() async throws {
         let engine = PortRecordingEngine()
-        await engine.set(models: [model])
+        await engine.set(models: [FakeEngine.model("old:7b")], at: .standard)
+        await engine.set(models: [model], at: chosen)
         await engine.holdNextInventory()
         let workspace = makeWorkspace(engine: engine)
 
@@ -338,8 +353,10 @@ final class OllamaPortSettingTests: WorkspaceTestCase {
         await engine.release()
         await refresh.value
 
-        XCTAssertEqual(workspace.models, [], "The old port's inventory was listed for the new one")
-        XCTAssertEqual(workspace.modelStatus, ProviderSettings.portChangedStatus)
+        XCTAssertEqual(workspace.models.map(\.name), ["port:1b"], "The old port's inventory was listed for the new one")
+        XCTAssertEqual(workspace.modelStatus, "1 local model available")
+        let endpoints = await engine.inventoryEndpoints
+        XCTAssertEqual(endpoints, [.standard, chosen], "The new port's inventory was not read")
         XCTAssertFalse(workspace.loadingModels)
         let timedOut = await engine.timedOut
         XCTAssertFalse(timedOut)
@@ -347,7 +364,8 @@ final class OllamaPortSettingTests: WorkspaceTestCase {
 
     func testAFailedReadFromTheOldPortIsDiscarded() async throws {
         let engine = PortRecordingEngine()
-        await engine.set(inventoryFailure: URLError(.cannotConnectToHost))
+        await engine.set(models: [model])
+        await engine.set(inventoryFailure: URLError(.cannotConnectToHost), at: .standard)
         await engine.holdNextInventory()
         let workspace = makeWorkspace(engine: engine)
 
@@ -361,8 +379,38 @@ final class OllamaPortSettingTests: WorkspaceTestCase {
         await engine.release()
         await refresh.value
 
-        XCTAssertEqual(workspace.modelStatus, ProviderSettings.portChangedStatus,
+        XCTAssertEqual(workspace.modelStatus, "1 local model available",
                        "The old port's failure was reported for the new one")
+        XCTAssertEqual(workspace.models.map(\.name), ["port:1b"])
+        let timedOut = await engine.timedOut
+        XCTAssertFalse(timedOut)
+    }
+
+    /// Review fix (2026-12-30): `useOllamaPort` while a read of the old port ran returned at once, the
+    /// old read was then discarded, and the new port's inventory was never read.
+    func testAPortUsedWhileAReadRunsIsReadWhenThatReadEnds() async throws {
+        let engine = PortRecordingEngine()
+        await engine.set(models: [FakeEngine.model("old:7b")], at: .standard)
+        await engine.set(models: [model], at: chosen)
+        await engine.holdNextInventory()
+        let workspace = makeWorkspace(engine: engine)
+
+        let refresh = Task {
+            await workspace.refreshModels()
+        }
+        try await waitUntil {
+            await engine.isHoldingInventory
+        }
+        let used = await workspace.useOllamaPort("11500")
+        XCTAssertTrue(used)
+        await engine.release()
+        await refresh.value
+
+        let endpoints = await engine.inventoryEndpoints
+        XCTAssertEqual(endpoints, [.standard, chosen], "The new port's inventory was never read")
+        XCTAssertEqual(workspace.models.map(\.name), ["port:1b"])
+        XCTAssertEqual(workspace.modelStatus, "1 local model available")
+        XCTAssertFalse(workspace.loadingModels)
         let timedOut = await engine.timedOut
         XCTAssertFalse(timedOut)
     }

@@ -19,11 +19,15 @@ struct CodeToken: Equatable, Sendable {
 
 /// Splits code into the stretches the code view colours: comments, strings, numbers, keywords and
 /// type names, for the nine languages the verifier runs. Code in any other language, or with no
-/// language, gets a cautious C-like reading: `//` and `/* */` comments, quoted strings, numbers
-/// and a few common keywords.
+/// language, gets a cautious C-like reading: `//` and `/* */` comments, a `#` comment where the `#`
+/// starts a line or follows a blank and a blank or the line's end follows it (`# note`, not
+/// `#include`), quoted strings that end at their line, numbers and a few common keywords.
 ///
 /// Because a keyword is coloured only where the scan meets it outside a string or a comment,
-/// `"if"` and `# return` stay string- and comment-coloured.
+/// `"if"` and `# return` stay string- and comment-coloured. A word just after a single `.` is a
+/// member, so `obj.default` and `x.delete()` stay plain, except Rust's `.await` and Java's `.class`,
+/// `.this`, `.super` and `.new`. A backslash at the end of a line continues a one-line string only in
+/// C, C++, JavaScript, TypeScript and Python.
 ///
 /// The code comes from a model's answer, so it is untrusted and may stop mid-string while it streams.
 /// The scan is one pass with a bounded look-ahead, so its time is linear in the length of the code:
@@ -35,8 +39,9 @@ struct CodeToken: Equatable, Sendable {
 ///
 /// It is a colouring aid, not a parser. Known simplifications: Python f-string fields are coloured as
 /// string, SQL dollar-quoted bodies and JSX text are read as code, a JavaScript `/` is taken for a
-/// regular expression only where an operand may start, and type names are the built-in and common
-/// library ones, not every class.
+/// regular expression only where an operand may start (never in a JSX `</` or `} />`), type names are
+/// the built-in and common library ones, not every class, and a context word such as Java's `record`
+/// or `var`, TypeScript's `type` or SQL's `KEY` is coloured wherever it stands, even as a name.
 enum CodeTokenizer {
     /// The language a Markdown fence names, such as `py`, `c++` or `{.rust}`; nil for any other.
     static func language(forFence tag: String?) -> CodingLanguage? {
@@ -106,6 +111,18 @@ private struct Grammar {
 
     var isCLike: Bool {
         dialect == .c || dialect == .cpp
+    }
+
+    /// Keywords that may follow a ".": Rust's `x.await`, Java's `Main.class` and `Outer.this`.
+    var memberKeywords: Set<String> {
+        switch dialect {
+        case .rust:
+            return ["await"]
+        case .java:
+            return ["class", "this", "super", "new"]
+        default:
+            return []
+        }
     }
 
     /// Whether `$` may appear in an identifier, as in JavaScript's `$el` or Java's `a$b`.
@@ -398,7 +415,7 @@ private struct TokenScan {
         }
         let lineStart = atLineStart
         atLineStart = false
-        if scanComment(character) {
+        if scanComment(character, lineStart: lineStart) {
             return
         }
         if grammar.isJavaScriptLike && character == ASCII.slash && regexAllowed && position >= noRegexBefore
@@ -426,7 +443,7 @@ private struct TokenScan {
 
     // MARK: Comments
 
-    private mutating func scanComment(_ character: UInt32) -> Bool {
+    private mutating func scanComment(_ character: UInt32, lineStart: Bool) -> Bool {
         let next = value(position + 1)
         let lineComment: Bool
         switch grammar.dialect {
@@ -434,6 +451,11 @@ private struct TokenScan {
             lineComment = character == ASCII.hash
         case .sql:
             lineComment = character == ASCII.minus && next == ASCII.minus
+        case .generic:
+            // Untagged code may be a shell or Ruby script: "# note" is a comment, "#include" is not.
+            let hashComment = character == ASCII.hash && (lineStart || isBlank(value(position - 1)))
+                && (position + 1 >= count || isBlank(next) || isNewline(next))
+            lineComment = hashComment || (character == ASCII.slash && next == ASCII.slash)
         default:
             lineComment = character == ASCII.slash && next == ASCII.slash
         }
@@ -507,7 +529,9 @@ private struct TokenScan {
             guard isQuote else {
                 return false
             }
-            finish(.string, at: endOfQuoted(quoteAt: position, escapes: true, multiline: false))
+            let continues = grammar.dialect != .generic
+            finish(.string, at: endOfQuoted(quoteAt: position, escapes: true, multiline: false,
+                                            continuesLines: continues))
         case .javascript, .typescript:
             if character == ASCII.backtick {
                 scanTemplate(from: position)
@@ -516,7 +540,8 @@ private struct TokenScan {
             guard isQuote else {
                 return false
             }
-            finish(.string, at: endOfQuoted(quoteAt: position, escapes: true, multiline: false))
+            finish(.string, at: endOfQuoted(quoteAt: position, escapes: true, multiline: false,
+                                            continuesLines: true))
         case .rust:
             if character == ASCII.quote {
                 finish(.string, at: endOfQuoted(quoteAt: position, escapes: true, multiline: true))
@@ -545,13 +570,25 @@ private struct TokenScan {
     }
 
     /// Just past the closing quote of the string whose opening quote is at `quoteAt`. With none, the
-    /// end of its line when `multiline` is false, else the end of the code.
-    private func endOfQuoted(quoteAt: Int, escapes: Bool, multiline: Bool, doubled: Bool = false) -> Int {
+    /// end of its line when `multiline` is false, else the end of the code. In a one-line string a
+    /// backslash before a line break continues the string on the next line when `continuesLines`
+    /// (C, C++, JavaScript, Python), a CRLF counting as one break; otherwise the string ends there.
+    private func endOfQuoted(quoteAt: Int, escapes: Bool, multiline: Bool, doubled: Bool = false,
+                             continuesLines: Bool = false) -> Int {
         let quote = text[quoteAt].value
         var end = quoteAt + 1
         while end < count {
             let here = text[end].value
             if escapes && here == ASCII.backslash {
+                let next = value(end + 1)
+                if !multiline && isNewline(next) {
+                    guard continuesLines else {
+                        return end + 1
+                    }
+                    let crlf = next == ASCII.carriageReturn && value(end + 2) == ASCII.newline
+                    end += crlf ? 3 : 2
+                    continue
+                }
                 end += 2
                 continue
             }
@@ -597,7 +634,8 @@ private struct TokenScan {
         if isTripleQuote(at: quoteAt) {
             finish(.string, at: endOfTripleQuoted(quoteAt: quoteAt), from: start)
         } else {
-            finish(.string, at: endOfQuoted(quoteAt: quoteAt, escapes: true, multiline: false), from: start)
+            finish(.string, at: endOfQuoted(quoteAt: quoteAt, escapes: true, multiline: false,
+                                            continuesLines: true), from: start)
         }
     }
 
@@ -720,8 +758,15 @@ private struct TokenScan {
     }
 
     /// A JavaScript regular expression such as /a[/]b/g. False, with the "/" left to be read as
-    /// division, when it does not close on its line; then no later "/" on that line is tried.
+    /// division, when it does not close on its line; then no later "/" on that line is tried. Also
+    /// false for a JSX closing tag's "</" and for "/>" after "}", as in `<Foo a={x} />`.
     private mutating func scanRegex() -> Bool {
+        if value(position - 1) == ASCII.less {
+            return false
+        }
+        if value(position + 1) == ASCII.greater && previousSignificant(before: position) == ASCII.closeBrace {
+            return false
+        }
         var end = position + 1
         var inClass = false
         while end < count {
@@ -814,6 +859,9 @@ private struct TokenScan {
         guard let word = asciiWord(start, end) else {
             return
         }
+        if isMember(at: start) && !grammar.memberKeywords.contains(word) {
+            return
+        }
         let key = grammar.dialect == .sql ? word.uppercased() : word
         if grammar.keywords.contains(key) {
             emit(.keyword, start, end)
@@ -857,7 +905,8 @@ private struct TokenScan {
             guard next != ASCII.hash, Self.cPrefixes.contains(prefix) else {
                 return false
             }
-            finish(.string, at: endOfQuoted(quoteAt: end, escapes: true, multiline: false), from: start)
+            finish(.string, at: endOfQuoted(quoteAt: end, escapes: true, multiline: false, continuesLines: true),
+                   from: start)
             return true
         default:
             return false
@@ -934,6 +983,23 @@ private struct TokenScan {
     }
 
     // MARK: Character classes
+
+    /// Whether the word at `start` follows a single ".", as a member does: `obj.default`, `a?.type`.
+    /// Two dots before it are a spread or a range, as in `...new` and `0..len`.
+    private func isMember(at start: Int) -> Bool {
+        value(start - 1) == ASCII.dot && value(start - 2) != ASCII.dot
+    }
+
+    /// The last scalar before `offset` that is neither a blank nor a line break, or 0 at the start.
+    /// A call scans only the blanks just before one "/", so calls for different slashes never scan the
+    /// same blank and their total time stays linear.
+    private func previousSignificant(before offset: Int) -> UInt32 {
+        var cursor = offset - 1
+        while cursor >= 0 && (isBlank(text[cursor].value) || isNewline(text[cursor].value)) {
+            cursor -= 1
+        }
+        return value(cursor)
+    }
 
     /// Whether the scalar at `offset` ends a name, a number, a call, an index or a "." so that a "."
     /// after it is a member access or a range, as in Rust's `t.0` and `0..10`, not a number's start.

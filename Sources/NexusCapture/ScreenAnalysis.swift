@@ -81,6 +81,9 @@ public final class ScreenFrameAnalyzer {
     public init() {}
     private let rendering = CIContext(options: [.cacheIntermediates: false])
     private var latest: (CIImage, [CGRect])?
+    /// Whether `latest` holds its own copy of the pixels rather than a view of ScreenCaptureKit's pool
+    /// buffer (`keepLatestWithoutThePoolBuffer`).
+    private var latestIsCopied = false
     private var previousDigest: SHA256.Digest?
     private var previousRevision = -1
     private var previousCrop: CGRect?
@@ -109,8 +112,24 @@ public final class ScreenFrameAnalyzer {
         previousCrop = nil
         previousRevision = -1
         latest = nil
+        latestIsCopied = false
         previousSignature = nil
         recheckAt = nil
+    }
+
+    /// While a change waits, `latest` would keep a view of the pool buffer of the frame read last,
+    /// and so keep that buffer from ScreenCaptureKit for up to `OCRPacing.longestWait`, while the
+    /// channel holds the newest one too. Render the read crop once into memory the analyzer owns. The
+    /// still and its masks keep matching: these are the pixels that were read.
+    private func keepLatestWithoutThePoolBuffer() {
+        guard !latestIsCopied, let (image, boxes) = latest else {
+            return
+        }
+        guard let copy = rendering.createCGImage(image, from: image.extent) else {
+            return
+        }
+        latest = (CIImage(cgImage: copy), boxes)
+        latestIsCopied = true
     }
 
     /// Produce a user-requested JPEG of the selected region only. Hide the full OCR line for
@@ -159,7 +178,10 @@ public final class ScreenFrameAnalyzer {
         if let digest, digest == previousDigest, sameSource {
             // ScreenChannel already holds this new frame. Point the cached crop at the same
             // IOSurface so the previous full frame can return to ScreenCaptureKit's buffer pool.
-            if let boxes = latest?.1 { latest = (selected, boxes) }
+            if let boxes = latest?.1 {
+                latest = (selected, boxes)
+                latestIsCopied = false
+            }
             return nil
         }
         let signature = pacing == nil ? nil : FrameSignature(pixelBuffer: pixelBuffer, crop: crop)
@@ -172,6 +194,7 @@ public final class ScreenFrameAnalyzer {
         if let pacing, revision == pacedRevision, case .wait(let due) = pacing.decision(large: large, at: now) {
             // `latest` keeps the frame read last, so a frozen image still matches its masks: these
             // changed pixels have not been read, and may hold text the masks do not cover.
+            keepLatestWithoutThePoolBuffer()
             recheckAt = due
             return nil
         }
@@ -181,6 +204,7 @@ public final class ScreenFrameAnalyzer {
         let lines = try ScreenText.recognize(selected).lines
         let (text, summary) = ScreenStructure.describe(lines)
         latest = (selected, ScreenPrivacy.sensitiveBounds(in: lines))
+        latestIsCopied = false
         previousRevision = revision
         previousCrop = crop
         previousDigest = digest

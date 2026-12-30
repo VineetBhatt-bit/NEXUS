@@ -88,15 +88,48 @@ final class HotPathSupportTests: XCTestCase {
     }
 
     func testTheGuardTellsAQuadraticLoopFromALinearOne() {
-        // Real timing of two synthetic loops on this machine, 4 times the input each.
-        let quadratic = GrowthGuard.measure(small: { Self.quadraticLoop(300) }, large: { Self.quadraticLoop(1_200) })
-        XCTAssertTrue(quadratic.measurement.isPathological,
-                      "A quadratic loop measured only \(quadratic.measurement.ratio) times as long")
-        XCTAssertGreaterThan(quadratic.checksum, 0)
+        // Real timing of two synthetic loops on this machine, 4 times the input each. The quadratic one
+        // is measured up to `GrowthGuard.attempts` times, as the linear one is (review fix, 2026-12-30).
+        var ratios: [Double] = []
+        var checksum = 0
+        let quadratic = GrowthGuard.anyAttemptIsPathological {
+            let result = GrowthGuard.measure(small: { Self.quadraticLoop(300) }, large: { Self.quadraticLoop(1_200) })
+            ratios.append(result.measurement.ratio)
+            checksum &+= result.checksum
+            return result.measurement
+        }
+        XCTAssertTrue(quadratic, "A quadratic loop measured only \(ratios) times as long")
+        XCTAssertGreaterThan(checksum, 0)
         let linear = GrowthGuard.check(small: { Self.linearLoop(100_000) }, large: { Self.linearLoop(400_000) })
         XCTAssertFalse(GrowthGuard.isPathological(linear.attempts),
                        "A linear loop measured \(linear.attempts.map(\.ratio)) times as long")
-        XCTAssertGreaterThanOrEqual(linear.attempts.last?.repeats ?? 0, 1)
+        XCTAssertTrue((1...GrowthGuard.attempts).contains(linear.attempts.count), "\(linear.attempts.count) attempts")
+        XCTAssertGreaterThan(linear.checksum, 0, "The timed work returned nothing")
+    }
+
+    func testThePowerCheckMeasuresAgainUntilAnAttemptIsOverTheLimit() {
+        // Scripted measurements, no timing (review fix, 2026-12-30): one quiet attempt is measured again.
+        let within = GrowthGuard.Measurement(smallSeconds: 1, largeSeconds: 4, repeats: 1)
+        let over = GrowthGuard.Measurement(smallSeconds: 1, largeSeconds: 16, repeats: 1)
+        var script = [within, within, over]
+        var calls = 0
+        XCTAssertTrue(GrowthGuard.anyAttemptIsPathological {
+            calls += 1
+            return script.removeFirst()
+        })
+        XCTAssertEqual(calls, 3)
+        calls = 0
+        XCTAssertFalse(GrowthGuard.anyAttemptIsPathological {
+            calls += 1
+            return within
+        })
+        XCTAssertEqual(calls, GrowthGuard.attempts, "Every attempt was within the limit")
+        calls = 0
+        XCTAssertTrue(GrowthGuard.anyAttemptIsPathological {
+            calls += 1
+            return over
+        })
+        XCTAssertEqual(calls, 1, "It stops at the first attempt over the limit")
     }
 
     // MARK: The inputs

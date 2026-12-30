@@ -8,7 +8,7 @@ enum SpokenQuestionCue: String, Equatable, Sendable {
     case questionMark
     /// A Hindi request to tell, explain, write or give: बताइए, समझाओ, लिखिए, दीजिए, "batao", "samjhao".
     case hindiRequest
-    /// A Hindi or Hinglish question word anywhere in the line, outside a reported clause:
+    /// A Hindi or Hinglish question word anywhere in its sentence, outside a reported clause:
     /// "यह धीमा क्यों है", "aap kya karte ho".
     case hindiQuestionWord
     /// A tag after a statement: "…, right", "…, isn't it", "… isn't it", "… na", "… है ना".
@@ -24,11 +24,18 @@ enum SpokenQuestionCue: String, Equatable, Sendable {
 /// A rough, pure test for speech that asks something (CAP-8). It reads only the words of one
 /// transcript line, so it never sees intonation: a question asked by tone alone ("You used Kafka")
 /// is missed in any language. Fillers such as "so", "okay" or "अच्छा" are skipped at the start of a
-/// clause. A clause ends at ", ; : ." before a space, and at "! ? । ॥ — –" or a line break.
+/// clause. A clause ends at ", ; : ." before a space, and at "! ? । ॥ — – …" or a line break; a
+/// sentence ends at ". ! ? । ॥" or a line break, and a Hindi reported clause ends with its sentence.
+/// Every check is one forward pass, so the time is linear in the length of the line.
 ///
 /// Known limits: a polite Hindi request without a listed word ("आप इसे समझा सकते हैं") is missed;
-/// an exclamation such as "कितना अच्छा है" reads as a question; and a romanised reported clause is
-/// only recognised after a listed verb ("bataya ki…"), because "ki" also means "of" in romanised Hindi.
+/// an exclamation such as "कितना अच्छा है" reads as a question; a romanised reported clause is
+/// only recognised after a listed verb ("bataya ki…"), because "ki" also means "of" in romanised Hindi;
+/// a question word after another speaker's reporting verb ("woh dekhta hai kaise…") still reads as a
+/// question; and after "now", "then", "next", "also", "well" or "right" in the same clause an auxiliary
+/// before "the", "a" or another determiner reads as a statement ("Now is the time…"), so "Now is the
+/// array sorted" without a comma is missed. A tag needs a statement before it: "Yes, correct" is an
+/// acknowledgement.
 enum SpokenQuestionDetector {
     /// The first cue found in `text`, or nil when it reads as a statement.
     static func cue(in text: String) -> SpokenQuestionCue? {
@@ -36,12 +43,13 @@ enum SpokenQuestionDetector {
         if hasQuestionMark(normalized) {
             return .questionMark
         }
-        let clauses = clauses(of: normalized)
+        let sentences = sentences(of: normalized)
+        let clauses = sentences.flatMap { $0 }
         let words = clauses.flatMap { $0 }
         if hasHindiRequest(words) {
             return .hindiRequest
         }
-        if hasHindiQuestionWord(words) {
+        if sentences.contains(where: { hasHindiQuestionWord($0.flatMap { $0 }) }) {
             return .hindiQuestionWord
         }
         if hasQuestionTag(clauses) {
@@ -76,25 +84,40 @@ enum SpokenQuestionDetector {
     /// The clauses of `text`, each as its words without surrounding punctuation. Empty clauses are
     /// left out.
     static func clauses(of text: String) -> [[String]] {
+        sentences(of: text).flatMap { $0 }
+    }
+
+    /// The sentences of `text`, each as its clauses. A sentence ends where a clause ends at ". ! ? । ॥"
+    /// or a line break, not at a comma, a dash or an ellipsis. Empty clauses and sentences are left out.
+    static func sentences(of text: String) -> [[[String]]] {
         let characters = Array(text)
+        var sentences: [[[String]]] = []
         var clauses: [[String]] = []
         var current = ""
         for index in characters.indices {
-            if endsClause(at: index, in: characters) {
-                clauses.append(words(in: current))
-                current = ""
-            } else {
+            guard endsClause(at: index, in: characters) else {
                 current.append(characters[index])
+                continue
+            }
+            clauses.append(words(in: current))
+            current = ""
+            if endSentence.contains(characters[index]) {
+                sentences.append(clauses)
+                clauses = []
             }
         }
         clauses.append(words(in: current))
-        return clauses.filter { !$0.isEmpty }
+        sentences.append(clauses)
+        return sentences.map { $0.filter { !$0.isEmpty } }.filter { !$0.isEmpty }
     }
 
     private static let alwaysEndClause: Set<Character> = [
         "!", "?", "\u{FF1F}", "\u{061F}", "\u{0964}", "\u{0965}", "\u{2014}", "\u{2013}", "\u{2026}", "\n"
     ]
     private static let endClauseBeforeSpace: Set<Character> = [",", ";", ":", "."]
+    private static let endSentence: Set<Character> = [
+        "!", "?", "\u{FF1F}", "\u{061F}", "\u{0964}", "\u{0965}", "\n", "."
+    ]
     private static let wordEdges = CharacterSet.punctuationCharacters.union(.symbols).union(.whitespacesAndNewlines)
 
     private static func endsClause(at index: Int, in characters: [Character]) -> Bool {
@@ -147,20 +170,28 @@ enum SpokenQuestionDetector {
         return false
     }
 
-    /// A question word counts anywhere, because Hindi puts it before the verb ("यह धीमा क्यों है"),
-    /// unless it sits in a reported clause ("मुझे नहीं पता कि यह कैसे काम करता है") or means
-    /// "because" ("क्यों कि"). A line that opens with क्या or "kya" is a yes/no question whatever follows.
+    /// A question word counts anywhere in its sentence, because Hindi puts it before the verb ("यह धीमा
+    /// क्यों है"), unless it sits in a reported clause ("मुझे नहीं पता कि यह कैसे काम करता है", "main
+    /// dekhta hoon kaise…") or means "because" ("क्यों कि"). A sentence that opens with क्या or "kya" is
+    /// a yes/no question whatever follows. `words` are the words of one sentence: a reported clause ends
+    /// with it. One forward pass: a clause once reported stays reported to the end of the sentence.
     static func hasHindiQuestionWord(_ words: [String]) -> Bool {
         if let opening = droppingFillers(words).first, yesNoMarkers.contains(opening) {
             return true
         }
-        let reported = hasDontKnowPhrase(words)
-        for (index, word) in words.enumerated() where hindiQuestionWords.contains(word) {
-            let next = index + 1 < words.count ? words[index + 1] : nil
-            if becauseWords.contains(word), let next, next == "कि" || next == "ki" {
+        if hasDontKnowPhrase(words) {
+            return false
+        }
+        var reported = false
+        for (index, word) in words.enumerated() {
+            if !reported && opensReportedClause(at: index, in: words) {
+                reported = true
+            }
+            guard !reported, hindiQuestionWords.contains(word) else {
                 continue
             }
-            if reported || isReported(before: index, in: words) {
+            let next = index + 1 < words.count ? words[index + 1] : nil
+            if becauseWords.contains(word), let next, next == "कि" || next == "ki" {
                 continue
             }
             return true
@@ -174,33 +205,37 @@ enum SpokenQuestionDetector {
         }
     }
 
-    /// Whether a "that" clause opens before `index`: Devanagari कि (distinct from की, "of"), or
-    /// romanised "ki" just after a reporting verb ("maine bataya ki…", "pata hai ki…").
-    private static func isReported(before index: Int, in words: [String]) -> Bool {
-        for position in 0..<index {
-            if words[position] == "कि" {
-                return true
-            }
-            guard words[position] == "ki" else {
-                continue
-            }
-            let before = words[max(0, position - 2)..<position]
-            if before.contains(where: { reportingVerbs.contains($0) }) {
-                return true
-            }
+    /// Whether the word at `index` opens a reported clause: Devanagari कि (distinct from की, "of");
+    /// romanised "ki" just after a reporting verb ("maine bataya ki…", "pata hai ki…"); or a first-person
+    /// reporting or knowing verb ("main bataunga…", "main dekhta hoon…", "samajh gaya…").
+    private static func opensReportedClause(at index: Int, in words: [String]) -> Bool {
+        let word = words[index]
+        let next = index + 1 < words.count ? words[index + 1] : nil
+        if word == "कि" || firstPersonFutureVerbs.contains(word) {
+            return true
         }
-        return false
+        if word == "ki" {
+            return words[max(0, index - 2)..<index].contains(where: { reportingVerbs.contains($0) })
+        }
+        guard let next else {
+            return false
+        }
+        if presentReportingVerbs.contains(word) {
+            return firstPersonPresent.contains(next)
+        }
+        return understandWords.contains(word) && understoodEndings.contains(next)
     }
 
     // MARK: - Tags
 
     /// "…, right", "…, is it", "…, na" after a statement, or a tag the speaker ran on without a
-    /// comma: "… isn't it", "… na", "… है ना".
+    /// comma: "… isn't it", "… na", "… है ना". A separate tag needs a clause before it that holds more
+    /// than fillers and acknowledgements, so "Yes, correct" and "Okay, right" are statements.
     static func hasQuestionTag(_ clauses: [[String]]) -> Bool {
         guard let last = clauses.last else {
             return false
         }
-        if clauses.count > 1 && isSeparateTag(last) {
+        if clauses.count > 1 && isSeparateTag(last) && clauses.dropLast().contains(where: isStatement) {
             return true
         }
         if last.count >= 3 {
@@ -217,6 +252,11 @@ enum SpokenQuestionDetector {
             return true
         }
         return false
+    }
+
+    /// Whether `clause` says something beyond fillers and acknowledgements such as "yes" or "exactly".
+    private static func isStatement(_ clause: [String]) -> Bool {
+        droppingFillers(clause).contains { !acknowledgements.contains($0) }
     }
 
     private static func isSeparateTag(_ clause: [String]) -> Bool {
@@ -236,6 +276,10 @@ enum SpokenQuestionDetector {
     /// "Implement…") counts in the first clause, or after a clause that sets a scenario ("Given an
     /// array, find…"), so narration such as "First, implement the trie" stays a statement. After a
     /// scenario a question word also counts as in a first clause: "Suppose it is full, what happens".
+    /// A prompt verb ("Explain…", "Tell me…") counts in any clause except a later one that a connective
+    /// such as "and" or "then" ties to the speaker's own sentence: "We'll code it up, then explain the
+    /// result". After a filler such as "now" in the same clause, an auxiliary needs a pronoun subject,
+    /// since "Now is the time…" is a statement.
     static func englishCue(_ clauses: [[String]]) -> SpokenQuestionCue? {
         var isFirst = true
         var afterScenario = false
@@ -244,7 +288,10 @@ enum SpokenQuestionDetector {
             guard !words.isEmpty else {
                 continue
             }
-            if promptOpenings.contains(where: { words.starts(with: $0) }) {
+            let dropped = clause.prefix(clause.count - words.count)
+            let continuesSentence = dropped.contains(where: connectives.contains)
+            let prompts = isFirst || afterScenario || !continuesSentence
+            if prompts && promptOpenings.contains(where: { words.starts(with: $0) }) {
                 return .interviewPrompt
             }
             if (isFirst || afterScenario) && opensWithTask(words) {
@@ -253,7 +300,8 @@ enum SpokenQuestionDetector {
             if opensWithQuestionWord(words, isFirst: isFirst || afterScenario) {
                 return .questionWord
             }
-            if opensWithAuxiliary(words, isFirst: isFirst) {
+            let opensStatement = dropped.contains(where: statementOpeners.contains)
+            if opensWithAuxiliary(words, isFirst: isFirst && !opensStatement) {
                 return .auxiliaryFirst
             }
             if scenarioOpenings.contains(words[0]) || words.starts(with: ["for", "example"])
@@ -277,7 +325,7 @@ enum SpokenQuestionDetector {
 
     /// "How…", "Why…", "What…", "Which…", "Who…" open a first clause unless a subject follows
     /// ("What I did was…", "How we solved it…"), it continues an earlier sentence ("Which means…",
-    /// "Which is why…") or it is an exclamation ("What a…"). "When" and
+    /// "Which is why…", "Which is fine") or it is an exclamation ("What a…"). "When" and
     /// "Where" need an auxiliary or "to" ("Where is…", "When to use…"), since "When I joined…" is a
     /// statement. A later clause needs the question word and an auxiliary: "…, how would you…".
     static func opensWithQuestionWord(_ words: [String], isFirst: Bool) -> Bool {
@@ -297,6 +345,9 @@ enum SpokenQuestionDetector {
                 if relativeContinuations.contains(where: { words.starts(with: $0) }) {
                     return false
                 }
+                if isVerdict(words) {
+                    return false
+                }
                 return !(head == "what" && (next == "a" || next == "an"))
             }
             if head == "when" || head == "where" {
@@ -308,6 +359,21 @@ enum SpokenQuestionDetector {
             return false
         }
         return auxiliaries.contains(next) || (head == "how" && howModifiers.contains(next))
+    }
+
+    /// "Which is fine", "Which was fine for us": a verdict on what was just said that ends the clause, or
+    /// is followed only by "for", "by", "with" or "to" and a pronoun or "now". "Which is good for
+    /// caching" still asks.
+    private static func isVerdict(_ words: [String]) -> Bool {
+        guard words.count > 2, words[0] == "which", words[1] == "is" || words[1] == "was",
+              verdicts.contains(words[2]) else {
+            return false
+        }
+        let rest = Array(words.dropFirst(3))
+        if rest.isEmpty {
+            return true
+        }
+        return rest.count == 2 && verdictLinks.contains(rest[0]) && verdictObjects.contains(rest[1])
     }
 
     /// An auxiliary before its subject. "Do", "have" and "am" need a person after them, so "Do it
@@ -369,7 +435,30 @@ enum SpokenQuestionDetector {
         "bataya", "batayi", "socha", "sochi", "dekha", "samjha", "suna", "kaha", "pucha", "poocha", "puchha",
         "jaanta", "janta", "jaante", "jante", "jaanti", "janti", "pata", "maloom", "malum"
     ]
+    /// First-person future forms of tell, see, explain and think: "main bataunga kaise".
+    static let firstPersonFutureVerbs: Set<String> = [
+        "bataunga", "bataungi", "dekhunga", "dekhungi", "samjhaunga", "samjhaungi", "sochunga", "sochungi",
+        "बताऊँगा", "बताऊंगा", "बताऊँगी", "बताऊंगी", "देखूँगा", "देखूंगा", "देखूँगी", "देखूंगी", "समझाऊँगा",
+        "समझाऊंगा", "समझाऊँगी", "समझाऊंगी", "सोचूँगा", "सोचूंगा", "सोचूँगी", "सोचूंगी"
+    ]
+    /// Present forms of tell, see, explain, know and think, which report only before "hoon": "main
+    /// dekhta hoon kaise".
+    static let presentReportingVerbs: Set<String> = [
+        "batata", "batati", "dekhta", "dekhti", "samajhta", "samajhti", "samjhta", "samjhti", "samjhata",
+        "samjhati", "janta", "jaanta", "janti", "jaanti", "sochta", "sochti",
+        "बताता", "बताती", "देखता", "देखती", "समझता", "समझती", "समझाता", "समझाती", "जानता", "जानती", "सोचता",
+        "सोचती"
+    ]
+    static let firstPersonPresent: Set<String> = ["hoon", "hun", "hu", "hoo", "हूँ", "हूं"]
+    /// "samajh gaya kaise": understood how.
+    static let understandWords: Set<String> = ["samajh", "samjh", "समझ"]
+    static let understoodEndings: Set<String> = ["gaya", "gayi", "gaye", "aaya", "aya", "गया", "गई", "गयी", "गए", "आया"]
 
+    /// Words that only agree, so a clause of them and fillers is no statement for a tag to follow.
+    static let acknowledgements: Set<String> = [
+        "no", "nope", "yep", "yup", "exactly", "correct", "true", "indeed", "absolutely", "definitely",
+        "totally", "right", "huh", "nahi", "nahin", "नहीं", "bilkul", "बिल्कुल"
+    ]
     static let separateTags: Set<[String]> = [
         ["right"], ["correct"], ["huh"], ["eh"], ["na"], ["naa"], ["ना"], ["hai", "na"], ["है", "ना"],
         ["है", "न"], ["right", "na"], ["isn't", "that", "so"], ["don't", "you", "think"],
@@ -411,8 +500,21 @@ enum SpokenQuestionDetector {
     ]
     static let relativeContinuations: [[String]] = [
         ["which", "means"], ["which", "meant"], ["which", "is", "why"], ["which", "was", "why"],
-        ["which", "makes", "sense"]
+        ["which", "makes", "sense"], ["which", "works"], ["which", "worked"], ["which", "helps"],
+        ["which", "helped"]
     ]
+    /// A verdict on what was just said: "Which is fine". "Which is better" and "Which is correct" still
+    /// ask, since a choice follows them.
+    static let verdicts: Set<String> = [
+        "fine", "great", "good", "okay", "ok", "alright", "nice", "perfect", "expected", "normal",
+        "acceptable", "enough", "interesting", "cool", "awesome"
+    ]
+    static let verdictLinks: Set<String> = ["for", "by", "with", "to"]
+    static let verdictObjects: Set<String> = ["me", "us", "you", "them", "him", "her", "now"]
+    /// Fillers that tie a later clause to the speaker's own sentence.
+    static let connectives: Set<String> = ["and", "then", "but", "also"]
+    /// Fillers after which an auxiliary and a determiner read as a statement: "Now is the time…".
+    static let statementOpeners: Set<String> = ["now", "then", "next", "also", "well", "right"]
     static let howModifiers: Set<String> = ["much", "many", "long", "often", "far", "big", "fast", "about", "come"]
 
     /// Auxiliaries that open a question before any subject: "Is the array sorted", "Did the build fail".

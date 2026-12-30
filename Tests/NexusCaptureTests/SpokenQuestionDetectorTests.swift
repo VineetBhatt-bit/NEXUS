@@ -119,6 +119,105 @@ final class SpokenQuestionDetectorTests: XCTestCase {
         ])
     }
 
+    // MARK: - Review fixes (2026-12-30)
+
+    func testATagAfterOnlyAnAcknowledgementIsAStatement() {
+        // The candidate agreeing is not a question: a tag needs a statement before it.
+        assertStatements([
+            "Okay, right", "Yes, correct", "Alright, right.", "Alright, huh", "Yeah, exactly, right", "No, correct"
+        ])
+        assertCue(.questionTag, ["Yes, it is sorted, right", "Okay. The heap is full, right"])
+    }
+
+    func testAFillerThatOpensAStatementDoesNotMakeADeterminerASubject() {
+        // "Now is the time…" puts the verb first without asking anything.
+        assertStatements(["Now is the time to scale", "Next are the integration tests", "Then is the hard part"])
+        // A pronoun subject, a skippable filler or a filler in its own clause still asks.
+        assertCue(.auxiliaryFirst, [
+            "Now is it sorted", "So is the array sorted", "Okay is the cache warm", "Well, is the array sorted",
+            "Now, is the array sorted"
+        ])
+    }
+
+    func testAReportedClauseEndsWithItsSentence() {
+        // The "that" or "I don't know" of one sentence does not report the question of the next.
+        assertCue(.hindiQuestionWord, [
+            "मैंने बताया कि यह तेज़ है। आप इसे कैसे स्केल करेंगे", "mujhe pata nahi. aap kaise karoge",
+            "maine bataya ki yeh fast hai. aap kaise scale karoge", "मुझे नहीं पता\nआप इसे कैसे करेंगे"
+        ])
+        // Within one sentence, commas included, it still does.
+        assertStatements(["mujhe nahi pata, yeh kaise kaam karta hai", "मैंने बताया कि, यह कैसे काम करता है"])
+    }
+
+    func testAFirstPersonReportingVerbReportsTheQuestionWordAfterIt() {
+        // "I'll see how it works", "I'll tell you how", "understood how": statements without "ki".
+        assertStatements([
+            "main dekhta hoon kaise kaam karta hai", "मैं बताता हूँ कैसे", "मैं बताता हूं कैसे", "samajh gaya kaise",
+            "main bataunga kaise", "मैं देखूँगा यह कैसे होता है", "samajh gayi yeh kyun slow hai"
+        ])
+        // The same verbs in the second person do not report anything.
+        assertCue(.hindiQuestionWord, ["aap kaise dekhte ho", "aap batayenge kaise"])
+    }
+
+    func testAPromptVerbAfterAConnectiveContinuesTheSpeakersSentence() {
+        assertStatements([
+            "We'll code it up, then explain the result", "I tracked it, and explain the cause in the doc",
+            "I'll write the code first, then describe my approach", "I fixed it, but tell me if it breaks again"
+        ])
+        // A prompt in a later clause without a connective, or in the first clause, still counts.
+        assertCue(.interviewPrompt, [
+            "I see, now explain the trade-offs", "That works, tell me about caching", "And explain the design"
+        ])
+    }
+
+    func testWhichWithAVerdictContinuesAnEarlierSentence() {
+        assertStatements([
+            "Which is fine", "Which is great", "Which works", "Which was fine for us", "Which is okay",
+            "Which is fine by me"
+        ])
+        assertCue(.questionWord, [
+            "Which is better", "Which is faster, a heap or a BST", "Which one works", "Which is good for caching"
+        ])
+    }
+
+    func testHostileLinesTakeTimeInProportionToTheirLength() {
+        // Transcript text is untrusted. Each line must take at most 40 times as long as an ordinary line of
+        // the same length, plus a margin for timer noise. Before the single forward pass, every question
+        // word after a reported clause scanned the line back to its start.
+        let count = 20_000
+        let ordinary = fastest(of: String(repeating: "we used a cache ", count: count / 4))
+        let hostile = [
+            String(repeating: "x ", count: count / 2) + "कि " + String(repeating: "kaise ", count: count / 2),
+            String(repeating: "word ", count: count / 2) + "maine bataya ki " + String(repeating: "kya ", count: 1)
+                + String(repeating: "kaise ", count: count / 2),
+            String(repeating: "kyun ki ", count: count / 2),
+            String(repeating: "so ", count: count) + "is it",
+            String(repeating: "a, ", count: count)
+        ]
+        let bound = 40 * ordinary + 0.25
+        for text in hostile {
+            let seconds = fastest(of: text, stoppingUnder: bound)
+            XCTAssertLessThan(seconds, bound, "\(text.prefix(40))…: \(seconds) s against \(ordinary) s")
+        }
+    }
+
+    /// The fastest of up to three runs of the detector on `text`, in seconds; it stops at the first under
+    /// `bound`.
+    private func fastest(of text: String, stoppingUnder bound: Double = 0) -> Double {
+        let clock = ContinuousClock()
+        var best = Double.infinity
+        for _ in 0..<3 {
+            let elapsed = clock.measure {
+                _ = SpokenQuestionDetector.cue(in: text)
+            }
+            best = min(best, Double(elapsed.components.seconds) + Double(elapsed.components.attoseconds) / 1e18)
+            if best < bound {
+                break
+            }
+        }
+        return best
+    }
+
     func testFillersAndClausesAreFoundAsSpoken() {
         // Fillers are skipped only at a clause start, and a hyphen inside a word does not end a clause.
         let words = SpokenQuestionDetector.clauses(of: "okay so, how - well, it’s write-ahead. done")
