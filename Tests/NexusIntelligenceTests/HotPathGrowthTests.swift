@@ -223,18 +223,13 @@ final class HotPathGrowthTests: XCTestCase {
         })
     }
 
-    func testTheMeasuredQuestionsReadEveryKeyword() {
-        // A quick question names no keyword, so every coding and deep keyword is looked for.
+    func testTheMeasuredQuestionsReachTheClassifier() {
+        // `RouteClassifier` counts every signal in the request (or in its excerpt, for a long one)
+        // before it decides, so there is no early exit for the measured inputs to avoid. These
+        // controls check only that the inputs take the routes the timings describe.
         XCTAssertEqual(Difficulty.classify(InterviewRequest(question: HotPathInputs.typicalQuestion)), .quick)
-        // A long question names none either: only its length makes it deep.
         let long = HotPathInputs.prose(bytes: 48_000, seed: 3)
         XCTAssertEqual(Difficulty.classify(InterviewRequest(question: long)), .deep)
-        // Control: every overlapping 390-character window of it is quick, so no keyword is in it.
-        let characters = Array(long)
-        for start in stride(from: 0, to: characters.count, by: 360) {
-            let window = String(characters[start..<min(characters.count, start + 390)])
-            XCTAssertEqual(Difficulty.classify(InterviewRequest(question: window)), .quick, window)
-        }
     }
 
     // MARK: Transcript clipping

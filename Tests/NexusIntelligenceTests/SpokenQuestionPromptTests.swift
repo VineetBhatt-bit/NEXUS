@@ -46,8 +46,8 @@ final class SpokenQuestionPromptTests: XCTestCase {
     }
 
     func testModelChoiceClassifiesTheTypedOrTheSpokenQuestionAlone() {
-        // A typed question is classified as before DESK-R1: no trailing space is added, so a
-        // question that ends in "debug" is not a coding question, and 400 characters is not deep.
+        // A typed question is classified on its own: a story about past work that ends in "debug" is
+        // not a coding question (`RouteClassifier`, behavioural framing), and 400 characters is not deep.
         let behavioural = "Tell me about a production issue you had to debug"
         XCTAssertEqual(Difficulty.classify(InterviewRequest(question: behavioural)), .quick)
         XCTAssertEqual(Difficulty.classify(InterviewRequest(question: String(repeating: "a", count: 400))), .quick)

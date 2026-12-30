@@ -32,11 +32,11 @@ Risks: prompt injection, or sensitive context sent to a model.
   - images are frozen and reviewed before they are attached. A still is cropped to the selected region, covers the OCR boxes the screen redaction flags, and is at most 1,280 pixels on its longest edge and 512,000 bytes.
   - a spoken question is frozen and reviewed before it is sent: the user edits the question, ticks the transcript lines and sees the exact excerpt (DESK-R1). Opening a review needs the session's consent.
   - OCR text is attached only when its switch is on. OCR text, the reviewed image and the profile travel only with Live requests (DESK-6).
-  - every source has a size limit, for example 8,000 bytes of transcript, 10,000 bytes of OCR text and 8,000 bytes of profile in a prompt, at most four earlier turns, and a 3 MB image
+  - every source has a size limit, for example 8,000 bytes of transcript, 10,000 bytes of OCR text and 8,000 bytes of profile in a prompt, at most six earlier turns (four by default, set under "Earlier turns" in Models), and a 3 MB image
   - evidence is framed as untrusted in the prompt
   - every prompt field passes through the prompt filter (`Prompt.redact`); OCR text passes through the screen filter first
   - each source has its own cloud permission
-  - cloud requests leave out earlier turns derived from unshared sources (DATA-7), the route label says how many of the newest four were left out (DATA-8), and each answer records the sources of what its route sent, so later cloud requests withhold it only for those (DATA-9)
+  - cloud requests leave out earlier turns derived from unshared sources (DATA-7), the route label says how many of the newest turns it could send were left out (DATA-8), and each answer records the sources of what its route sent, so later cloud requests withhold it only for those (DATA-9)
   - providers get no tools, cannot run commands, and cannot change capture permissions
   - a rubric score of a practice answer (M5) carries only the practice question and the answer, never an earlier turn or an attachment. Like a typed question, it needs cloud consent but no sharing switch to go to a cloud provider. It never uses the answer cache, and the model's reply is read only through a strict decoder (`RubricDecoder`) that shows a level only with a quote found in the answer as it was sent.
 - **Gaps:**

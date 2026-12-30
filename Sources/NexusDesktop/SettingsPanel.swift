@@ -78,6 +78,15 @@ struct SettingsPanel: View {
                     }
                     .labelsHidden()
                 }
+                HairlineDivider()
+                SettingRow(SessionContextText.title) {
+                    Picker(SessionContextText.title, selection: $studio.config.historyTurns) {
+                        ForEach(InferenceConfiguration.historyTurnChoices, id: \.self) { turns in
+                            Text(SessionContextText.choice(turns)).tag(turns)
+                        }
+                    }
+                    .labelsHidden()
+                }
             }
             .padding(.top, 4)
 
@@ -87,6 +96,7 @@ struct SettingsPanel: View {
                      + "slow answers. Changing it reloads the model. An answer uses at most half the window"
                      + (answerCap < studio.config.localOutputTokens
                         ? ", so with this window answers stop at \(answerCap.formatted()) tokens." : "."))
+            Footnote(SessionContextText.footnote)
         }
     }
 

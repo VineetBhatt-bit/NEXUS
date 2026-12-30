@@ -63,13 +63,14 @@ final class ProviderSettings: ObservableObject {
         static let localContext = "localContextTokens"
         static let localOutput = "localOutputTokens"
         static let cloudPrompt = "cloudPromptTokens"
+        static let historyTurns = "historyTurns"
         /// Every setting this model keeps in UserDefaults.
-        static let all = [endpoint, cloudModel, localModel, localContext, localOutput, cloudPrompt]
+        static let all = [endpoint, cloudModel, localModel, localContext, localOutput, cloudPrompt, historyTurns]
     }
 
     /// The preferred local model, context window and answer length are remembered as soon as
-    /// they are chosen. The cloud endpoint, model and prompt budget are remembered only by
-    /// `saveProvider`.
+    /// they are chosen, and so is the earlier-turn count. The cloud endpoint, model and prompt
+    /// budget are remembered only by `saveProvider`.
     /// Consent is never remembered.
     @Published var config: InferenceConfiguration {
         didSet {
@@ -81,6 +82,9 @@ final class ProviderSettings: ObservableObject {
             }
             if config.localOutputTokens != oldValue.localOutputTokens {
                 defaults.set(config.localOutputTokens, forKey: Keys.localOutput)
+            }
+            if config.historyTurns != oldValue.historyTurns {
+                defaults.set(config.historyTurns, forKey: Keys.historyTurns)
             }
         }
     }
@@ -129,6 +133,10 @@ final class ProviderSettings: ObservableObject {
         if let tokens = defaults.object(forKey: Keys.cloudPrompt) as? Int,
            InferenceConfiguration.cloudPromptChoices.contains(tokens) {
             loaded.cloudPromptTokens = tokens
+        }
+        if let turns = defaults.object(forKey: Keys.historyTurns) as? Int,
+           InferenceConfiguration.historyTurnChoices.contains(turns) {
+            loaded.historyTurns = turns
         }
         // Set the stored value directly, so `didSet` does not write it back.
         _config = Published(initialValue: loaded)
@@ -235,8 +243,9 @@ final class ProviderSettings: ObservableObject {
 
     /// "Delete everything" (STO-8): return every inference and provider setting to its default.
     /// That is Local inference with automatic model choice, cloud consent off with nothing shared,
-    /// no cloud endpoint or model, and the default context window, answer length and cloud prompt
-    /// budget. None of them stays in UserDefaults. Stored API keys are deleted by `deleteAllAPIKeys`.
+    /// no cloud endpoint or model, and the default context window, answer length, cloud prompt
+    /// budget and earlier-turn count. None of them stays in UserDefaults. Stored API keys are
+    /// deleted by `deleteAllAPIKeys`.
     func resetToDefaults() {
         clearHealth()
         config = InferenceConfiguration()

@@ -53,7 +53,8 @@ public struct ConversationTurn: Sendable {
 ///
 /// Cloud requests are filtered again by the per-source cloud scope in `InferenceEngine`.
 public enum RequestBuilder {
-    /// Earlier turns from the same page passed to the prompt builder, which keeps the last 4.
+    /// Earlier turns from the same page passed to the prompt builder, which keeps the newest
+    /// `InferenceConfiguration.historyTurns` of them (4 by default; this is the most).
     public static let historyLimit = 6
 
     /// The request for a rubric score of a practice answer (M5). It is built from the scoring

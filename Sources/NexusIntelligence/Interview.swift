@@ -238,6 +238,9 @@ public struct InferenceConfiguration: Sendable {
     /// The memory a model may take when routing chooses one (memory-aware selection). The app names
     /// a model with the value the engine routes with, so the two agree (M3).
     public var localMemory = MemoryBudget.thisMac
+    /// How many earlier turns from the same page a prompt carries, newest first (session context,
+    /// `SessionContext.swift`). A value outside 0...`maximumHistoryTurns` is clamped.
+    public var historyTurns = InferenceConfiguration.defaultHistoryTurns
     public init() {}
 
     /// Provisional (2026-12-30), awaiting the owner's approval: a conservative budget that leaves
@@ -392,13 +395,11 @@ enum Difficulty {
         }
         // A spoken request's question field is the app's own text, so the reviewed spoken question
         // is classified instead. It only picks a local model; it never becomes an instruction. A
-        // typed request is classified exactly as before.
+        // typed request is classified by its typed question.
         let spoken = request.spokenQuestion.trimmingCharacters(in: .whitespacesAndNewlines)
-        let input = (spoken.isEmpty ? request.question : spoken).lowercased()
-        if request.mode == .algorithms || ["write code", "implement ", "algorithm", "debug ", "time complexity", "sql query", "dynamic programming"].contains(where: input.contains) { return .coding }
-        if [.research, .systemDesign, .machineLearning, .mlops].contains(request.mode)
-            || input.count > 400 || ["prove ", "derive ", "tradeoff", "architecture", "design a"].contains(where: input.contains) { return .deep }
-        return .quick
+        let input = spoken.isEmpty ? request.question : spoken
+        // The signals and the scoring rule are documented on `RouteClassifier`.
+        return RouteClassifier.route(for: input, mode: request.mode)
     }
 
     /// The model for this route. `memory` limits a choice without a preferred model to the models
@@ -438,8 +439,9 @@ enum Difficulty {
 }
 
 enum Prompt {
-    /// The most earlier turns a prompt carries: the newest it may send.
-    static let turnLimit = 4
+    /// The most earlier turns a prompt carries unless told otherwise: the newest it may send. The
+    /// engine passes the Models page's "Earlier turns" setting (`InferenceConfiguration.historyTurns`).
+    static let turnLimit = InferenceConfiguration.defaultHistoryTurns
 
     // Keywords run before tokens, so "Bearer password=…" masks the value, and a keyword's value
     // may start with a Bearer scheme, so "secret: Bearer …" masks the token. A token or keyword
@@ -557,12 +559,14 @@ enum Prompt {
     }
 
     /// `tokenBudget` is the room for input in the local context window, or in the cloud prompt
-    /// budget (`CloudBudget`), compared with `TokenEstimate`. Nil sets no limit.
+    /// budget (`CloudBudget`), compared with `TokenEstimate`. Nil sets no limit. `historyTurns` is
+    /// the most earlier turns sent, clamped to 0...`InferenceConfiguration.maximumHistoryTurns`.
     static func build(_ request: InterviewRequest, cloudScope: Set<ContextSource>?,
-                      tokenBudget: Int? = nil) throws -> Built {
+                      tokenBudget: Int? = nil, historyTurns: Int = Prompt.turnLimit) throws -> Built {
         if let scoring = request.scoring {
             return try buildScoring(request, scoring, tokenBudget: tokenBudget)
         }
+        let turnLimit = InferenceConfiguration.clampedHistoryTurns(historyTurns)
         let question = request.question.trimmingCharacters(in: .whitespacesAndNewlines)
         let carriesScreen = !request.screen.isEmpty && (cloudScope?.contains(.screen) ?? true)
         let carriesImage = request.image != nil && (cloudScope?.contains(.image) ?? true)

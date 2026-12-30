@@ -134,7 +134,8 @@ public actor InferenceEngine {
         let budget = try CloudBudget(promptTokens: configuration.cloudPromptTokens, image: image != nil)
         let built: Prompt.Built
         do {
-            built = try Prompt.build(request, cloudScope: configuration.cloudContext, tokenBudget: budget.inputTokens)
+            built = try Prompt.build(request, cloudScope: configuration.cloudContext, tokenBudget: budget.inputTokens,
+                                     historyTurns: configuration.historyTurnLimit)
         } catch InferenceFailure.contextExceeded(let needed, let available) {
             throw InferenceFailure.cloudContextExceeded(needed: needed, available: available)
         }
@@ -238,7 +239,8 @@ public actor InferenceEngine {
                                            memory: configuration.localMemory)
         let budget = try LocalBudget(model: model, requestedContext: configuration.localContextTokens,
                                      requestedOutput: configuration.localOutputTokens, image: request.image != nil)
-        let built = try Prompt.build(request, cloudScope: nil, tokenBudget: budget.inputTokens)
+        let built = try Prompt.build(request, cloudScope: nil, tokenBudget: budget.inputTokens,
+                                     historyTurns: configuration.historyTurnLimit)
         let provider = OllamaChatProvider(endpoint: localBase.appending(path: "api/chat"), model: model.name,
                                           budget: budget)
         let body = try provider.body(messages: built.messages, image: request.image)
