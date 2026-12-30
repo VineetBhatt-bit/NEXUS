@@ -1,8 +1,8 @@
 # On-screen checks
 
-These are the checks that only a person at the Mac can do in the running app. Automated tests cannot cover them fully: they need real clicks, menus, macOS permission prompts, speech and VoiceOver. Part 4 says which of its expectations tests cover. They cover DESK-24 (closing and quitting ask first), DESK-23 (closing the studio ends the session), DESK-R1 (the spoken-question review card), INFE-1 (the local context window), PANEL (the floating answer panel), MOCK (the Mock studio), FIRST (a first launch in a new account) and CODE (isolated tests from the Coding page).
+These are the checks that only a person at the Mac can do in the running app. Automated tests cannot cover them fully: they need real clicks, menus, macOS permission prompts, speech and VoiceOver. Part 4 says which of its expectations tests cover. They cover DESK-24 (closing and quitting ask first), DESK-23 (closing the studio ends the session), DESK-R1 (the spoken-question review card), INFE-1 (the local context window), PANEL (the floating answer panel), MOCK (the Mock studio), FIRST (a first launch in a new account), CODE (isolated tests from the Coding page), STO-8 ("Delete everything"), RUBRIC (the Mock page's rubric estimate), A11Y (the privacy controls with the keyboard and VoiceOver) and CONTRAST (measured contrast).
 
-Parts 1 to 3 and 5 were written on 2026-12-04 against commit `236420a`, Part 4 on 2026-12-08 against `5103782` and extended on 2026-12-09 against `5d93d96`, Part 6 on 2026-12-12 against `e54156e`, Part 7 on 2026-12-12 against `9ce793c`, and Part 8 on 2026-12-12 against `874d6f8`. Every button title, menu item, alert and message they quote was checked against the code at its commit. The studio and the answer panel were restyled on 2026-12-09; the descriptions of colours and shapes below were updated for that, and no quoted text changed. On 2026-12-10, `ec3ddfc` turned the review card's "Will be sent as" line into a warning box (DESK-R1.2) and `ae5fe67` changed the answer panel's transcript (PANEL.3); those two checks were updated, and their quoted text checked against those commits. On 2026-12-12 every quoted string was checked again against the code at `6dd88c8`. Of 221 distinct strings, 159 appear in the code as quoted. The other 62 are text the app builds from templates, text you type or play, macOS's own text, or the checklist's own words. None was stale. macOS's own prompts and system menu items (Quit, Hide, Log Out, the sharing picker, permission dialogs) are not part of the code, so their wording is macOS's. Record each result in the line under the check, and copy the results into HANDOVER.md.
+Parts 1 to 3 and 5 were written on 2026-12-04 against commit `236420a`, Part 4 on 2026-12-08 against `5103782` and extended on 2026-12-09 against `5d93d96`, Part 6 on 2026-12-12 against `e54156e`, Part 7 on 2026-12-12 against `9ce793c`, Part 8 on 2026-12-12 against `874d6f8`, and Parts 9 to 12 on 2026-12-30 against `e275f92`. Every button title, menu item, alert and message they quote was checked against the code at its commit. The studio and the answer panel were restyled on 2026-12-09; the descriptions of colours and shapes below were updated for that, and no quoted text changed. On 2026-12-10, `ec3ddfc` turned the review card's "Will be sent as" line into a warning box (DESK-R1.2) and `ae5fe67` changed the answer panel's transcript (PANEL.3); those two checks were updated, and their quoted text checked against those commits. On 2026-12-12 every quoted string was checked again against the code at `6dd88c8`. Of 221 distinct strings, 159 appear in the code as quoted. The other 62 are text the app builds from templates, text you type or play, macOS's own text, or the checklist's own words. None was stale. For Parts 9 to 12, a script found 142 of their 178 distinct quoted strings in the code at `e275f92` as quoted; the other 36 are built from templates (such as "Allow … in cloud requests" and "Up to … tokens"), text you type, macOS's own words, paths, or the checklist's own words. macOS's own prompts and system menu items (Quit, Hide, Log Out, the sharing picker, permission dialogs) are not part of the code, so their wording is macOS's. Record each result in the line under the check, and copy the results into HANDOVER.md.
 
 ## Before you start
 
@@ -13,10 +13,10 @@ Parts 1 to 3 and 5 were written on 2026-12-04 against commit `236420a`, Part 4 o
 - **What counts as session work.** Text in the question box, an answer on screen or still arriving, any answer given this session, the Coding page's problem, code or test cases, a running or finished check, a Mock studio reply or review, a live transcript, or an open spoken-question review. Switches, cloud consent, blank text and a microphone that has heard nothing do not count.
 - **Permissions.** macOS asks only when you use a capture control, never at launch. "Start mic" asks for Microphone, then Speech Recognition. "Choose window or display…" opens the macOS sharing picker. The build is signed ad hoc, so after a rebuild macOS may ask again. If a prompt does not appear, open the "macOS capture permissions" section on the Live session page and use the Settings link on the matching row, or check NEXUS AI under System Settings → Privacy & Security → Microphone, Speech Recognition, and Screen & System Audio Recording.
 - **On-device speech.** Install on-device dictation for the language you speak (System Settings → Keyboard → Dictation). Without it, no transcript appears.
-- **Ollama.** Parts 2 and 3, check 4 of Part 4, and checks 1 to 4 of Part 6 need Ollama running on 127.0.0.1:11434. On this Mac the only local model is `qwen3-coder:30b` (about 18 GB), which swaps heavily on 24 GB. Close other heavy apps, and keep the Colima VM stopped. Part 1 needs no model: do not click "Generate answer" there.
+- **Ollama.** Parts 2 and 3, check 4 of Part 4, checks 1 to 4 of Part 6, and Part 10 need Ollama running on 127.0.0.1:11434. On this Mac the only local model is `qwen3-coder:30b` (about 18 GB), which swaps heavily on 24 GB. Close other heavy apps, and keep the Colima VM stopped. Part 1 needs no model: do not click "Generate answer" there.
 - **Playing an interviewer.** NEXUS AI never captures its own audio and is not offered in the sharing picker, so play the question from another app, for example `say "How would you design a URL shortener?"` in Terminal. Pause between sentences: each pause starts a new transcript line. Use headphones while the microphone is on.
-- **No real cloud provider.** No provider key is configured, and none is needed. DESK-R1 check 5 uses the dummy endpoint `https://example.invalid/v1/chat/completions` with an empty Model ID. Do not click "Save provider", do not tick "Update Keychain credential", and do not enter a key.
-- **Order.** Within a part, do the checks in order. Part 4 can be done before the rest of Parts 2 and 3, and Part 6 in the same sitting as them. Part 7 needs a temporary account and no model, and can be done any time. Part 8 needs the `nexus` VM and no model: never run it with the model loaded. Part 5 logs you out of macOS, so save your work in every app first and do it last.
+- **No real cloud provider.** No provider key is configured, and none is needed. DESK-R1 check 5 uses the dummy endpoint `https://example.invalid/v1/chat/completions` with an empty Model ID. Do not click "Save provider", do not tick "Update Keychain credential", and do not enter a key. The one exception is Part 9, which saves a made-up key for that dummy endpoint in a temporary account; saving makes no connection.
+- **Order.** Within a part, do the checks in order. Part 4 can be done before the rest of Parts 2 and 3, and Part 6 in the same sitting as them. Part 7 needs a temporary account and no model, and can be done any time. Part 8 needs the `nexus` VM and no model: never run it with the model loaded. Part 9 needs a temporary account and no model. Part 10 needs Ollama and can be done in the same sitting as Part 6. Parts 11 and 12 need no model. Part 5 logs you out of macOS, so save your work in every app first and do it last.
 
 ## Part 1: closing and quitting (DESK-24, DESK-23)
 
@@ -1141,6 +1141,433 @@ Expected:
 - Step 2: the spinner and "Cancel tests" go away, and "Run isolated tests" comes back with no report: a cancelled check's result is dropped.
 - Step 3: only the heading line is printed, with no container under it. The app removes each test container after its run, including a cancelled one. If one is still listed, wait a few seconds and run the command again, and record whether it stays.
 - Step 4: "nexus" is "Stopped".
+
+Result: ☐ pass ☐ fail. What you saw:
+
+## Part 9: "Delete everything" (STO-8)
+
+"Delete everything…" on the Privacy page asks first. Then it deletes the saved answers, the profile and their encryption key, deletes every API key the app stored in the login keychain, and returns the provider and inference settings to their defaults (`c00c202`). This part was written on 2026-12-30 against `e275f92`, and every string it quotes from the app was checked against that code. The name "Delete everything", the question's words and the styling of its confirm button are provisional until the owner approves them (milestone M3). A pass records what the app does, not that approval.
+
+Use a bundle built from `c00c202` or later; its `Contents/Resources/SOURCE.txt` names the commit. This part deletes data, so do it in a temporary standard account, never in your own: in your own account it would delete your saved history, your profile and any stored API key. It needs no model, and takes about 30 minutes.
+
+Tests cover only part of this:
+- DeleteEverythingTests has 11 mocked tests, with a temporary vault and an in-memory key store. They cover the question's words and that only its confirm button deletes, that cancelling changes nothing, that confirming deletes saved data, every key and the settings, that each failure is named while the other steps still run, that choosing it again while it runs asks nothing and deletes once, and that no provider can be saved meanwhile.
+- No test touches the real Keychain. Of 13 mutants, the one that survived was the real Keychain deletion (release-candidate check of 2026-12-27, criterion 12). Nothing has run "Delete everything" on screen.
+
+Before you delete the temporary account, you can also use it to follow docs/INSTALLATION.md, "Removing NEXUS AI completely" (criterion 13). That is not part of these checks: record it separately in HANDOVER.md.
+
+### STO-8.1: The question, and every way to decline
+
+Steps:
+
+1. In your own account, in Terminal, from the project folder, build the bundle and copy it to the shared folder. If `/Users/Shared/NEXUS AI.app` already exists, delete it first.
+   `./scripts/build-app.sh`
+   `ditto "dist/NEXUS AI.app" "/Users/Shared/NEXUS AI.app"`
+   `cat "/Users/Shared/NEXUS AI.app/Contents/Resources/SOURCE.txt"`
+2. Add a Standard user account, for example "NEXUS Delete Test", and switch to it with fast user switching, as in FIRST.1 steps 2 and 3.
+3. In the test account, copy "NEXUS AI" from `/Users/Shared` to the Desktop in Finder, and open it from the Desktop.
+4. In the sidebar, click "Knowledge base". In the "Profile" box type an invented line, tick "I have reviewed these facts." and click "Save confirmed profile".
+5. Click "Privacy". Tick "Save completed answers in encrypted history", and set "Keep history for" to "30 days".
+6. Click "Models". Set "Context window" to "32,768 tokens" and "Answer length" to "Up to 8,192 tokens".
+7. Click "API configuration". In "Endpoint" type `https://example.invalid/v1/chat/completions`, and in "Model ID" type `test-model`. Tick "Update Keychain credential", type `not-a-real-key` in the "API key (leave empty to remove)" field, and click "Save provider".
+8. In Terminal, in the test account, run:
+   `ls -la "$HOME/Library/Application Support/dev.vineetbhatt.nexusai"`
+   `security find-generic-password -s dev.vineetbhatt.nexusai -a vault-key-v1`
+   `security find-generic-password -s dev.vineetbhatt.nexusai -a "cloud-$(printf '%s' 'https://example.invalid/v1/chat/completions' | shasum -a 256 | cut -d ' ' -f 1)"`
+   `defaults read dev.vineetbhatt.nexusai`
+9. In NEXUS AI, click "Live session" and type a few words in the question box.
+10. Click "Privacy", then "Delete everything…". Read the dialog. Press Return once.
+11. Press Escape.
+12. Click "Delete everything…" again, and click "Cancel".
+13. Look at the "Live session", "API configuration" and "Models" pages, and run the four Terminal commands of step 8 again.
+
+Expected:
+
+- Step 1: `SOURCE.txt` names `c00c202` or a later commit, with no note of uncommitted changes.
+- Step 7: the message at the bottom reads "Saved provider settings.". Saving makes no connection, and `example.invalid` can never resolve. Record any Keychain dialog word for word.
+- Step 8:
+  - `ls` shows the folder with the permissions `drwx------`, containing `sessions.sqlite`.
+  - Both `security` commands find an item: the vault key, and the API key saved for the dummy endpoint. They print the items' attributes, not the secrets.
+  - `defaults read` lists, among others, `endpoint`, `cloudModel`, `localContextTokens = 32768`, `localOutputTokens = 8192`, `saveHistory = 1`, `retention = 30` and `hasVault = 1`. Keys that macOS adds, starting "NS", may appear too.
+- Step 10: a separate dialog with a warning icon appears.
+  - Title: "Delete everything NEXUS AI stored on this Mac?"
+  - Text: "This permanently deletes saved answers, the profile and their encryption key; every API key NEXUS AI stored in your login keychain, for any endpoint; and the provider and inference settings. Settings return to their defaults: Local inference, automatic model choice, the default context window and answer length, no cloud endpoint or model, and cloud processing off. This cannot be undone, and it also ends the current session. Ollama's models, the app itself, and whether and for how long answers are saved are kept. Time Machine backups or snapshots made earlier may still hold copies of the history and of your login keychain."
+  - Buttons: "Delete everything" and "Cancel". Neither is drawn as the default, so Return does nothing and the dialog stays.
+  - While it shows, the rest of the app does not respond: the question is app-modal.
+- Steps 11 and 12: the dialog closes and nothing changes. The question is still in the box, and the message at the bottom does not change. "API configuration" still shows the endpoint and "test-model", and "Models" still shows "32,768 tokens" and "Up to 8,192 tokens".
+- Step 13: the Terminal output is the same as in step 8.
+
+Notes:
+
+- "Delete everything" is a standard push button, not red: NSAlert's destructive style drew red text on a pale red button, below standard contrast. That styling is provisional (M3).
+- On a Mac whose region uses other number separators, the token counts show with those separators.
+
+Result: ☐ pass ☐ fail. What you saw:
+
+### STO-8.2: Confirming deletes everything, and a second click is refused
+
+Steps:
+
+1. Continue in the test account. On the Privacy page, click "Delete everything…", then click "Delete everything" in the dialog. Straight after, click "Delete everything…" again, and watch the button.
+2. Read the message at the bottom of the page.
+3. Look at the "Privacy", "Knowledge base", "Live session", "API configuration" and "Models" pages.
+4. Run the four Terminal commands of STO-8.1 step 8 again.
+5. Quit NEXUS AI (Command-Q), open it again from the Desktop, and run the first two Terminal commands again.
+6. On the Privacy page, untick "Save completed answers in encrypted history". Click "Delete everything…" and confirm. Quit NEXUS AI, open it again, and run the four Terminal commands again.
+
+Expected:
+
+- Step 1: the dialog closes and the deletion runs. While it runs, "Delete everything…" is greyed out, a click on it does nothing, and no second dialog appears. The deletion should take well under a second, so you may not see the greyed-out button; record what you saw. The mocked test `testChoosingItAgainWhileItRunsAsksNothingAndDeletesOnce` covers the refusal.
+- Step 2: "Everything was deleted from this Mac: saved answers, the profile and their encryption key, every stored API key, and the provider and inference settings." If it starts "Not everything was deleted.", copy it in full: it names the step that failed and ends "Choose Delete everything again to retry."
+- Step 3:
+  - Privacy: "Save completed answers in encrypted history" is still ticked, and "Keep history for" still reads "30 days". The question said these are kept.
+  - Knowledge base: the "Profile" box is empty.
+  - Live session: the question box is empty, because the session ended.
+  - API configuration: "Endpoint" and "Model ID" are empty.
+  - Models: "Preferred model" reads "Automatic routing", "Context window" "16,384 tokens", and "Answer length" "Up to 4,096 tokens".
+  - "Inference permissions", on Privacy and on API configuration: "Route" is "Local".
+- Step 4:
+  - `ls` still shows the folder, with `drwx------`, but it is empty: no `sessions.sqlite`, and no `-journal`, `-wal` or `-shm` file. Erasing deletes the files, not the folder.
+  - Both `security` commands report that the item could not be found.
+  - `defaults read` no longer lists `endpoint`, `cloudModel`, `localModel`, `localContextTokens` or `localOutputTokens`. It still lists `saveHistory = 1` and `retention = 30`, and now `hasVault = 0`.
+- Step 5: the app opens with no Keychain dialog and no warning about a missing key. Because saving is still ticked, it creates a new, empty vault at once: `ls` shows a new `sessions.sqlite`, and the `vault-key-v1` command finds a new item. This is read from the code (`Workspace.bootstrap`) and has not been seen; record what happens. It is why docs/INSTALLATION.md says to untick saving before "Delete everything".
+- Step 6: the message reads as in step 2. After the relaunch, the folder is empty, neither `security` command finds an item, and `defaults read` lists `saveHistory = 0`, `retention = 30` and `hasVault = 0`, with none of the five provider and inference keys.
+
+Notes:
+
+- From the code: to erase, the app looks up the vault's path with a call that also creates the folder when it is missing. So "Delete everything" leaves an empty folder even in an account that never saved anything. Not yet seen.
+
+Result: ☐ pass ☐ fail. What you saw:
+
+### STO-8.3: The keyboard and VoiceOver, and clean-up
+
+Steps:
+
+1. Continue in the test account. Save something again: the profile line (STO-8.1 step 4) and the dummy provider with its made-up key (STO-8.1 step 7).
+2. In System Settings → Keyboard, turn on "Keyboard navigation".
+3. Turn on VoiceOver (Command-F5). On the Privacy page, move with Control-Option-Right Arrow to "Delete all saved sessions and profile…" and then to "Delete everything…", and listen to each. Stay on "Delete everything…" for a few seconds.
+4. Press Tab until "Delete everything…" has the keyboard focus ring, and press Space.
+5. Move through the dialog with Control-Option-Right Arrow: its title, its text and both buttons.
+6. Press Tab to move between the dialog's buttons, and watch which one has the focus ring. When "Delete everything" has it, press Space.
+7. Move to the message at the bottom of the page with VoiceOver, and listen.
+8. Click "Delete all saved sessions and profile…". Nothing is saved now, so nothing can be lost. Read the dialog, press Return once, and record what happens. If the dialog is still open, press Escape.
+9. Turn off VoiceOver (Command-F5), and Keyboard navigation if you do not use it.
+10. Clean up:
+    - Quit NEXUS AI and log out of the test account.
+    - In your own account, in System Settings → Users & Groups, delete the test account and choose to delete its home folder.
+    - Delete `/Users/Shared/NEXUS AI.app`.
+
+Expected:
+
+- Step 3: each is read as a button with its full name, "Delete all saved sessions and profile…" and "Delete everything…". Neither is read as dimmed. After a pause on "Delete everything…", VoiceOver reads its help: "After asking, also deletes every stored API key and resets the provider and inference settings."
+- Step 4: the dialog of STO-8.1 step 10 opens.
+- Step 5: VoiceOver reads the title, the whole text and both buttons by name. Record whether it says that the dialog is a warning.
+- Step 6: Tab moves the focus ring between "Delete everything" and "Cancel". Space on "Delete everything" deletes, as in STO-8.2, and the message is the one of STO-8.2 step 2.
+- Step 7: VoiceOver reads the message. The code makes no announcement, so record whether VoiceOver read the message before you moved to it.
+- Step 8: the dialog is titled "Delete all local sessions and profile?", with "Delete saved data" and "Cancel". Nothing in the code chooses a default button for it, so record whether a button is drawn as the default, and whether Return closed the dialog. If Return deleted, the message reads "Saved answers and profile deleted from this Mac, and their encryption key destroyed.". Record that as a finding: in an account with saved history, Return would delete it.
+- VoiceOver's own words, such as "button", "dimmed" and "dialog", are macOS's.
+
+Result: ☐ pass ☐ fail. What you saw:
+
+## Part 10: the rubric estimate on the Mock page (RUBRIC, M5)
+
+"Score against the rubric" on the Mock studio asks the local model to place your typed answer at one level of each criterion of the track's rubric, and shows a level only when the model quotes your own words for it (docs/RUBRIC.md). This part was written on 2026-12-30 against `e275f92`, and every string it quotes from the app was checked against that code. The rubric is a draft, version 0. It waits for the owner's approval, and so do the button, the card's words, the "Estimate" label and the choice to show words without numbers. A pass records what the page shows. Whether a level is right is for milestone M5's live evaluation, not for this check.
+
+Use a bundle built from `c47ddfa` or later, such as one built from the release candidate `34a1b4d`. It needs Ollama, as Part 6 does; do it in the same sitting. Scoring takes the largest installed model unless a preferred model is set (docs/RUBRIC.md, "The route"). On this Mac that is `qwen3-coder:30b`, which swaps heavily, so close other heavy apps and keep the Colima VM stopped. Unload the model afterwards (INFE-1.5).
+
+Tests cover only part of this:
+- RubricScoringWorkspaceTests (mocked, with a fake engine) cover one row per criterion, "Not scored" rows for rejected replies and for quotes that are not in the answer, the status line, a stopped or ended score recording nothing, ending the session clearing the scores, and the cloud consent checks. Two of them read the card's text from its accessibility tree, in process.
+- No model has scored any answer, and nothing has shown the button or the card on screen (docs/RUBRIC.md, "State on 2026-12-27").
+
+### RUBRIC.1: Score a Technical answer
+
+Steps:
+
+1. Open NEXUS AI and click "Mock studio". Leave "Interview track" on "Technical" and the "Your response" box empty. Look at the buttons under the box. Then type a few spaces in the box and look again.
+2. Delete the spaces and type an answer of a few sentences in your own words, for example: "I would start with EXPLAIN ANALYZE to read the query plan. If it shows a sequential scan on a large table, I would add an index on the filtered column, because the planner can then read only the matching rows. I would confirm the fix by running the same query again and comparing the timings."
+3. Click "Score against the rubric". Watch the buttons, the toolbar and the page until it finishes.
+4. Read the "Rubric estimate" card row by row, and the message at the bottom of the page.
+5. For each row that shows a level, find its quoted words in your answer.
+6. Look through the card for any number.
+7. In the sidebar, click "Dashboard" and look at the "Mock studio" tile. Then click "Mock studio" again.
+
+Expected:
+
+- Step 1: three buttons sit under the box: "Review my response", "Score against the rubric" (with a checklist icon) and "Next question". "Score against the rubric" stays greyed out while the box is empty or holds only spaces. In a narrow window the buttons wrap onto a second row.
+- Step 3:
+  - The track menu and all three buttons grey out, and a "Generating" capsule appears in the toolbar.
+  - A "Rubric estimate" card appears, with "Each level is the model's estimate, shown only when it quotes your own words." and a progress line that names the route, for example "Selecting model", then "Ollama · qwen3-coder:30b".
+  - No "Response" card appears: the model's raw reply is never shown.
+- Step 4:
+  - Under a thin line, the question "How would you investigate a slow database query?", then "Track: Technical. Rubric: Technical, draft."
+  - Four rows, in this order: "Technical accuracy", "Explains the mechanism", "Practical method", "Clarity". Each row shows one of these:
+    - A level in words on the right, followed by a small "Estimate" pill, then a quote from your answer in italics between curly quotation marks, then one suggested improvement. The level is one of its criterion's levels: "Wrong", "Mostly accurate" or "Accurate"; "Absent", "Partial" or "Clear"; "Vague", "Partial" or "Concrete"; "Hard to follow", "Uneven" or "Clear".
+    - "Not scored" on the right, with no level and no "Estimate" pill, and the reason under it. The possible reasons are: "The model gave no level for this criterion.", "The model chose a level that this criterion does not have.", "The model quoted nothing from your answer.", "The quote is too short to show where the level comes from.", "The quote is too long to point at one passage of your answer.", "The quote does not appear in your answer word for word.", "The model suggested no improvement.", "The suggested improvement is too long.", "The suggested improvement contains invisible or control characters." and "The suggested improvement states a score, which this page does not show."
+  - If the whole reply was rejected, there is instead one row, "Whole answer", with "Not scored" and a reason that reads "The model returned nothing." or starts "The model's reply was not in the expected format: ".
+  - The message at the bottom reads "Scored against the rubric" when at least one row shows a level, "Not scored: no criterion could be shown with a level" when none does, or "Not scored: the model's reply was not in the expected format" for a rejected reply.
+  - Which of these you get depends on the model. Any of them passes, as long as the card and the message agree. Record which you got, and copy each reason word for word.
+- Step 5: every quote appears in your answer word for word, as whole words, with the same punctuation (docs/RUBRIC.md, "Grounding"). A quote that is not in your answer fails this check.
+- Step 6: the card shows no number of its own: no score, no position such as "level 2", no fraction, percentage, total, stars or letter grade. A number may appear only inside a quote, where you typed it.
+- Step 7: a rubric score adds no badge to the "Mock studio" tile, whose count is of "Review my response" reviews only (read from `Dashboard.swift`). If you made no such review this session, the tile has no badge.
+
+Notes:
+
+- The model's text is shown as plain text, never as Markdown: asterisks or backticks in an improvement show as typed.
+
+Result: ☐ pass ☐ fail. What you saw:
+
+### RUBRIC.2: Another track, a review beside a score, stopping, and ending
+
+Steps:
+
+1. Continue from RUBRIC.1. In "Interview track", choose "Behavioral". Type a short story in your own words in "Your response", and click "Score against the rubric". Wait until it finishes.
+2. Click "Review my response" and wait until it finishes. Then click "Score against the rubric" and wait again.
+3. Click "Score against the rubric" once more. While it runs, look on the Mock page for a way to stop it. Then click "Dashboard", click "Stop", and click "Mock studio" again.
+4. Click the red close button of the studio window. In the dialog, click "Cancel".
+5. In the toolbar, click "End session" (stop-circle icon), then "End session" in the dialog.
+
+Expected:
+
+- Step 1: a second scored answer appears at the top of the card, above the Technical one. It shows the question "Tell me about a time you changed your mind after a disagreement.", then "Track: Behavioral. Rubric: Behavioral, draft.", then four rows in this order: "Answers the question", "Situation, action and result", "Ownership and judgement", "Reflection". Each shows a level of that criterion as docs/RUBRIC.md lists it, with "Estimate", or "Not scored" and a reason.
+- Step 2:
+  - "Review my response" shows its "Response" card and adds a row to the "Practice report", as in MOCK.1.
+  - When the score starts, the "Response" card goes away, and it does not come back when the score ends. The "Practice report" keeps its row.
+  - The card now lists three scored answers, newest first. The two scores of the same answer may differ: each score asks the model again and is never answered from the cache (docs/RUBRIC.md, "Never cached").
+- Step 3:
+  - The Mock page has no "Cancel" button while a score runs, because the "Response" card that holds it is hidden. This is read from the code. Record it as a finding for a decision, not as a surprise.
+  - The Dashboard shows "Stop" while anything is generating. After "Stop", the message at the bottom reads "Cancelled. Displayed text may be partial."
+  - Back on the Mock page, the card still lists three scored answers: a stopped score is not added.
+- Step 4: "Close the studio and end this session?" appears, because rubric scores count as session work. After "Cancel", nothing changes.
+- Step 5: the message reads "Session ended.". The "Rubric estimate" card, the "Practice report" and your reply are gone. The track is still "Behavioral", and the pill reads "Prompt #1".
+
+Result: ☐ pass ☐ fail. What you saw:
+
+### RUBRIC.3: The keyboard and VoiceOver
+
+Steps:
+
+1. In System Settings → Keyboard, turn on "Keyboard navigation".
+2. On the Mock studio page, press Tab until the "Your response" box has the focus, and type an answer. Press Control-Tab to leave the box, then press Tab until "Score against the rubric" has the focus, and press Space. Wait until it finishes.
+3. Turn on VoiceOver (Command-F5). Move with Control-Option-Right Arrow from "Practice round" through the three buttons, then through the "Rubric estimate" card to its last row.
+4. Turn off VoiceOver, and Keyboard navigation if you do not use it.
+
+Expected:
+
+- Step 2: the focus reaches "Score against the rubric" after "Review my response" and before "Next question", and Space starts the score. Record whether it shows a focus ring.
+- Step 3:
+  - "Score against the rubric" is read as a button, by its name.
+  - "Rubric estimate" is read as a heading, then "Each level is the model's estimate, shown only when it quotes your own words."
+  - Then the question, and "Track: Technical. Rubric: Technical, draft.", or the track you chose.
+  - Each row is read as one item: its name, its level, "Estimate", the quote and the improvement; or its name, "Not scored" and the reason.
+  - No number is spoken except digits inside your own quoted words.
+  - Record whether it is clear by ear which part is the quote and which the improvement, and whether the quotation marks are read.
+- The tests read the same texts from the card's accessibility tree, in process (`testEachRowIsReadWithItsNameLevelEstimateQuoteAndImprovementOrWhyItIsNotScored`). VoiceOver itself has never read the card.
+- VoiceOver's own words, such as "button", "heading" and "dimmed", are macOS's.
+
+Result: ☐ pass ☐ fail. What you saw:
+
+## Part 11: the privacy controls with the keyboard and VoiceOver (A11Y, criterion 5)
+
+Release criterion 5 asks that, with the keyboard alone and with VoiceOver, a person can reach and use every control that starts, stops or scopes capture, or that sends or erases data, and that VoiceOver speaks each one's name and state. DESK-R1.6, PANEL.7, MOCK.5 and MOCK.6 cover the review card, the answer panel and the Mock studio. This part covers the rest: the Live page's capture controls and capture status, the cloud consent and sharing switches, and the two delete buttons. It was written on 2026-12-30 against `e275f92`, and every control name it quotes was checked against that code.
+
+Do it in your own account, with a bundle built from `c00c202` or later. It needs no model. It never saves a provider and never confirms a deletion: confirming "Delete everything" with the keyboard and VoiceOver is STO-8.3, in a temporary account. The capture steps use the microphone and speech permissions, and macOS asks for them if this bundle has not been allowed yet.
+
+Before you start, turn on "Keyboard navigation" in System Settings → Keyboard, so that Tab moves between all controls; turn it off afterwards if you do not use it. VoiceOver is turned on and off with Command-F5. Control-Option-Right Arrow moves to the next item, and Control-Option-Space presses the current one.
+
+Tests cover only part of this:
+- CaptureConsentTests (mocked) cover that every capture start is refused without consent, that withdrawing consent stops the microphone and the screen on any page, and that only the model starts capture. CloudWithdrawalTests (mocked) cover that narrowing cloud consent or sharing stops an answer that could still reach the cloud.
+- No test uses the keyboard or VoiceOver on these controls.
+
+### A11Y.1: The capture controls with the keyboard only
+
+Steps:
+
+1. Open NEXUS AI and click "Live session". If "I have consent to capture this session and use live assistance." is ticked, untick it with the mouse.
+2. Click an empty part of the "Capture controls" card. Press Tab repeatedly and write down, in order, each control that gets the focus ring, until the focus leaves the card.
+3. Tab to the consent checkbox and press Space.
+4. Press Tab through the card again, writing down the order.
+5. Tab to "Start mic" and press Space. If macOS asks for permission, answer with the keyboard if you can (Tab and Space), and record whether you could. Say one sentence. Then Tab to the same button, now "Stop mic", and press Space.
+6. Tab to "Choose window or display…" and press Space. In the macOS picker, try to choose a window with the keyboard only; if you cannot, record that and use the mouse. Then Tab to "Stop sharing" and press Space.
+7. Start the microphone again as in step 5. Then Tab to the consent checkbox and press Space to untick it.
+8. Tab to "macOS capture permissions" and press Space to open it. Press Tab through its three "Settings" links without pressing them.
+
+Expected:
+
+- Step 2: with consent off, the focus reaches the consent checkbox, the "Speech" menu and "Include system audio", then "macOS capture permissions". "Start mic" and "Choose window or display…" are greyed out and get no focus. Record the order, and any control that never gets the focus or shows no focus ring.
+- Step 3: Space ticks the checkbox. The pill beside "Capture controls" changes from "Consent needed" to "Ready", and the two capture buttons are no longer greyed out.
+- Step 4: the focus now also reaches "Start mic" and "Choose window or display…".
+- Step 5: the button turns into "Stop mic", in red. The pill reads "Listening", the toolbar status reads "Capturing" in red, and your sentence appears in the "Live transcript" box. After "Stop mic", the button reads "Start mic", the pill "Ready" and the toolbar "Capture off".
+- Step 6: while the picker is open, the button reads "Cancel sharing request". Once a window is chosen, it reads "Stop sharing", in red, and the pill reads "Screen active". The picker is macOS's own, so whether the keyboard can operate it is up to macOS; record it all the same.
+- Step 7: unticking stops the microphone at once. The button reads "Start mic" and is greyed out, the pill reads "Consent needed", and the toolbar reads "Capture off" (M3: consent is enforced in the model).
+- Step 8: the group opens on three rows, "Microphone", "Speech recognition" and "Screen recording", each with its state and a "Settings" link, and each link gets the focus.
+
+Result: ☐ pass ☐ fail. What you saw:
+
+### A11Y.2: The capture controls and status with VoiceOver
+
+Steps:
+
+1. Untick the consent checkbox if it is ticked. Turn on VoiceOver. On the Live session page, move with Control-Option-Right Arrow from "Capture controls" through the card to "macOS capture permissions".
+2. Press Control-Option-Space on the consent checkbox to tick it, and move through the card again.
+3. Press Control-Option-Space on "Start mic". Say a sentence. Move to the pill beside "Capture controls", then to the capture status in the window's toolbar, and listen to each.
+4. Press Control-Option-Space on "Stop mic", and listen to the pill and the toolbar status again.
+5. Press Control-Option-Space on "Choose window or display…", choose a window (with VoiceOver if you can), then press Control-Option-Space on "Stop sharing".
+6. Press Control-Option-Space on the consent checkbox to untick it.
+7. Open "macOS capture permissions" and move through its rows. Turn off VoiceOver.
+
+Expected:
+
+- Step 1, in order:
+  - "Capture controls" read as a heading, then the pill, "Consent needed";
+  - the checkbox, read with its full name, "I have consent to capture this session and use live assistance.", and as not ticked;
+  - the "Speech" pop-up with its value, such as "Automatic", and the "Include system audio" checkbox with its state;
+  - "Start mic" and "Choose window or display…", read as buttons and as dimmed;
+  - "Audio level", with a value in percent, such as "0 percent".
+- Step 2: the checkbox is read as ticked, the pill as "Ready", and the two buttons no longer as dimmed.
+- Step 3: the button is now read as "Stop mic", the pill as "Listening", and the toolbar status as "Capturing".
+- Step 4: "Start mic", "Ready" and "Capture off".
+- Step 5: "Cancel sharing request" while the picker is open, then "Stop sharing" and "Screen active". The picker is macOS's own.
+- Step 6: "Consent needed", and the two buttons are read as dimmed again.
+- Step 7: each row is read with its name and state, and each link as "Open Microphone settings", "Open Speech recognition settings" or "Open Screen recording settings".
+- A capture message under the buttons, when there is one, is read with its text; its info icon is not read.
+- The code makes no announcement when capture starts or stops. Record whether VoiceOver says so without being moved to the pill or the toolbar.
+- VoiceOver's own words, such as "checkbox", "checked" and "dimmed", are macOS's.
+
+Result: ☐ pass ☐ fail. What you saw:
+
+### A11Y.3: The cloud consent and sharing switches
+
+Steps:
+
+1. Click "API configuration". Leave "Endpoint" empty. In the "Inference permissions" card, with the keyboard only, Tab to "Route" and choose "Cloud", with the arrow keys or Space; record which worked.
+2. Click in "Endpoint" and type `https://example.invalid/v1/chat/completions`. Do not click "Save provider", do not tick "Update Keychain credential", and send no question while this endpoint is set.
+3. With the keyboard only, Tab to "Allow sending my question to example.invalid this session" and press Space.
+4. Tab through the five sharing checkboxes under it, ticking each with Space. Then Tab back to the consent checkbox, untick it with Space, and look at the five.
+5. Turn on VoiceOver. Listen to "Route" and its detail line. Then do steps 3 and 4 again with Control-Option-Right Arrow and Control-Option-Space, listening to each control.
+6. Turn off VoiceOver. Set "Route" back to "Local", and delete the text in "Endpoint".
+7. Press Command-comma to open the Settings window, and look at its "Inference permissions" card. Close Settings.
+
+Expected:
+
+- Step 1: with "Route" on "Local", the card shows only "Route", with "Questions go to Ollama on this Mac.". With "Cloud", the detail reads "Hybrid tries local inference first. Cloud providers may retain inputs under their own policies." (the code shows that line for both Cloud and Hybrid). Under it is "Allow sending my question to an unconfigured endpoint this session", greyed out because the endpoint is empty.
+- Step 2: the consent checkbox now reads "Allow sending my question to example.invalid this session" and is no longer greyed out. The five sharing checkboxes under it are greyed out: "Allow earlier turns in cloud requests", "Allow confirmed profile in cloud requests", "Allow attached OCR text in cloud requests", "Allow reviewed image in cloud requests" and "Allow reviewed transcript in cloud requests".
+- Step 3: Space ticks consent, and the five sharing checkboxes become available.
+- Step 4: each sharing checkbox gets the focus, and Space ticks it. When consent is unticked, the five grey out again. The code does not untick them, so record whether they keep their ticks. Without consent, no request goes to the cloud, whatever they show.
+- Greyed-out checkboxes get no keyboard focus.
+- Step 5: VoiceOver reads "Route" with its selected value, each checkbox with its full name and its state, and the greyed-out ones as dimmed.
+- Step 7: the Settings window shows the same "Inference permissions" card, under "Local data". Record any difference.
+
+Result: ☐ pass ☐ fail. What you saw:
+
+### A11Y.4: The two delete buttons, declined only
+
+Steps:
+
+1. Click "Privacy". With the keyboard only, Tab to "Delete all saved sessions and profile…" and press Space. Read the dialog, and press Escape. Do not press Return or Space in this dialog: in your own account, a key that confirms it would delete your saved history. STO-8.3 step 8 checks Return in a temporary account.
+2. Tab to "Delete everything…" and press Space. Press Tab to move between the dialog's two buttons, then press Escape.
+3. Turn on VoiceOver. Move to each of the two buttons and listen. Press Control-Option-Space on "Delete everything…", move through the dialog, and press Control-Option-Space on "Cancel". Do the same for "Delete all saved sessions and profile…". Turn off VoiceOver.
+4. Press Command-comma to open the Settings window, and do steps 1 and 2 there. Close Settings.
+
+Expected:
+
+- Steps 1 and 2: Tab reaches both buttons, in that order, and each shows a focus ring. Record any that does not.
+- The first dialog is titled "Delete all local sessions and profile?", with the buttons "Delete saved data" and "Cancel". Its text is "Saved answers, the profile and their encryption key are permanently deleted from this Mac. Time Machine backups or snapshots made earlier may still hold copies of the history and of your login keychain; delete those too if they must not be recoverable. This also ends the current session. Saved API credentials are managed in API configuration." When saved history cannot be read, the text is instead "The unreadable history will be permanently deleted from this Mac. Restoring the Keychain item afterwards will not recover it. This also ends the current session." Record which button, if any, is drawn as the default.
+- The second dialog is the one in STO-8.1 step 10, and Tab moves between its buttons.
+- Escape closes each dialog and changes nothing: no "Session ended." message appears.
+- Step 3: VoiceOver reads each button's full name, and, after a pause on "Delete everything…", its help: "After asking, also deletes every stored API key and resets the provider and inference settings." In each dialog it reads the title, the text and both buttons.
+- Step 4: in the narrower Settings window the two buttons are stacked, and they behave the same. The Settings window has no message strip: after a deletion confirmed there, the message appears at the bottom of the studio window's page (read from the code).
+
+Result: ☐ pass ☐ fail. What you saw:
+
+## Part 12: measuring contrast (CONTRAST, criterion 5)
+
+Release criterion 5 asks for the text and control contrast of the privacy views to be measured, not estimated, in Light, Dark and Increase Contrast, and recorded in benchmarks/results/. Every contrast figure in the project so far was calculated from colour values, not measured on screen; the secondary text's "about 3.9:1 in Light" is such an estimate (HANDOVER.md, POLISH-1). This part is the procedure for measuring. It was written on 2026-12-30 against `e275f92`.
+
+The thresholds. The criterion names WCAG 2.1 AA. WCAG 2.2 AA has the same contrast thresholds in the same success criteria, so one measurement serves both.
+- **Text** (1.4.3 Contrast (Minimum)): at least 4.5:1 against its background. Large text needs at least 3:1. Large means at least 18 point, or 14 point bold, in WCAG's points, which are 24 and about 18.7 CSS pixels. This procedure reads one macOS point as one CSS pixel; record that assumption with the results. On that reading only the 26-point bold page titles are large. All other text in these views is 11 to 15 points and needs 4.5:1.
+- **Controls and graphics** (1.4.11 Non-text Contrast): at least 3:1 against the adjacent colours, for what a person needs to see a control and its state, such as a checkbox's box and tick, the selected segment, the focus ring, and a text field's edge when nothing else shows where the field is; and for graphics that carry meaning.
+- Text and controls that are greyed out (inactive) are exempt from both. Measure and record them anyway, marked "inactive".
+- Controls that macOS draws itself, such as the checkboxes, the "Route" control and the two dialogs, are measured too. A failure there is listed with the note "drawn by macOS".
+
+The tool is macOS's Digital Color Meter:
+- Open it from Applications → Utilities.
+- In its pop-up menu, choose "Display in sRGB", so that the values are sRGB, which the WCAG formula assumes. Show the values as hexadecimal or as decimals from 0 to 255 (View → Display Values).
+- Set the aperture slider to its smallest size, so that it reads one pixel.
+- Point at a pixel and lock the reading (View → Lock Position, Command-L) before you write it down. Color → Copy Color as Text (Shift-Command-C) copies it.
+- These menu names are those of recent macOS versions. If yours differ, record the names you used.
+
+How to sample:
+- **Background:** a pixel next to the text, inside the same card, well or button, away from borders and shadows.
+- **Text:** text is anti-aliased, so its edge pixels mix with the background. Take the pixel farthest from the background (darkest in Light, lightest in Dark) inside the thickest upright stroke of a letter such as "l", "d" or "H". Read three letters, keep the one farthest from the background, and record which letters you read.
+- Semi-transparent colours, such as the secondary text, wells and borders, are measured as drawn, over their real background, because that is what the reader sees.
+
+To compute a ratio, this command applies the WCAG formula to two colours. It needs only Python 3:
+
+```sh
+python3 -I - 1D1D1F FFFFFF <<'EOF'
+import sys
+def lum(hex_):
+    r, g, b = (int(hex_[i:i + 2], 16) / 255 for i in (0, 2, 4))
+    lin = lambda c: c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+    return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
+hi, lo = sorted((lum(sys.argv[1]), lum(sys.argv[2])), reverse=True)
+print(f"{(hi + 0.05) / (lo + 0.05):.2f}:1")
+EOF
+```
+
+Replace the two values with the colours you measured, as six hexadecimal digits without "#". `000000` and `FFFFFF` print 21.00:1, and `808080` and `FFFFFF` print 3.95:1. Older WCAG texts write the 0.04045 as 0.03928; for 8-bit values both give the same result. A ratio below the threshold fails however close it is, so if a printed value is within 0.01 of a threshold, change `.2f` to `.4f` and look again.
+
+Record the results in a new file, `benchmarks/results/<date>-contrast.md`:
+- the bundle's commit from `SOURCE.txt`, the macOS version, the Mac and the display, the display's colour profile (System Settings → Displays), whether Night Shift and True Tone were on, the Digital Color Meter settings, and the point-to-pixel assumption;
+- one row per pair and appearance: the view, the element, its text size, the appearance, the foreground and background values, the ratio, the threshold, and pass, fail or inactive.
+- A pair that was not measured stays blank. Never fill a row from the colour values in the code.
+
+Copy each failing pair into the HANDOVER.md "Known bugs" table (POLISH-1 already holds the secondary text), so that it is fixed or listed in the release notes' Known issues.
+
+The pairs to measure, in each appearance:
+
+| View | Text on its background | Controls and graphics |
+|---|---|---|
+| Live session, "Capture controls" | the title "Live session" on the page (large); the grey line under it on the page; "Capture controls" on the card; the consent checkbox's label on the card; the pill's words ("Consent needed", "Ready", "Listening") on the pill; "Start mic" and "Choose window or display…" on their buttons; "Stop mic" and "Stop sharing" (red) on their buttons; a capture message (grey) on the card; "macOS capture permissions" and its rows' states (grey) on the card | the checkbox's box, unticked and ticked, against the card; the buttons' edges against the card; the focus ring against the card and against a button; the audio level bars against their pill |
+| The window's toolbar | "Capture off" (grey) and "Capturing" (red) against the toolbar; "End session" on its button | the "End session" button's edge, if it has one |
+| Privacy | "Local data" and "Inference permissions" on the cards; the checkboxes' labels and their grey detail lines; "Keep history for" and its menu's value; the grey footnote; "Delete all saved sessions and profile…" and "Delete everything…" (red) on their buttons; the message at the bottom of the page on its card | the checkboxes; the "Keep history for" menu's edge; the delete buttons' edges |
+| API configuration | "Cloud provider" on the card; the grey line under it; the grey field names "Endpoint" and "Model ID"; typed text and the grey placeholders "Full HTTPS endpoint" and "Model ID" on the fields; "Save provider" on its dark (Light) or light (Dark) fill; the "Route" segments' labels, selected and not; the consent and sharing checkboxes' labels, available and greyed out | the fields' edges against the card; the selected segment against the others and against the card |
+| The two delete dialogs | their titles, texts and button labels (drawn by macOS) | their buttons' edges |
+| The Settings window | the "Local data" card, as on Privacy | as on Privacy |
+
+### CONTRAST.1: Light and Dark
+
+Steps:
+
+1. In System Settings → Displays, note the display and its colour profile, and whether Night Shift and True Tone are on.
+2. Open NEXUS AI from the bundle. Prepare the states the table needs, one at a time while you measure: on Live session, tick consent and start the microphone for the red texts, then stop it and untick consent; on API configuration, type the dummy endpoint `https://example.invalid/v1/chat/completions` and set "Route" to "Cloud" to show the consent and sharing checkboxes, without saving or sending anything.
+3. In System Settings → Appearance, choose Light, and measure every pair in the table.
+4. Choose Dark, and measure every pair again.
+5. Compute each ratio and write the results file.
+6. Set "Route" back to "Local", delete the endpoint, and make sure consent is unticked.
+
+Expected:
+
+- Every text pair reaches 4.5:1 (the page titles 3:1), and every control and graphics pair 3:1, unless it is marked inactive.
+- Pass: every pair is measured, recorded in benchmarks/results/, and at or above its threshold. Fail: any pair is below its threshold or was not measured; each failing pair is copied into HANDOVER.md "Known bugs".
+- Known before measuring: in Light, the secondary text is estimated at about 3.9:1 on white, which would fail. This check replaces that estimate with a measurement.
+
+Result: ☐ pass ☐ fail. What you saw:
+
+### CONTRAST.2: Increase Contrast
+
+Steps:
+
+1. Turn on System Settings → Accessibility → Display → "Increase contrast".
+2. In Light, measure every pair in the table again. Then do it in Dark.
+3. Add the rows to the same results file, marked "Increase contrast".
+4. Turn off "Increase contrast" if you do not use it, and undo step 2 of CONTRAST.1 if you prepared those states again.
+
+Expected:
+
+- The same thresholds as in CONTRAST.1.
+- With Increase contrast, the app's wells, fills and borders get stronger (docs/DESIGN.md). The app's own text colours stay the same, but macOS's colours, such as its primary and secondary text, may change.
+- Pass and fail as in CONTRAST.1.
 
 Result: ☐ pass ☐ fail. What you saw:
 
