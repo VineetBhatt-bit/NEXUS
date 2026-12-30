@@ -27,6 +27,18 @@ struct RubricReview: Identifiable {
     var run: RunRecord?
 }
 
+/// A practice question the model generated (question bank), as the Mock page shows and practises it.
+struct GeneratedQuestion: Equatable {
+    /// The question as `QuestionBank.extract` reduced it. Model output: untrusted, never checked.
+    let text: String
+    /// The track it was asked for.
+    let track: InterviewMode
+    /// What the request that generated it sent: the sources it was derived from (DATA-9).
+    let sources: Set<ContextSource>
+    /// How that request went. Nil when it was not recorded.
+    let run: RunRecord?
+}
+
 /// The Mock studio's practice round: the track, the current question, the user's reply,
 /// and the reviews and rubric scores collected this session.
 @MainActor
@@ -38,6 +50,7 @@ final class MockInterview: ObservableObject {
         didSet {
             if topic != oldValue {
                 star = StarStory()
+                generated = nil
             }
         }
     }
@@ -47,6 +60,7 @@ final class MockInterview: ObservableObject {
         didSet {
             if index != oldValue {
                 star = StarStory()
+                generated = nil
             }
         }
     }
@@ -56,17 +70,31 @@ final class MockInterview: ObservableObject {
     @Published var star = StarStory()
     @Published private(set) var reviews = [MockReview]()
     @Published private(set) var rubricReviews = [RubricReview]()
+    /// A question the model generated for this track (question bank), shown in place of the track's fixed
+    /// question until the user moves to another question or track. Nil while a fixed question shows.
+    @Published private(set) var generated: GeneratedQuestion?
+    /// Whether "New question" includes the job description. Off at the start of each session, like the
+    /// Live page's switches.
+    @Published var useJobDescription = false
 
-    /// The current question for the chosen track. Questions repeat after the last one.
+    /// The current question for the chosen track: a generated one while it shows, else the track's fixed
+    /// question. Fixed questions repeat after the last one.
     var question: String {
+        if let generated, generated.track == topic {
+            return generated.text
+        }
         let questions = Self.questions(for: topic)
         return questions[index % questions.count]
     }
 
     /// What "Review my response" sends: the app's request, then the current question and reply.
-    /// Kept here, not in the view, so the model it would use can be named (M3).
+    /// Kept here, not in the view, so the model it would use can be named (M3). A generated question is
+    /// model output, so it never goes in the request: the request names its field, and `practice` carries it.
     var reviewPrompt: String {
-        "Give feedback on my answer, suggest a clearer speaking point and ask a follow-up.\n"
+        guard practice == nil else {
+            return Self.generatedReviewRequest + "\nMy response: \(reply)"
+        }
+        return "Give feedback on my answer, suggest a clearer speaking point and ask a follow-up.\n"
             + "Interviewer: \(question)\nMy response: \(reply)"
     }
 
@@ -136,6 +164,8 @@ final class MockInterview: ObservableObject {
         reviews = []
         rubricReviews = []
         index = 0
+        generated = nil
+        useJobDescription = false
     }
 
     static func questions(for topic: InterviewMode) -> [String] {
@@ -176,6 +206,53 @@ final class MockInterview: ObservableObject {
                 "Explain a concurrency bug and how you would test the fix.",
                 "When would you choose a queue over a direct service call?",
             ]
+        }
+    }
+}
+
+// MARK: Generated question bank
+
+extension MockInterview {
+    /// What "Review my response" asks about a generated question. The question itself travels as untrusted
+    /// evidence in the request's `practiceQuestion` field, never in the request.
+    static let generatedReviewRequest = "Give feedback on my answer to the interviewer's question in "
+        + "practiceQuestion, suggest a clearer speaking point and ask a follow-up."
+
+    /// The label over the current question: "Generated question (not checked)" while a generated one shows,
+    /// else its place in the track's fixed questions.
+    var questionLabel: String {
+        practice == nil ? "Prompt #\(index + 1)" : "Generated question (not checked)"
+    }
+
+    /// The generated question showing, as a review or rubric score carries it, or nil for a fixed question.
+    var practice: PracticeQuestion? {
+        guard let generated, generated.track == topic else {
+            return nil
+        }
+        return PracticeQuestion(text: generated.text, sources: generated.sources)
+    }
+
+    /// What "New question" asks for: one question for the current track, with the job description only when
+    /// `useJobDescription` is on.
+    func questionBankRequest(jobDescription: String) -> QuestionBankRequest {
+        QuestionBankRequest(track: topic, jobDescription: useJobDescription ? jobDescription : "")
+    }
+
+    /// Returns a closure that shows the question a model reply holds, for the track chosen now. A reply with
+    /// no question, or one that arrives after the track changed, changes nothing. `held` is what the request
+    /// carried, the sources used if the run was not recorded; `run` is read when the reply arrives.
+    func questionRecorder(held: Set<ContextSource>,
+                          run: @escaping @MainActor () -> RunRecord?) -> @MainActor (String) -> Void {
+        let track = topic
+        return { [weak self] reply in
+            guard let self, self.topic == track, let text = QuestionBank.extract(reply) else {
+                return
+            }
+            let record = run()
+            self.generated = GeneratedQuestion(text: text, track: track, sources: record?.sources ?? held,
+                                               run: record)
+            // The STAR outline belongs to the question it was written for.
+            self.star = StarStory()
         }
     }
 }

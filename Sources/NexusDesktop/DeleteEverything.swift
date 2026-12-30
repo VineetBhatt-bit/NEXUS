@@ -11,13 +11,13 @@ import AppKit
 enum DeleteEverythingAlert {
     static let title = "Delete everything NEXUS AI stored on this Mac?"
 
-    static let message = "This permanently deletes saved answers, the profile and their encryption key; every API "
-        + "key NEXUS AI stored in your login keychain, for any endpoint; and the provider and inference settings. "
-        + "Settings return to their defaults: Local inference, automatic model choice, the default context window "
-        + "and answer length, no cloud endpoint or model, and cloud processing off. This cannot be undone, and it "
-        + "also ends the current session. Ollama's models, the app itself, and whether and for how long answers "
-        + "are saved are kept. Time Machine backups or snapshots made earlier may still hold copies of the "
-        + "history and of your login keychain."
+    static let message = "This permanently deletes saved answers, the profile, the job description and their "
+        + "encryption key; every API key NEXUS AI stored in your login keychain, for any endpoint; and the "
+        + "provider and inference settings. Settings return to their defaults: Local inference, automatic model "
+        + "choice, the default context window and answer length, no cloud endpoint or model, and cloud processing "
+        + "off. This cannot be undone, and it also ends the current session. Ollama's models, the app itself, and "
+        + "whether and for how long answers are saved are kept. Time Machine backups or snapshots made earlier may "
+        + "still hold copies of the history and of your login keychain."
 
     static let confirmTitle = "Delete everything"
 

@@ -30,6 +30,11 @@ struct AnswerRequest {
     /// with no earlier turn, and its reply is given only to `onAnswer`: it is not a turn of the
     /// conversation, an entry of this session's answers, or saved.
     var scoring: RubricScoringRequest?
+    /// Set for one new practice question (question bank). The request is then built from it alone, like a
+    /// rubric score, and its reply is given only to `onAnswer`, never kept as a turn, an entry or a saved answer.
+    var questionBank: QuestionBankRequest?
+    /// The generated practice question a Mock review or rubric score is about, or nil for a fixed question.
+    var practice: PracticeQuestion?
 }
 
 /// Streams answers, keeps this session's turns, and saves completed answers.
@@ -48,6 +53,9 @@ final class AnswerSession: ObservableObject {
     /// The latest run scores a practice answer against the rubric (M5), so its text is the model's
     /// raw reply, which the Mock page does not show as a response.
     @Published private(set) var runScoresRubric = false
+    /// The latest run asks for a new practice question (question bank), so its text is the model's raw reply,
+    /// which the Mock page does not show as a response.
+    @Published private(set) var runGeneratesQuestion = false
 
     private let engine: AnswerEngine
     private let saved: SavedData
@@ -91,7 +99,9 @@ final class AnswerSession: ObservableObject {
         // score is built from its scoring request alone, never from the conversation (M5).
         let request: InterviewRequest
         if let scoring = input.scoring {
-            request = RequestBuilder.scoringRequest(scoring)
+            request = RequestBuilder.scoringRequest(scoring, practice: input.practice)
+        } else if let bank = input.questionBank {
+            request = RequestBuilder.questionRequest(bank)
         } else {
             request = RequestBuilder.request(
                 question: input.prompt,
@@ -99,7 +109,8 @@ final class AnswerSession: ObservableObject {
                 language: input.language,
                 origin: input.origin,
                 conversation: conversation,
-                live: input.attachments
+                live: input.attachments,
+                practice: input.practice
             )
         }
         let run = UUID()
@@ -107,6 +118,7 @@ final class AnswerSession: ObservableObject {
         busy = true
         runKind = input.page
         runScoresRubric = input.scoring != nil
+        runGeneratesQuestion = input.questionBank != nil
         let settings = input.configuration
         cloudBound = settings.mode != .local && settings.cloudConsent ? settings : nil
         answer = ""
@@ -160,6 +172,15 @@ final class AnswerSession: ObservableObject {
             lastRecord = record(of: progress, input: input, elapsedMS: elapsed, entryID: nil)
             input.onAnswer?(answer)
             report(Self.scoringReport(RubricDecoder.decode(answer, for: scoring)))
+            return
+        }
+        if input.questionBank != nil {
+            // A generated question is model output, not an answer: like a rubric score, it never becomes an
+            // earlier turn, a session entry or a saved answer.
+            let elapsed = (ProcessInfo.processInfo.systemUptime - start) * 1000
+            lastRecord = record(of: progress, input: input, elapsedMS: elapsed, entryID: nil)
+            input.onAnswer?(answer)
+            report(Self.questionReport(QuestionBank.extract(answer)))
             return
         }
 
@@ -226,6 +247,14 @@ final class AnswerSession: ObservableObject {
             return false
         }
         return anyLevel ? "Scored against the rubric" : "Not scored: no criterion could be shown with a level"
+    }
+
+    /// The status line after a request for a new practice question. It reads the reply as the Mock page's
+    /// recorder does.
+    static func questionReport(_ question: String?) -> String {
+        question == nil
+            ? "No new question: the model's reply had no line of text"
+            : "New practice question generated. It is not checked"
     }
 
     private func receive(_ event: InferenceEvent, run: UUID, progress: RunProgress, start: Double) {
@@ -304,6 +333,7 @@ final class AnswerSession: ObservableObject {
         answer = ""
         route = ""
         runScoresRubric = false
+        runGeneratesQuestion = false
         current = []
         conversation = []
         records = [:]

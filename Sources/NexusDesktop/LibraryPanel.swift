@@ -20,6 +20,7 @@ struct LibraryPanel: View {
         switch page {
         case .knowledge:
             knowledgePage
+            JobDescriptionCard()
         case .history:
             historyPage
         case .analytics:

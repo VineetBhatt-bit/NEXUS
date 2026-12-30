@@ -18,6 +18,8 @@ public struct LiveAttachments: Sendable, Equatable {
     public var profile: String
     public var transcript: String
     public var spokenQuestion: String
+    /// The job description, when the Live page's switch includes it (job-description context), else empty.
+    public var jobDescription = ""
 
     public init(screen: String = "", image: Data? = nil, profile: String = "", transcript: String = "",
                 spokenQuestion: String = "") {
@@ -45,9 +47,10 @@ public struct ConversationTurn: Sendable {
 
 /// Builds the request for a question, deciding which context it may carry.
 ///
-/// - Screen text, images and the profile are attached only to Live requests, because the
-///   controls that attach them exist only on the Live page. Coding and Mock requests never
-///   carry them, whatever those controls are set to.
+/// - Screen text, images, the profile and the job description are attached only to Live requests,
+///   because the controls that attach them exist only on the Live page. Coding and Mock requests never
+///   carry them, whatever those controls are set to. (The Mock page's "New question" builds its own
+///   request, with the Mock page's own job-description switch: `questionRequest`.)
 /// - Earlier turns come only from the same page, so a coding answer does not feed into a
 ///   mock interview and the reverse.
 ///
@@ -81,7 +84,7 @@ public enum RequestBuilder {
         }
         // Attaching OCR text after capture has stopped leaves only line breaks (DESK-20).
         let hasScreenText = !live.screen.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        return InterviewRequest(
+        var request = InterviewRequest(
             question: question,
             mode: mode,
             language: language,
@@ -92,5 +95,7 @@ public enum RequestBuilder {
             transcript: live.transcript,
             spokenQuestion: live.spokenQuestion
         )
+        request.jobDescription = live.jobDescription
+        return request
     }
 }

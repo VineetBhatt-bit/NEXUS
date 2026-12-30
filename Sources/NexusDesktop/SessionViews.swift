@@ -432,10 +432,12 @@ struct LivePanel: View {
                     modePicker
                     Spacer(minLength: 12)
                     profileToggle
+                    JobDescriptionToggle()
                 }
                 VStack(alignment: .leading, spacing: 8) {
                     modePicker
                     profileToggle
+                    JobDescriptionToggle()
                 }
             }
 
@@ -940,11 +942,16 @@ struct MockPanel: View {
                 }
                 .secondaryActionButton()
                 .disabled(studio.busy)
+
+                NewQuestionButton()
             }
+
+            QuestionBankStatus()
         }
 
-        // A rubric score's text is the model's raw reply; the estimate card shows what it means.
-        if !studio.runScoresRubric {
+        // A rubric score's text is the model's raw reply; the estimate card shows what it means. So is a
+        // generated question's, which shows as the question above.
+        if !studio.runScoresRubric && !studio.runGeneratesQuestion {
             ResponsePanel(origin: .mock)
         }
 
@@ -987,7 +994,7 @@ struct MockPanel: View {
     }
 
     private var questionBadge: some View {
-        Text("Prompt #\(studio.mockIndex + 1)")
+        Text(studio.mockQuestionLabel)
             .font(.system(size: 11, weight: .medium).monospacedDigit())
             .foregroundStyle(.secondary)
             .padding(.horizontal, 10)

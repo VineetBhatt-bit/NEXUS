@@ -183,8 +183,9 @@ public actor InferenceEngine {
         guard configuration.cloudConsent else {
             throw InferenceFailure.cloudDisabled
         }
-        // Every cloud request, plain or fallback, refuses an attachment it may not send (DATA-6).
-        let missing = request.attachmentSources.subtracting(configuration.cloudContext)
+        // Every cloud request, plain or fallback, refuses an attachment it may not send (DATA-6), and a
+        // generated practice question derived from a source it may not send (DATA-9).
+        let missing = request.sharingNeeded.subtracting(configuration.cloudContext)
         if !missing.isEmpty {
             throw InferenceFailure.invalid(Self.missingSharingMessage(missing, fallbackReason: fallbackReason))
         }

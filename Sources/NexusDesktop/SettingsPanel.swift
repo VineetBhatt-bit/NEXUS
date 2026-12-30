@@ -35,10 +35,11 @@ struct SettingsPanel: View {
                 Text("The unreadable history will be permanently deleted from this Mac. Restoring the Keychain "
                      + "item afterwards will not recover it. This also ends the current session.")
             } else {
-                Text("Saved answers, the profile and their encryption key are permanently deleted from this Mac. "
-                     + "Time Machine backups or snapshots made earlier may still hold copies of the history and of "
-                     + "your login keychain; delete those too if they must not be recoverable. This also ends the "
-                     + "current session. Saved API credentials are managed in API configuration.")
+                Text("Saved answers, the profile, the job description and their encryption key are permanently "
+                     + "deleted from this Mac. Time Machine backups or snapshots made earlier may still hold copies "
+                     + "of the history and of your login keychain; delete those too if they must not be "
+                     + "recoverable. This also ends the current session. Saved API credentials are managed in API "
+                     + "configuration.")
             }
         }
     }

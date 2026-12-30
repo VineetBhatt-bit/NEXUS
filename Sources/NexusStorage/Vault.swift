@@ -365,7 +365,8 @@ public actor Vault {
     /// are skipped and counted in `unreadableCount`. The limit applies to readable entries,
     /// so unreadable records cannot crowd them out; retention bounds the table's size.
     public func sessions() throws -> SessionHistory {
-        let (bodies, unreadable) = try rows("SELECT id,body FROM records WHERE id!='profile' ORDER BY day DESC")
+        let sql = "SELECT id,body FROM records WHERE id NOT IN ('profile','jobDescription') ORDER BY day DESC"
+        let (bodies, unreadable) = try rows(sql)
         var entries: [SessionEntry] = []
         var undecodable = 0
         for body in bodies {
@@ -392,6 +393,31 @@ public actor Vault {
         guard unreadable == 0 else { throw StorageError.invalidRecord }
         return String(decoding: bodies.first ?? Data(), as: UTF8.self)
     }
+    /// The saved job description's record id. Like the profile's, it is not a saved answer: it is not listed
+    /// with them and does not expire.
+    static let jobDescriptionID = "jobDescription"
+
+    /// Saves the job description (job-description context), or deletes the saved one when `text` is empty.
+    public func saveJobDescription(_ text: String) throws {
+        guard text.utf8.count <= 64_000 else { throw StorageError.database("Job description exceeds 64 KB.") }
+        guard !text.isEmpty else {
+            try statement("DELETE FROM records WHERE id=?") { stmt in
+                sqlite3_bind_text(stmt, 1, Self.jobDescriptionID, -1, Self.transient)
+                try run(stmt)
+            }
+            return
+        }
+        try put(Data(text.utf8), id: Self.jobDescriptionID, date: Date())
+    }
+
+    /// The saved job description, or an empty string when none is saved. Throws
+    /// `StorageError.invalidRecord` when one exists but cannot be decrypted.
+    public func jobDescription() throws -> String {
+        let (bodies, unreadable) = try rows("SELECT id,body FROM records WHERE id=?", id: Self.jobDescriptionID)
+        guard unreadable == 0 else { throw StorageError.invalidRecord }
+        return String(decoding: bodies.first ?? Data(), as: UTF8.self)
+    }
+
     public func delete(_ id: UUID) throws {
         try statement("DELETE FROM records WHERE id=?") { stmt in
             sqlite3_bind_text(stmt, 1, id.uuidString, -1, Self.transient)
@@ -399,7 +425,7 @@ public actor Vault {
         }
     }
     public func expire(before date: Date) throws {
-        try statement("DELETE FROM records WHERE id!='profile' AND day < ?") { stmt in
+        try statement("DELETE FROM records WHERE id NOT IN ('profile','jobDescription') AND day < ?") { stmt in
             sqlite3_bind_double(stmt, 1, date.timeIntervalSince1970)
             try run(stmt)
         }

@@ -110,13 +110,17 @@ final class CloudSharingTests: XCTestCase {
         case .resume: return InterviewRequest(question: question, resume: "Profile facts")
         case .transcript: return InterviewRequest(question: question, transcript: "System audio: What is a heap?")
         case .history: return InterviewRequest(question: question)
+        case .jobDescription:
+            var request = InterviewRequest(question: question)
+            request.jobDescription = "Job description"
+            return request
         }
     }
 
     // MARK: DATA-6
 
     func testPlainCloudRefusesEachUnsharedAttachmentByItsSwitchName() async throws {
-        let attachments: [ContextSource] = [.screen, .image, .resume, .transcript]
+        let attachments: [ContextSource] = [.screen, .image, .resume, .transcript, .jobDescription]
         for source in attachments {
             let everythingElse = configuration(.cloud, sharing: Set(ContextSource.allCases).subtracting([source]))
             do {

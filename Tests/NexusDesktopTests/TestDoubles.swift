@@ -235,6 +235,15 @@ final class GatedStore: SessionStore {
     func expire(before date: Date) async throws {
         try await gated(.expire) { try await vault.expire(before: date) }
     }
+
+    // The job description is not gated: no test holds it.
+    func saveJobDescription(_ text: String) async throws {
+        try await vault.saveJobDescription(text)
+    }
+
+    func jobDescription() async throws -> String {
+        try await vault.jobDescription()
+    }
 }
 
 /// An inference engine that records requests and answers at once. Its model inventory

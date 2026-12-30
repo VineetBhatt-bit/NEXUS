@@ -441,6 +441,8 @@ extension Prompt {
             throw InferenceFailure.contextExceeded(needed: needed, available: budget)
         }
         let messages = [Message(role: "system", content: instruction), Message(role: "user", content: body)]
-        return Built(messages: messages, transcriptShortened: false, sources: [], withheldTurns: 0)
+        // A generated practice question passes on the sources it was derived from (DATA-9).
+        return Built(messages: messages, transcriptShortened: false, sources: request.practiceQuestionSources,
+                     withheldTurns: 0)
     }
 }

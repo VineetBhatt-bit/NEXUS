@@ -91,6 +91,8 @@ final class Workspace: ObservableObject {
     /// The spoken question being reviewed before anything is sent (DESK-R1), or nil.
     @Published var spokenReview: SpokenQuestionReview?
     @Published var useProfile = false
+    /// The Live page's switch that includes the job description (job-description context).
+    @Published var useJobDescription = false
     @Published var useOCR = false
     @Published var useImage = false
     /// "End session" was chosen and is waiting for confirmation (DESK-10).
@@ -493,6 +495,9 @@ final class Workspace: ObservableObject {
         if useProfile && !saved.sessionProfile.isEmpty {
             sources.append(.resume)
         }
+        if useJobDescription && !attachableJobDescription.isEmpty {
+            sources.append(.jobDescription)
+        }
         var warnings = sources.filter { !context.contains($0) }.map(Self.needsSwitch(lead))
         // Only the newest `promptTurnLimit` can be sent, so only they can be left out because of a switch.
         let turns = answers.turns(for: .live).suffix(promptTurnLimit)
@@ -547,13 +552,14 @@ final class Workspace: ObservableObject {
         }
         guard let requestOrigin = origin.requestOrigin else { return }
         // The Live page's switches attach context to Live requests only (DESK-6).
-        let attachments = LiveAttachments(
+        var attachments = LiveAttachments(
             screen: attachedScreenText,
             image: useImage ? image : nil,
             profile: useProfile ? saved.sessionProfile : "",
             transcript: transcript,
             spokenQuestion: spokenQuestion
         )
+        attachments.jobDescription = useJobDescription ? attachableJobDescription : ""
         var request = AnswerRequest(
             prompt: prompt,
             mode: interviewMode,
@@ -565,6 +571,7 @@ final class Workspace: ObservableObject {
         )
         if origin == .mock {
             request.onAnswer = mock.reviewRecorder(run: { [weak self] in self?.answers.lastRecord })
+            request.practice = mock.practice
         } else {
             request.onAnswer = onAnswer
         }
@@ -590,6 +597,7 @@ final class Workspace: ObservableObject {
             configuration: config
         )
         request.scoring = mock.scoringRequest
+        request.practice = mock.practice
         request.onAnswer = mock.rubricRecorder(run: { [weak self] in self?.answers.lastRecord })
         answers.ask(request)
     }
@@ -662,6 +670,7 @@ final class Workspace: ObservableObject {
         useOCR = false
         useImage = false
         useProfile = false
+        useJobDescription = false
         provider.endSession()
         mock.reset()
         message = "Session ended."

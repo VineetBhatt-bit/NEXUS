@@ -287,6 +287,9 @@ struct SpokenQuestionCard: View {
         if studio.useProfile && !studio.sessionProfile.isEmpty {
             notes.append("Your confirmed profile.")
         }
+        if studio.useJobDescription && !studio.attachableJobDescription.isEmpty {
+            notes.append("The job description.")
+        }
         let earlier = studio.spokenEarlierTurnsSent
         if earlier > 0 {
             let turns = earlier == 1

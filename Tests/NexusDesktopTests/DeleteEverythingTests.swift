@@ -158,7 +158,7 @@ final class DeleteEverythingTests: WorkspaceTestCase {
         XCTAssertEqual(confirm.keyEquivalent, "", "After layout, Return would delete everything")
         XCTAssertEqual(alert.buttons.last?.keyEquivalent, "\u{1b}", "After layout, Escape does not cancel")
 
-        let named = ["saved answers, the profile and their encryption key", "every API key",
+        let named = ["saved answers, the profile, the job description and their encryption key", "every API key",
                      "for any endpoint", "provider and inference settings", "cloud processing off",
                      "cannot be undone", "ends the current session", "Ollama's models, the app itself",
                      "answers are saved are kept"]

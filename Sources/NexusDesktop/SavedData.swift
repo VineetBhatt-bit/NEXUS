@@ -1,5 +1,6 @@
 // Copyright (c) 2026 Vineet Bhatt
 import Foundation
+import NexusIntelligence
 import NexusStorage
 
 /// The vault operations this model uses. `Vault` provides them; tests wrap a `Vault` so
@@ -11,6 +12,9 @@ protocol SessionStore: AnyObject, Sendable {
     func profile() async throws -> String
     func delete(_ id: UUID) async throws
     func expire(before date: Date) async throws
+    /// Saves the job description, or deletes the saved one when `text` is empty (job-description context).
+    func saveJobDescription(_ text: String) async throws
+    func jobDescription() async throws -> String
 }
 
 extension Vault: SessionStore {}
@@ -63,6 +67,11 @@ final class SavedData: ObservableObject {
     @Published var profile = ""
     /// The profile as last saved or loaded: what Live requests may attach.
     @Published var sessionProfile = ""
+    /// The job description being edited (job-description context). Requests that include it attach this
+    /// text, prepared by `JobDescription.prepared`, whether or not it is saved.
+    @Published var jobDescription = ""
+    /// The job description as last saved or loaded, or "" when the vault holds none.
+    @Published private(set) var savedJobDescription = ""
     /// A save stopped because the saved profile cannot be decrypted. The view asks whether to
     /// replace it, and saves again with `replacingUnreadable` only if the user agrees (DESK-22).
     @Published var confirmingProfileReplacement = false
@@ -203,6 +212,9 @@ final class SavedData: ObservableObject {
         } catch {
             problems.append(error.localizedDescription)
         }
+        if let problem = await reloadJobDescription(from: store, generation: generation) {
+            problems.append(problem)
+        }
         guard unchanged(since: generation) else { return }
         if !problems.isEmpty {
             report(problems.joined(separator: " "))
@@ -335,7 +347,73 @@ final class SavedData: ObservableObject {
     private func clearFromScreen() {
         profile = ""
         sessionProfile = ""
+        jobDescription = ""
+        savedJobDescription = ""
         history = []
         confirmingProfileReplacement = false
+    }
+}
+
+// MARK: Job description
+
+extension SavedData {
+    /// Loads the saved job description. It replaces the text being edited only when that text has no unsaved
+    /// change, because a job description is used whether or not it is saved, and a reload (for example
+    /// after the retention setting changes) must not discard one the user pasted. Nothing changes if saved
+    /// data is erased meanwhile. Returns the problem to report, if any.
+    fileprivate func reloadJobDescription(from store: any SessionStore, generation: UUID) async -> String? {
+        do {
+            let text = try await store.jobDescription()
+            guard unchanged(since: generation) else {
+                return nil
+            }
+            if jobDescription == savedJobDescription {
+                jobDescription = text
+            }
+            savedJobDescription = text
+            return nil
+        } catch StorageError.invalidRecord {
+            return "The saved job description could not be decrypted."
+        } catch {
+            return error.localizedDescription
+        }
+    }
+
+    /// Saves the job description in the vault, cut to `JobDescription.characterLimit`, or deletes the saved one
+    /// when the text is empty. It is saved only when the user asks: using it never saves it.
+    ///
+    /// Unlike the profile (DESK-22), a saved job description that cannot be decrypted is replaced without
+    /// asking: it is a posting the user can paste again. Provisional, awaiting the owner's decision.
+    func saveJobDescription() async {
+        let edited = jobDescription
+        let text = JobDescription.prepared(edited)
+        let store: any SessionStore
+        do {
+            store = try await database()
+        } catch {
+            report(error.localizedDescription)
+            return
+        }
+        // If saved data is erased meanwhile, the erase deleted what was written and its own message stands.
+        let generation = storageGeneration
+        do {
+            try await store.saveJobDescription(text)
+        } catch {
+            if unchanged(since: generation) {
+                report(error.localizedDescription)
+            }
+            return
+        }
+        guard unchanged(since: generation) else {
+            return
+        }
+        savedJobDescription = text
+        // The editor shows what was saved, unless it was edited while the vault was busy.
+        if jobDescription == edited {
+            jobDescription = text
+        }
+        report(text.isEmpty
+            ? "The saved job description was deleted from the encrypted vault."
+            : "Job description saved in the encrypted vault.")
     }
 }
