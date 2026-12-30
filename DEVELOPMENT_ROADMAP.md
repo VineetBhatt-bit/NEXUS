@@ -398,7 +398,7 @@ The owner approved these criteria on 2026-12-12 ("Approve them"). Each criterion
    - The opt-in live tests (Ollama and containers) pass once on that commit, or on one with no change to the code they test.
    - `bash scripts/test-runner.sh` and `scripts/benchmark-inference.sh --check` pass.
    - *Checked by:* the logs, recorded in HANDOVER.md and PROJECT_STATUS.md.
-   - *Now:* partly met (release-candidate check, 2026-12-27). A clean clone of `34a1b4d` built with 0 warnings, and its full suite ran 859 tests, 17 skipped (all opt-in), 0 failures. The live Ollama and container tests last passed on 2026-12-03 code, and `bash scripts/test-runner.sh` and `scripts/benchmark-inference.sh --check` were not run for `34a1b4d`.
+   - *Now:* partly met. On `48308bd` (2026-12-30, benchmarks/results/2026-12-30-live-runs.md) every opt-in live test passed once: the live Ollama test with `qwen3-coder:30b`, and the verifier's core and full tiers, mount inventory and latency benchmark; `bash scripts/test-runner.sh`, `bash scripts/test-sbom.sh` and `scripts/benchmark-inference.sh --check` passed on the same code. The working-tree suite ran 874 tests, 19 skipped, 0 failures, 0 warnings, but the clean-checkout build and suite were last run on `34a1b4d` (859 tests). No release commit exists, so all of it must be repeated on the release commit or on one with no change to the code these tests cover.
 7. **Redaction is measured.**
    - Milestone M2's benchmark runs on the release commit and its regression gate passes.
    - The held-out results and the known gaps are published as measured, in benchmarks/results/ and docs/CAPTURE.md.
