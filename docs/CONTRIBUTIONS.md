@@ -107,3 +107,4 @@ Copyright (c) 2026 Vineet Bhatt.
 | 2026-12-30 | Owner approved the release criteria and asked to continue; the label wording and when to drop the Development labels are his | Claude Code (Opus build, Sonnet review): cloud experimental label and bundle-read version with mocked tests | `1192c49` |
 | 2026-12-30 | Owner approved the release criteria and asked to continue | Claude Code (Opus build, Sonnet review): published-vault upgrade fixture and opt-in real-Keychain deletion test | `35f8466` |
 | 2026-12-30 | Owner approved the release criteria and asked to continue; whether a release ships an SBOM is his | Claude Code (Opus build, Sonnet review): app SBOM script fix with 22 unit tests | `5bda22c` |
+| 2026-12-30 | Owner approved the release criteria and asked to continue; the withdrawal plan and running the checks are his | Claude Code (Opus writer, Sonnet review): removal steps, draft withdrawal plan, new on-screen and accessibility checks | `dabb8e7` |
