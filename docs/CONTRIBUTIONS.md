@@ -129,3 +129,4 @@ Copyright (c) 2026 Vineet Bhatt.
 | 2026-12-30 | Owner asked to complete the project | Claude Code (Opus build, Sonnet review): scored routing classifier and configurable earlier-turn count; real tests | `80ae672` |
 | 2026-12-30 | Owner asked to complete the project | Claude Code (Opus build, Sonnet review): loopback-only Ollama port setting | `8cd1b8f` |
 | 2026-12-30 | Owner asked to complete the project | Claude Code: live Ollama and model health runs on the refactored code, recorded | `0d26317` |
+| 2026-12-30 | Owner asked to complete the project | Claude Code (Opus fixes, Sonnet verification): second-batch review findings, including a cubic and a quadratic path on untrusted text | `01caf87` |
