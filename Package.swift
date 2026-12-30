@@ -19,7 +19,8 @@ let package = Package(
             "NexusStorage", "NexusCapture", "NexusIntelligence", "NexusVerification"
         ]),
         .executableTarget(name: "NexusBench", dependencies: ["NexusStorage", "NexusCapture"]),
-        .testTarget(name: "NexusStorageTests", dependencies: ["NexusStorage"]),
+        // The fixtures are read from the source tree (VaultUpgradeTests), not bundled as resources.
+        .testTarget(name: "NexusStorageTests", dependencies: ["NexusStorage"], exclude: ["Fixtures"]),
         .testTarget(name: "NexusIntelligenceTests", dependencies: ["NexusIntelligence"]),
         .testTarget(name: "NexusCaptureTests", dependencies: ["NexusCapture"]),
         .testTarget(name: "NexusVerificationTests", dependencies: ["NexusVerification"]),

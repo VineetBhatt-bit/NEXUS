@@ -31,7 +31,7 @@ public enum StorageError: LocalizedError {
 public enum Credentials {
     private static let service = "dev.vineetbhatt.nexusai"
 
-    private static func query(_ account: String) -> [String: Any] {
+    private static func query(_ account: String, service: String = Credentials.service) -> [String: Any] {
         [kSecClass as String: kSecClassGenericPassword,
          kSecAttrService as String: service,
          kSecAttrAccount as String: account]
@@ -98,6 +98,12 @@ public enum Credentials {
     /// Only the items' attributes are read, never their secrets. Every key is tried even when
     /// deleting one fails; the first failure is then thrown.
     public static func deleteAllAPIKeys() throws {
+        try deleteAllAPIKeys(service: service)
+    }
+
+    /// `deleteAllAPIKeys()` for the items of `service`. Only tests pass another service, a throwaway
+    /// one, so that they never read or change the app's own items (CredentialsKeychainTests).
+    static func deleteAllAPIKeys(service: String) throws {
         let search: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
                                      kSecAttrService as String: service,
                                      kSecReturnAttributes as String: true,
@@ -113,7 +119,7 @@ public enum Credentials {
         let accounts = Set(items.compactMap { $0[kSecAttrAccount as String] as? String })
         var firstFailure: OSStatus?
         for account in accounts.sorted() where account.hasPrefix(apiKeyAccountPrefix) {
-            let deleted = SecItemDelete(query(account) as CFDictionary)
+            let deleted = SecItemDelete(query(account, service: service) as CFDictionary)
             if deleted != errSecSuccess && deleted != errSecItemNotFound && firstFailure == nil {
                 firstFailure = deleted
             }

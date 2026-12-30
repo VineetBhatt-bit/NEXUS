@@ -44,6 +44,8 @@ secrets*.json
 
 # Local user data and media
 *.sqlite*
+# The one exception: a synthetic vault with a public test key (Tests/NexusStorageTests/Fixtures/README.md).
+!Tests/NexusStorageTests/Fixtures/vault-46d2a97.sqlite
 *.db
 *.db-*
 *.m4a
