@@ -136,4 +136,5 @@ Copyright (c) 2026 Vineet Bhatt.
 | 2026-12-30 | Owner asked to complete the project | Claude Code (Opus build, Sonnet review): job-description context source and generated practice questions | `ee70b60` |
 | 2026-12-30 | Owner asked to complete the project | Claude Code (Opus build, Sonnet review): read-only permissions guide and on-request connection check | `0889fb7` |
 | 2026-12-30 | Owner asked to complete the project; the secondary text colour is his decision | Claude Code (Opus build, Sonnet review): in-process accessibility audit of every page and computed contrast check | `14cd1ba` |
-| 2026-12-30 | Owner asked to complete the project; the chevron contrast and the 8,192-token cap await his decision | Claude Code (Opus fix, Sonnet verification): 19 batch-3 review findings fixed with regression tests | `0496f83` |
+| 2026-12-30 | Owner asked to complete the project; the chevron contrast and the 8,192-token cap await the owner's decision | Claude Code (Opus fix, Sonnet verification): 21 batch-3 review findings fixed, 18 with regression tests | `0496f83` |
+| 2026-12-30 | Owner asked to complete the project; the M5 credit for the injection guard is open for the owner | Claude Code (Opus update, Sonnet fact-check): status re-audit after batch 3, about 46 % | `b268ab5` |
