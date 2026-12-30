@@ -112,3 +112,4 @@ Copyright (c) 2026 Vineet Bhatt.
 | 2026-12-30 | Owner approved the release criteria and asked to continue | Claude Code: opt-in live Ollama and verifier runs, script tests and benchmark check, recorded with environment and digests | `0cf68b6` |
 | 2026-12-30 | Owner asked to continue; status percentages are a judgement he may change | Claude Code (Opus update, Sonnet fact-check): status re-audit and eleven release-criteria Now lines | `502fbd0` |
 | 2026-12-30 | Owner asked to continue | Claude Code: corrected the published-build wording and a stale known-bugs row | `dd1305f` |
+| 2026-12-30 | Owner asked to continue; republishing the site is his | Claude Code: README and site live-test dates aligned with the 2026-12-30 record | `f5d45b6` |
