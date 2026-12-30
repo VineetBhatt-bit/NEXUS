@@ -176,14 +176,16 @@ struct SettingsPanel: View {
         Card("Cloud provider") {
             ExperimentalCloudNotice()
 
-            Text("Enter a compatible HTTPS Chat Completions endpoint. "
-                 + "Saving a provider does not enable cloud processing.")
+            Text(studio.config.cloudProvider.endpointHelp + " Saving a provider does not enable cloud processing.")
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
             // Labels in one column, fields filling the rest; the checkbox and the button line up
             // with the fields.
             VStack(alignment: .leading, spacing: 12) {
+                fieldRow("Provider") {
+                    CloudProviderPicker()
+                }
                 fieldRow("Endpoint") {
                     TextField("Full HTTPS endpoint", text: $studio.config.cloudEndpoint)
                         .modifier(WellFieldStyle())
@@ -195,7 +197,7 @@ struct SettingsPanel: View {
                         }
                 }
                 fieldRow("Model ID") {
-                    TextField("Model ID", text: $studio.config.cloudModel)
+                    TextField(studio.config.cloudProvider.modelPlaceholder, text: $studio.config.cloudModel)
                         .modifier(WellFieldStyle())
                 }
                 fieldRow("Prompt") {

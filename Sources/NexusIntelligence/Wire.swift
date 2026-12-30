@@ -1,7 +1,16 @@
 // Copyright (c) 2026 Vineet Bhatt
 import Foundation
 
-enum WireProtocol { case ollama, cloud }
+enum WireProtocol {
+    /// Ollama's NDJSON on this Mac, and the cloud protocols: Chat Completions (`cloud`), Anthropic's
+    /// Messages API and Google's Gemini API, each a stream of server-sent events.
+    case ollama, cloud, anthropic, gemini
+
+    /// Whether replies are server-sent events: every cloud protocol.
+    var isEventStream: Bool {
+        self != .ollama
+    }
+}
 
 struct StreamRecord {
     let text: String
@@ -12,15 +21,22 @@ struct StreamDecoder {
     let format: WireProtocol
     private var eventData: [String] = []
     private var eventSize = 0
+    /// Why the answer stopped, when the event that said so also carried text: thrown at the next line,
+    /// or at the end of the stream, after that text was shown.
+    private var pendingFailure: Error?
 
     init(_ format: WireProtocol) { self.format = format }
 
     mutating func accept(_ line: String) throws -> StreamRecord? {
+        if let failure = pendingFailure {
+            pendingFailure = nil
+            throw failure
+        }
         switch format {
         case .ollama:
             guard !line.isEmpty else { return nil }
             return try parse(line)
-        case .cloud:
+        case .cloud, .anthropic, .gemini:
             if line.isEmpty {
                 guard !eventData.isEmpty else { return nil }
                 let data = eventData.joined(separator: "\n")
@@ -39,7 +55,7 @@ struct StreamDecoder {
         }
     }
 
-    private func parse(_ data: String) throws -> StreamRecord {
+    private mutating func parse(_ data: String) throws -> StreamRecord {
         if format == .cloud && data.trimmingCharacters(in: .whitespaces) == "[DONE]" {
             return StreamRecord(text: "", finished: true)
         }
@@ -47,6 +63,12 @@ struct StreamDecoder {
             throw InferenceFailure.invalidStream
         }
         if object["error"] != nil { throw InferenceFailure.providerError }
+        if format == .anthropic {
+            return try record(AnthropicStream.reading(object))
+        }
+        if format == .gemini {
+            return try record(GeminiStream.reading(object))
+        }
         if format == .ollama {
             guard let done = object["done"] as? Bool else { throw InferenceFailure.invalidStream }
             if done, let reason = object["done_reason"] as? String, reason != "stop" {
@@ -60,6 +82,23 @@ struct StreamDecoder {
         if let reason = choices.first?["finish_reason"] as? String, reason != "stop" { throw InferenceFailure.incomplete }
         let delta = choices.first?["delta"] as? [String: Any]
         return StreamRecord(text: delta?["content"] as? String ?? delta?["refusal"] as? String ?? "", finished: false)
+    }
+
+    /// A native provider's reading as a record. A failure is thrown at once when the event carried no
+    /// text, and otherwise after its text, at the next line.
+    private mutating func record(_ reading: StreamReading) throws -> StreamRecord {
+        switch reading.end {
+        case nil:
+            return StreamRecord(text: reading.text, finished: false)
+        case .finished:
+            return StreamRecord(text: reading.text, finished: true)
+        case .failed(let failure):
+            guard !reading.text.isEmpty else {
+                throw failure
+            }
+            pendingFailure = failure
+            return StreamRecord(text: reading.text, finished: false)
+        }
     }
 }
 

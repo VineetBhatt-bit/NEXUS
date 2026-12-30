@@ -223,8 +223,10 @@ public enum TranscriptExcerpt {
 public struct InferenceConfiguration: Sendable {
     public var mode: InferenceMode = .local
     public var localModel = ""
-    /// Full Chat Completions endpoint, including the path.
+    /// The full endpoint, including the path: Chat Completions or Messages, or for Gemini the API's base URL.
     public var cloudEndpoint = ""
+    /// The protocol the cloud endpoint speaks (`CloudProviderKind`).
+    public var cloudProvider = CloudProviderKind.openAICompatible
     public var cloudModel = ""
     public var cloudAPIKey = ""
     public var cloudConsent = false
@@ -312,6 +314,10 @@ public enum InferenceFailure: Error, LocalizedError {
     /// The app's estimate of a cloud request does not fit the cloud prompt budget, less its
     /// reserves. Raised before the provider is contacted.
     case cloudContextExceeded(needed: Int, available: Int)
+    /// A native cloud provider stopped the answer at its length limit (`CloudAnswerLength`).
+    case cloudAnswerLimitReached
+    /// A native cloud provider declined to answer, or blocked the request or its answer.
+    case cloudRefused
     public var errorDescription: String? {
         switch self {
         case .invalid(let message): return message
@@ -327,13 +333,22 @@ public enum InferenceFailure: Error, LocalizedError {
             return "This request is \(promptTokens.formatted()) tokens, more than the \(window.formatted())-token "
                 + "local context window. Shorten the question or attachments, or choose a larger context window "
                 + "in Models."
+        case .cloudAnswerLimitReached:
+            return "The cloud provider stopped the answer at its length limit of "
+                + "\(CloudAnswerLength.tokens.formatted()) tokens. Any displayed text is partial. Ask for a "
+                + "shorter answer or split the question."
+        case .cloudRefused:
+            return "The cloud provider declined to answer this request, or blocked it. Any displayed text is "
+                + "partial. Rephrase the question, or use local inference."
         case .answerLimitReached:
             return "The answer reached its length limit before finishing. Any displayed text is partial. Choose a "
                 + "longer answer length or a larger context window in Models, or shorten the question."
         case .noLocalModel: return "Ollama has no eligible local chat model. Install a compatible model in Ollama and refresh."
         case .noVisionModel: return "Choose an installed vision model or use the OCR text without the image."
         case .cloudDisabled: return "Cloud processing requires explicit opt-in."
-        case .invalidEndpoint: return "Enter a full HTTPS Chat Completions endpoint and model name. Credentials belong in the separate API key field."
+        case .invalidEndpoint:
+            return "Enter a full HTTPS provider endpoint and model name. Credentials belong in the separate API "
+                + "key field."
         case .deniedModel: return "The selected model is absent or ineligible for local inference. Refresh the model list."
         case .rejected(let code): return "The inference provider returned HTTP \(code). Check its configuration and availability."
         case .invalidStream: return "The provider returned an unsupported streaming response."

@@ -145,7 +145,10 @@ public actor InferenceEngine {
         } catch InferenceFailure.contextExceeded(let needed, let available) {
             throw InferenceFailure.cloudContextExceeded(needed: needed, available: available)
         }
-        let provider = OpenAICompatibleProvider(endpoint: url, model: configuration.cloudModel, apiKey: key)
+        // The kind only chooses the format: every kind passed the checks above and takes the same
+        // budget, retry, cache and redirect rules below.
+        let provider = try CloudProviders.make(configuration.cloudProvider, endpoint: url,
+                                               model: configuration.cloudModel, apiKey: key)
         let body = try provider.body(messages: built.messages, image: image)
         let shortened = built.transcriptShortened ? " · transcript shortened" : ""
         let label = "\(host) · \(configuration.cloudModel)" + shortened + Self.withheldNote(built.withheldTurns)
@@ -341,7 +344,7 @@ public actor InferenceEngine {
                     return record.finished
                 }
                 var finished = try await receiveLines(bytes, limit: 8_000_000, consume: dispatch)
-                if !finished && format == .cloud { finished = try await dispatch("") }
+                if !finished && format.isEventStream { finished = try await dispatch("") }
                 guard finished else { throw InferenceFailure.incomplete }
                 guard !collected.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw InferenceFailure.noAnswer }
                 try Task.checkCancellation()

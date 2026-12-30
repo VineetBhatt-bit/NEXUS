@@ -65,14 +65,15 @@ final class ProviderSettings: ObservableObject {
         static let cloudPrompt = "cloudPromptTokens"
         static let historyTurns = "historyTurns"
         static let ollamaPort = "ollamaPort"
+        static let cloudProvider = "cloudProvider"
         /// Every setting this model keeps in UserDefaults.
         static let all = [endpoint, cloudModel, localModel, localContext, localOutput, cloudPrompt, historyTurns,
-                          ollamaPort]
+                          ollamaPort, cloudProvider]
     }
 
     /// The preferred local model, context window, answer length, earlier-turn count and Ollama
-    /// port are remembered as soon as they are chosen. The cloud endpoint, model and prompt budget
-    /// are remembered only by `saveProvider`.
+    /// port are remembered as soon as they are chosen. The cloud provider's kind, endpoint, model and
+    /// prompt budget are remembered only by `saveProvider`.
     /// Consent is never remembered.
     @Published var config: InferenceConfiguration {
         didSet {
@@ -131,6 +132,9 @@ final class ProviderSettings: ObservableObject {
         var loaded = InferenceConfiguration()
         loaded.cloudEndpoint = defaults.string(forKey: Keys.endpoint) ?? ""
         loaded.cloudModel = defaults.string(forKey: Keys.cloudModel) ?? ""
+        if let raw = defaults.string(forKey: Keys.cloudProvider), let kind = CloudProviderKind(rawValue: raw) {
+            loaded.cloudProvider = kind
+        }
         loaded.localModel = defaults.string(forKey: Keys.localModel) ?? ""
         // Only a value the Models page offers is accepted; anything else keeps the default.
         if let tokens = defaults.object(forKey: Keys.localContext) as? Int,
@@ -265,7 +269,7 @@ final class ProviderSettings: ObservableObject {
         let endpoint = config.cloudEndpoint.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let url = URL(string: endpoint), url.scheme == "https", url.host != nil, url.user == nil,
               url.password == nil, url.query == nil, url.fragment == nil, url.path.count > 1 else {
-            report("Enter the full HTTPS chat completions endpoint.")
+            report("Enter the full HTTPS \(config.cloudProvider.endpointDescription).")
             return
         }
         do {
@@ -274,6 +278,7 @@ final class ProviderSettings: ObservableObject {
                 try await Task.detached { try keys.saveAPIKey(key, endpoint: endpoint) }.value
             }
             defaults.set(endpoint, forKey: Keys.endpoint)
+            defaults.set(config.cloudProvider.rawValue, forKey: Keys.cloudProvider)
             defaults.set(config.cloudModel, forKey: Keys.cloudModel)
             defaults.set(config.cloudPromptTokens, forKey: Keys.cloudPrompt)
             report("Saved provider settings.")
@@ -284,9 +289,9 @@ final class ProviderSettings: ObservableObject {
 
     /// "Delete everything" (STO-8): return every inference and provider setting to its default.
     /// That is Local inference with automatic model choice, cloud consent off with nothing shared,
-    /// no cloud endpoint or model, and the default context window, answer length, cloud prompt
-    /// budget, earlier-turn count and Ollama port. None of them stays in UserDefaults. Stored API
-    /// keys are deleted by `deleteAllAPIKeys`.
+    /// the OpenAI-compatible kind with no cloud endpoint or model, and the default context window,
+    /// answer length, cloud prompt budget, earlier-turn count and Ollama port. None of them stays in
+    /// UserDefaults. Stored API keys are deleted by `deleteAllAPIKeys`.
     func resetToDefaults() {
         clearHealth()
         config = InferenceConfiguration()
