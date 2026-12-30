@@ -169,6 +169,9 @@ struct Dashboard: View {
                           label: "Inference",
                           value: Self.inferenceValue(inUse),
                           dot: inUse.name == nil ? NexusTheme.warning : NexusTheme.accent)
+                if let warning = studio.memoryWarning {
+                    MemoryWarningNote(text: warning)
+                }
                 HairlineDivider()
                 StatusRow(icon: "lock.shield",
                           label: "Session history",

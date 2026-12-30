@@ -48,6 +48,8 @@ struct SettingsPanel: View {
         Card("Local inference") {
             inventory
 
+            ModelCheckRow()
+
             SettingsRows {
                 SettingRow("Preferred model") {
                     Picker("Preferred model", selection: $studio.config.localModel) {
@@ -133,6 +135,7 @@ struct SettingsPanel: View {
                         .lineLimit(1)
                         .truncationMode(.middle)
                     Spacer(minLength: 12)
+                    ModelFacts(model: model, memory: studio.config.localMemory)
                     if studio.config.localModel == model.name {
                         Text("Preferred")
                             .font(.system(size: 11, weight: .medium))

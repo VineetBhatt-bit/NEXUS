@@ -121,6 +121,7 @@ final class Workspace: ObservableObject {
         vaultService: VaultService = DefaultVaultService(),
         codeRunner: CodeRunner = CodeVerifier(),
         keyStore: APIKeyStore = KeychainAPIKeyStore(),
+        modelCheck: any ModelChecking = OllamaModelCheck(),
         captureService: (any CaptureService)? = nil,
         defaults: UserDefaults = .standard,
         confirmExit: @escaping @MainActor (SessionExit) -> Bool = SessionExitAlert.ask,
@@ -138,7 +139,8 @@ final class Workspace: ObservableObject {
         self.answers = AnswerSession(engine: engine, saved: saved, apiKey: { try keyStore.apiKey(endpoint: $0) },
                                      report: { relay.send($0) })
         self.coding = CodingSession(runner: codeRunner)
-        self.provider = ProviderSettings(engine: engine, keys: keyStore, defaults: defaults, report: { relay.send($0) })
+        self.provider = ProviderSettings(engine: engine, keys: keyStore, defaults: defaults, report: { relay.send($0) },
+                                         modelCheck: modelCheck)
         self.engine = engine
         relay.target = self
         saved.objectWillChange

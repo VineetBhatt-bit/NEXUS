@@ -235,6 +235,9 @@ public struct InferenceConfiguration: Sendable {
     /// The most tokens a cloud request's prompt may use, by the app's estimate (`CloudBudget`). The
     /// cloud answer's length is the provider's to limit, so this is not the model's whole window.
     public var cloudPromptTokens = InferenceConfiguration.defaultCloudPromptTokens
+    /// The memory a model may take when routing chooses one (memory-aware selection). The app names
+    /// a model with the value the engine routes with, so the two agree (M3).
+    public var localMemory = MemoryBudget.thisMac
     public init() {}
 
     /// Provisional (2026-12-30), awaiting the owner's approval: a conservative budget that leaves
@@ -257,6 +260,10 @@ public struct LocalModel: Sendable, Identifiable, Hashable {
     public let size: Int64
     public let supportsVision: Bool
     public private(set) var contextLength: Int? = nil
+    /// The parameter count as Ollama labels it, such as "30.5B", or nil.
+    public private(set) var parameterSize: String? = nil
+    /// The quantisation as Ollama labels it, such as "Q4_K_M", or nil.
+    public private(set) var quantization: String? = nil
     public var id: String { name }
 }
 
@@ -335,6 +342,24 @@ struct ModelRecord: Decodable {
     struct Details: Decodable {
         var format: String?
         var context_length: Int?
+        /// Labels the Models page shows. They are read leniently: a value of an unexpected type or
+        /// form is left out rather than failing the whole inventory.
+        var parameter_size: String?
+        var quantization_level: String?
+
+        private enum CodingKeys: String, CodingKey {
+            case format, context_length, parameter_size, quantization_level
+        }
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            format = try container.decodeIfPresent(String.self, forKey: .format)
+            context_length = try container.decodeIfPresent(Int.self, forKey: .context_length)
+            let size = try? container.decodeIfPresent(String.self, forKey: .parameter_size)
+            parameter_size = ModelText.label(size)
+            let quantization = try? container.decodeIfPresent(String.self, forKey: .quantization_level)
+            quantization_level = ModelText.label(quantization)
+        }
     }
     var name: String
     var size: Int64
@@ -349,7 +374,9 @@ struct ModelRecord: Decodable {
               !lower.hasSuffix(":cloud"), !lower.hasSuffix("-cloud"),
               size > 0, !(details?.format ?? "").isEmpty,
               capabilities?.contains("completion") != false else { return nil }
-        return LocalModel(name: name, size: size, supportsVision: capabilities?.contains("vision") == true, contextLength: details?.context_length)
+        return LocalModel(name: name, size: size, supportsVision: capabilities?.contains("vision") == true,
+                          contextLength: details?.context_length, parameterSize: details?.parameter_size,
+                          quantization: details?.quantization_level)
     }
 }
 
@@ -372,7 +399,10 @@ enum Difficulty {
         return .quick
     }
 
-    func choose(_ models: [LocalModel], preferred: String, vision: Bool) throws -> LocalModel {
+    /// The model for this route. `memory` limits a choice without a preferred model to the models
+    /// that fit, while any eligible one does; nil considers every model (see `LocalRouting`).
+    func choose(_ models: [LocalModel], preferred: String, vision: Bool,
+                memory: MemoryBudget? = nil) throws -> LocalModel {
         guard !models.isEmpty else { throw InferenceFailure.noLocalModel }
         let eligible = models.filter { !vision || $0.supportsVision }
         guard !eligible.isEmpty else { throw InferenceFailure.noVisionModel }
@@ -382,11 +412,26 @@ enum Difficulty {
             return match
         }
         let sorted = eligible.sorted { ($0.size, $0.name) < ($1.size, $1.name) }
+        let fitting = sorted.filter { memory?.fits($0) ?? true }
+        // When none fits, the smallest is the least likely to swap or fail to load.
+        let pool = fitting.isEmpty ? [sorted[0]] : fitting
         if self == .coding {
-            if let qwen = sorted.first(where: { $0.name.lowercased().contains("qwen3-coder") && $0.name.lowercased().contains("30b") }) { return qwen }
-            if let coding = sorted.last(where: { $0.name.lowercased().contains("coder") || $0.name.lowercased().contains("code") }) { return coding }
+            let qwen = pool.first { model in
+                let name = model.name.lowercased()
+                return name.contains("qwen3-coder") && name.contains("30b")
+            }
+            if let qwen {
+                return qwen
+            }
+            let coding = pool.last { model in
+                let name = model.name.lowercased()
+                return name.contains("coder") || name.contains("code")
+            }
+            if let coding {
+                return coding
+            }
         }
-        return self == .quick ? sorted[0] : sorted[sorted.count - 1]
+        return self == .quick ? pool[0] : pool[pool.count - 1]
     }
 }
 

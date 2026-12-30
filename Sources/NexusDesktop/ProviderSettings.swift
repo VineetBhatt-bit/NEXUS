@@ -87,8 +87,12 @@ final class ProviderSettings: ObservableObject {
     @Published private(set) var models = [LocalModel]()
     @Published private(set) var modelStatus = "Inventory has not been checked."
     @Published private(set) var loadingModels = false
+    /// The last "Check model" result, or nil before the first check (model health check).
+    @Published private(set) var health: ModelHealthReport?
+    @Published private(set) var checkingModel = false
 
     private let engine: AnswerEngine
+    private let modelCheck: any ModelChecking
     private let keys: APIKeyStore
     private let defaults: UserDefaults
     private let report: @MainActor (String) -> Void
@@ -97,9 +101,11 @@ final class ProviderSettings: ObservableObject {
         engine: AnswerEngine,
         keys: APIKeyStore,
         defaults: UserDefaults,
-        report: @escaping @MainActor (String) -> Void
+        report: @escaping @MainActor (String) -> Void,
+        modelCheck: any ModelChecking = OllamaModelCheck()
     ) {
         self.engine = engine
+        self.modelCheck = modelCheck
         self.keys = keys
         self.defaults = defaults
         self.report = report
@@ -161,7 +167,8 @@ final class ProviderSettings: ObservableObject {
         }
         let preferred = config.localModel
         do {
-            let model = try LocalRouting.model(for: request, in: models, preferred: preferred)
+            let model = try LocalRouting.model(for: request, in: models, preferred: preferred,
+                                               memory: config.localMemory)
             return .local(name: model.name, routed: preferred.isEmpty)
         } catch InferenceFailure.deniedModel {
             return .unavailable("Preferred model not installed")
@@ -171,6 +178,21 @@ final class ProviderSettings: ObservableObject {
         } catch {
             return .unavailable(modelStatus)
         }
+    }
+
+    /// "Check model" (model health check, inventory only): ask Ollama whether `name` is installed
+    /// and answers a one-token request, with the context window requests use. Runs only when the
+    /// user asks; does nothing while a check runs.
+    func checkModel(named name: String) async {
+        guard !checkingModel else {
+            return
+        }
+        checkingModel = true
+        defer {
+            checkingModel = false
+        }
+        let result = await modelCheck.check(model: name, contextTokens: config.localContextTokens)
+        health = ModelHealthReport(model: name, health: result)
     }
 
     /// Remember the cloud endpoint and model, and change the stored API key when asked.

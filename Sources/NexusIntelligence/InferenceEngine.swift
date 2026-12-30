@@ -64,7 +64,6 @@ public actor InferenceEngine {
     }
 
     public func localModels() async throws -> [LocalModel] {
-        struct Inventory: Decodable { let models: [ModelRecord] }
         var request = URLRequest(url: localBase.appending(path: "api/tags"))
         request.timeoutInterval = 6
         let (bytes, response) = try await localNetwork.bytes(for: request)
@@ -75,7 +74,7 @@ public actor InferenceEngine {
             guard data.count < 2_000_000 else { throw InferenceFailure.oversized }
             data.append(byte)
         }
-        return try JSONDecoder().decode(Inventory.self, from: data).models.compactMap(\.localChat).sorted { $0.name < $1.name }
+        return try OllamaInventory.decode(data)
     }
 
     /// Load an installed model into the local service before an interview. No user text is sent.
@@ -232,7 +231,8 @@ public actor InferenceEngine {
     private func localAnswer(_ request: InterviewRequest, configuration: InferenceConfiguration,
                              onEvent: @escaping EventHandler) async throws {
         let models = try await localModels()
-        let model = try LocalRouting.model(for: request, in: models, preferred: configuration.localModel)
+        let model = try LocalRouting.model(for: request, in: models, preferred: configuration.localModel,
+                                           memory: configuration.localMemory)
         let budget = try LocalBudget(model: model, requestedContext: configuration.localContextTokens,
                                      requestedOutput: configuration.localOutputTokens, image: request.image != nil)
         let built = try Prompt.build(request, cloudScope: nil, tokenBudget: budget.inputTokens)

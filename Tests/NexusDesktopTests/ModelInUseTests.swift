@@ -25,6 +25,9 @@ final class ModelInUseTests: WorkspaceTestCase {
         let engine = FakeEngine()
         await engine.set(models: models)
         let workspace = makeWorkspace(engine: engine)
+        // Room for every model, so routing by difficulty is checked the same on any Mac. Memory-aware
+        // selection is checked in ModelSelectionTests and ModelHealthTests.
+        workspace.config.localMemory = MemoryBudget(physicalMemory: 1 << 40)
         await workspace.refreshModels()
         return workspace
     }
