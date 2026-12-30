@@ -226,20 +226,10 @@ struct FormattedAnswer: View {
         }
     }
 
-    static func highlight(_ code: String) -> AttributedString {
-        var result = AttributedString(code)
-        guard code.utf8.count < 50_000 else { return result }
-        // A multi-line literal ignores its whitespace, so the line break does not change the pattern.
-        let keywords = #/
-            \b(func|def|fn|let|var|class|struct|SELECT|FROM|WHERE|if|else|return|for|while|import|int|public|static
-            |const|function|try|case|switch|enum|package)\b
-            /#
-        for match in code.matches(of: keywords) {
-            if let range = Range(match.range, in: result) {
-                result[range].foregroundColor = .teal
-            }
-        }
-        return result
+    /// The code coloured by token: comments, strings, numbers, keywords and types of the fence's language
+    /// (CodeTokenizer). With no language, a cautious C-like reading.
+    static func highlight(_ code: String, language: String? = nil) -> AttributedString {
+        CodeHighlighter.attributed(code, fence: language)
     }
 }
 
@@ -296,7 +286,7 @@ struct CodeBlock: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 // The line break before the closing fence is not shown as an empty last line;
                 // "Copy" still copies the code as it came.
-                Text(FormattedAnswer.highlight(shownCode))
+                Text(FormattedAnswer.highlight(shownCode, language: language))
                     .font(.system(.callout, design: .monospaced))
                     .textSelection(.enabled)
                     .padding(12)
