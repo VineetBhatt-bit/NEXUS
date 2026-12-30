@@ -10,6 +10,9 @@ public enum StorageError: LocalizedError {
     /// Erasing destroyed the key, but some files could not be deleted. They can no longer
     /// be decrypted on this Mac.
     case eraseIncomplete(String)
+    /// The vault's format version is one this code cannot read, usually because a newer version
+    /// of NEXUS AI wrote it. The vault was not changed (STO-5).
+    case unsupportedVaultFormat(found: Int, supported: Int)
     public var errorDescription: String? {
         switch self {
         case .keychain(let status): return "Keychain access failed (\(status))."
@@ -24,6 +27,10 @@ public enum StorageError: LocalizedError {
         case .eraseIncomplete(let reason):
             return "The encryption key was destroyed, so saved data can no longer be read on this Mac, but some "
                 + "of its files could not be deleted (\(reason)). Choose Delete saved data again to retry."
+        case .unsupportedVaultFormat(let found, let supported):
+            return "Saved history was not opened because it uses vault format \(found), and this version of "
+                + "NEXUS AI reads formats 0 to \(supported). A newer version of NEXUS AI may have saved it. "
+                + "Nothing was changed. Open it with the version that saved it, or a later one."
         }
     }
 }

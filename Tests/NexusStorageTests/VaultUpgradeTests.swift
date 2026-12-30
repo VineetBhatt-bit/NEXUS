@@ -36,13 +36,13 @@ private final class FixtureKeys: VaultKeySource {
 /// Fixtures/README.md for how it was made. The key comes from an in-memory source, not the Keychain, so
 /// these tests cover the database and its records, not the Keychain item an upgraded app reads.
 final class VaultUpgradeTests: XCTestCase {
-    private static let fixture = URL(fileURLWithPath: #filePath)
+    static let fixture = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent()
         .appendingPathComponent("Fixtures/vault-46d2a97.sqlite")
     private static let fixtureSHA256 = "3412546c6559de86a7861a910fd7a3402a8cd62f097a4eb999e24c7f09b78870"
 
     /// The fixture's test key: the SHA-256 of a public phrase. It protects nothing.
-    private static let key: SymmetricKey = {
+    static let key: SymmetricKey = {
         let phrase = "NEXUS vault upgrade fixture key, " + "test only, 46d2a97"
         return SymmetricKey(data: SHA256.hash(data: Data(phrase.utf8)))
     }()
@@ -52,7 +52,7 @@ final class VaultUpgradeTests: XCTestCase {
     }
 
     /// The answers the generator saved, oldest first. They must match Fixtures/README.md.
-    private static let savedEntries = [
+    static let savedEntries = [
         SessionEntry(
             id: id(1),
             date: Date(timeIntervalSince1970: 1_764_547_200),
@@ -109,7 +109,7 @@ final class VaultUpgradeTests: XCTestCase {
         )
     ]
 
-    private static let savedProfile = "Name: Test Candidate\nSkills: Swift, SQLite, CryptoKit\n"
+    static let savedProfile = "Name: Test Candidate\nSkills: Swift, SQLite, CryptoKit\n"
         + "Note: résumé text — 履歴書.\n"
 
     private var directory: URL!

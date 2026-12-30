@@ -15,6 +15,9 @@ that this commit still opens it and reads every record unchanged (release criter
 - **SHA-256:** `3412546c6559de86a7861a910fd7a3402a8cd62f097a4eb999e24c7f09b78870` (16,384 bytes).
   `VaultUpgradeTests` checks this, so the file cannot be replaced by one written by newer code without
   the test saying so.
+- **Format:** version 0 (`PRAGMA user_version`), the format of every vault written before formats were
+  versioned (STO-5). Tests open copies only: `VaultFormatTests` checks that a copy is upgraded in place
+  to format 1 with every row unchanged, and `VaultUpgradeTests` that every record still reads.
 - **Key:** a fixed test key, the SHA-256 of a public phrase written in the generator below. It
   protects nothing and is not a key of any real vault. The test derives it the same way.
 - **Contents:** synthetic text only; no user data. Four saved answers (modes "Authorized live

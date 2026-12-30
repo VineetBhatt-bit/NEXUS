@@ -55,6 +55,24 @@ public actor Vault {
     private let key: SymmetricKey
     private static let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
 
+    /// The vault format this code writes and reads (STO-5): the number of steps in `formatUpgrades`.
+    /// It is stored in the database header as SQLite's `user_version`. Every vault written before
+    /// formats were versioned has 0.
+    static var formatVersion: Int {
+        formatUpgrades.count
+    }
+
+    /// The SQL that upgrades a vault from format `n` to format `n + 1` is at index `n`. To change the
+    /// stored format, append a step. Never edit or remove a step: vaults on disk have already run it.
+    static let formatUpgrades = [
+        // 0 → 1: the schema of every vault written before versioning. On such a vault both statements
+        // find what they would create and change nothing, so its records stay byte for byte the same.
+        """
+        CREATE TABLE IF NOT EXISTS records (id TEXT PRIMARY KEY, day REAL NOT NULL, body BLOB NOT NULL);
+        CREATE INDEX IF NOT EXISTS records_day ON records(day);
+        """
+    ]
+
     /// `~/Library/Application Support/dev.vineetbhatt.nexusai/sessions.sqlite`.
     public static func defaultURL() throws -> URL {
         let directory = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
@@ -104,7 +122,9 @@ public actor Vault {
 
     /// Open the vault at `url` with its existing key. A new key is created only when the
     /// vault has no records, because a new key cannot read records sealed with the old one.
-    /// Throws `StorageError.vaultKeyMissing` instead of replacing a lost key.
+    /// Throws `StorageError.vaultKeyMissing` instead of replacing a lost key, and
+    /// `StorageError.unsupportedVaultFormat` for a vault in a format this code cannot read,
+    /// without changing that vault or creating a key for it.
     public static func open(at url: URL, keys: VaultKeySource) throws -> Vault {
         if let key = try keys.existingKey() {
             return try Vault(url: url, key: key)
@@ -119,7 +139,9 @@ public actor Vault {
     /// The number of stored records, read without the key. Zero only when the file
     /// definitely does not exist, or has no records table yet. Anything that prevents
     /// checking (an unreadable folder, a symlink to an unmounted disk, a locked file) throws,
-    /// so that no new key is created for records that might exist.
+    /// so that no new key is created for records that might exist. A vault in a format this
+    /// code cannot read throws `StorageError.unsupportedVaultFormat` for the same reason: its
+    /// records might be kept where this code does not look.
     static func recordCount(at url: URL) throws -> Int {
         var status = stat()
         if lstat(url.path, &status) != 0 {
@@ -135,6 +157,7 @@ public actor Vault {
             throw StorageError.database("Could not open file.")
         }
         sqlite3_busy_timeout(handle, 3500)
+        _ = try checkedFormat(of: handle, supported: formatVersion)
         func count(_ sql: String) throws -> Int {
             var statement: OpaquePointer?
             defer { sqlite3_finalize(statement) }
@@ -187,26 +210,81 @@ public actor Vault {
             }
         }
     }
+
+    /// Open or create the vault at `url`. A new vault is created at `formatVersion`; an older
+    /// one is upgraded in place (see `upgradeFormat(of:upgrades:)`); one this code cannot read
+    /// throws `StorageError.unsupportedVaultFormat` and is not changed.
     public init(url: URL, key: SymmetricKey) throws {
+        try self.init(url: url, key: key, upgrades: Vault.formatUpgrades)
+    }
+
+    /// Open with the upgrade steps `upgrades` instead of `formatUpgrades`, so that tests can
+    /// check upgrades this code does not have yet.
+    init(url: URL, key: SymmetricKey, upgrades: [String]) throws {
         var handle: OpaquePointer?
-        guard sqlite3_open_v2(url.path, &handle, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX, nil) == SQLITE_OK,
-              let handle else {
+        let flags = SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX
+        guard sqlite3_open_v2(url.path, &handle, flags, nil) == SQLITE_OK, let handle else {
             sqlite3_close(handle)
             throw StorageError.database("Could not open file.")
         }
         db = handle
         self.key = key
         sqlite3_busy_timeout(handle, 3500)
-        let sql = """
-        PRAGMA secure_delete=ON;
-        CREATE TABLE IF NOT EXISTS records (id TEXT PRIMARY KEY, day REAL NOT NULL, body BLOB NOT NULL);
-        CREATE INDEX IF NOT EXISTS records_day ON records(day);
-        """
+        // A setting of this connection: it writes nothing to the file.
+        try Self.execute("PRAGMA secure_delete=ON", on: handle)
+        try Self.upgradeFormat(of: handle, upgrades: upgrades)
+    }
+    deinit { sqlite3_close(db) }
+
+    /// The format version in the database header. Throws `StorageError.unsupportedVaultFormat`
+    /// when it is newer than `supported`, or negative, which no version of NEXUS AI writes.
+    /// Reading it changes nothing in the file.
+    static func checkedFormat(of handle: OpaquePointer, supported: Int) throws -> Int {
+        var statement: OpaquePointer?
+        defer { sqlite3_finalize(statement) }
+        guard sqlite3_prepare_v2(handle, "PRAGMA user_version", -1, &statement, nil) == SQLITE_OK,
+              sqlite3_step(statement) == SQLITE_ROW else {
+            throw StorageError.database(String(cString: sqlite3_errmsg(handle)))
+        }
+        let found = Int(sqlite3_column_int64(statement, 0))
+        guard found >= 0 && found <= supported else {
+            throw StorageError.unsupportedVaultFormat(found: found, supported: supported)
+        }
+        return found
+    }
+
+    /// Bring the vault up to format `upgrades.count`.
+    ///
+    /// A vault already at that format is only read. Otherwise the missing steps and the new
+    /// version are written in one transaction, so a failed upgrade leaves the file as it was.
+    /// The version is read again inside the transaction, because another connection may have
+    /// upgraded the vault since it was first read.
+    private static func upgradeFormat(of handle: OpaquePointer, upgrades: [String]) throws {
+        let target = upgrades.count
+        guard try checkedFormat(of: handle, supported: target) < target else {
+            return
+        }
+        try execute("BEGIN IMMEDIATE", on: handle)
+        do {
+            let current = try checkedFormat(of: handle, supported: target)
+            if current < target {
+                for step in upgrades[current...] {
+                    try execute(step, on: handle)
+                }
+                try execute("PRAGMA user_version = \(target)", on: handle)
+            }
+            try execute("COMMIT", on: handle)
+        } catch {
+            sqlite3_exec(handle, "ROLLBACK", nil, nil, nil)
+            throw error
+        }
+    }
+
+    private static func execute(_ sql: String, on handle: OpaquePointer) throws {
         guard sqlite3_exec(handle, sql, nil, nil, nil) == SQLITE_OK else {
             throw StorageError.database(String(cString: sqlite3_errmsg(handle)))
         }
     }
-    deinit { sqlite3_close(db) }
 
     private func statement<T>(_ sql: String, _ operation: (OpaquePointer) throws -> T) throws -> T {
         var raw: OpaquePointer?
