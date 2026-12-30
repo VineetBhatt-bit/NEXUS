@@ -115,3 +115,4 @@ Copyright (c) 2026 Vineet Bhatt.
 | 2026-12-30 | Owner asked to continue; republishing the site is his | Claude Code: README and site live-test dates aligned with the 2026-12-30 record | `f5d45b6` |
 | 2026-12-30 | Owner asked to complete the project; the error wording is his to approve | Claude Code (Opus build, Sonnet review): vault format version with in-place upgrade and refusal of unknown formats; real tests | `8418e17` |
 | 2026-12-30 | Owner asked to complete the project; the wording is his to approve | Claude Code (Opus build, Sonnet review): STAR helper with real logic tests | `3f0ecdd` |
+| 2026-12-30 | Owner asked to complete the project | Claude Code (Opus build, Sonnet review): Markdown session reports with escaped untrusted text; real builder tests | `cd33141` |
