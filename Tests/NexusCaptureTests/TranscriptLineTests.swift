@@ -90,8 +90,9 @@ final class TranscriptLineTests: XCTestCase {
         XCTAssertEqual(capture.transcript.count, 16_000)
     }
 
-    func testTheQuestionHeuristicIsUnchanged() {
-        // One case per opening, without "?", in mixed case and after spaces, plus near misses.
+    func testTheEarlierQuestionCasesStillHold() {
+        // One case per opening of the heuristic before CAP-8, without "?", in mixed case and after
+        // spaces, plus near misses. SpokenQuestionDetectorTests covers the rules added since.
         let questions = [
             "  How does it scale", "Why is it slow", "WHAT is a heap", "Can you walk me through it",
             "Could You explain the trade-offs", "Tell me about yourself", "Explain binary search",

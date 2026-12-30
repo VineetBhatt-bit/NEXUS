@@ -29,14 +29,9 @@ public struct TranscriptLine: Identifiable, Equatable, Sendable {
 
 /// A rough test for speech that asks something. The capture controller counts such lines; the
 /// spoken-question review uses it to suggest which line holds the interview question (CAP-8).
+/// The rules, English, Hindi and Hinglish, are in `SpokenQuestionDetector`.
 public enum SpokenQuestion {
-    private static let openings = [
-        "how ", "why ", "what ", "can you ", "could you ", "tell me ", "explain ", "describe ",
-        "क्या ", "कैसे ", "क्यों ", "बताइए "
-    ]
-
     public static func resembles(_ text: String) -> Bool {
-        let lower = text.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
-        return lower.contains("?") || openings.contains(where: lower.hasPrefix)
+        SpokenQuestionDetector.cue(in: text) != nil
     }
 }

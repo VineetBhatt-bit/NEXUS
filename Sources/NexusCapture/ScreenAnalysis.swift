@@ -21,31 +21,9 @@ public struct ScreenReading: Sendable {
 enum ScreenStructure {
     static func describe(_ lines: [ScreenLine]) -> (String, String) {
         let text = ScreenPrivacy.redact(lines.map(\.text).joined(separator: "\n"))
-        let lower = text.lowercased()
-        let signatures: [(String, [String])] = [
-            ("C++", ["#include <iostream>", "std::", "vector<"]),
-            ("C", ["#include <stdio.h>", "printf("]),
-            ("Python", ["def ", "import numpy", "__name__", "elif "]),
-            ("Java", ["public class ", "system.out.", "public static void main"]),
-            ("TypeScript", ["interface ", ": string", ": number"]),
-            ("JavaScript", ["const ", "console.log(", "function "]),
-            ("Rust", ["fn main(", "let mut ", "println!"]),
-            ("Go", ["package main", "func main(", "fmt.println"]),
-            ("SQL", ["select ", "group by ", "order by "]),
-            ("Swift", ["import swiftui", "func ", "guard let "])
-        ]
-        var summaries: [String] = []
-        if let match = signatures.map({ item in (item.0, item.1.filter { lower.contains($0) }.count) })
-            .filter({ $0.1 > 0 }).max(by: { $0.1 < $1.1 }) {
-            summaries.append("Likely source language: " + match.0)
-        }
+        // The language, compiler errors and stack traces are read from the redacted text (ScreenTextClassifier).
+        var summaries = ScreenTextClassifier.classify(text).summaryLines
         let lowerLines = text.components(separatedBy: "\n")
-        let diagnostics = lowerLines.filter { line in
-            ["error:", "warning:", "traceback (", "syntaxerror", "undefined reference", "exception in thread"].contains(where: line.lowercased().contains)
-        }
-        if !diagnostics.isEmpty {
-            summaries.append("Diagnostics: " + diagnostics.prefix(3).joined(separator: " • "))
-        }
         let headings = ["constraints", "input", "output", "example", "given ", "find ", "return "]
         let problem = lowerLines.filter { line in headings.contains(where: line.lowercased().trimmingCharacters(in: .whitespaces).hasPrefix) }
         if !problem.isEmpty { summaries.append("Problem details: " + problem.prefix(5).joined(separator: " • ")) }
