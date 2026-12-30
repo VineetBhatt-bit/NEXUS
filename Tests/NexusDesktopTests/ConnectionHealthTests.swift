@@ -2,6 +2,7 @@
 //
 // "Check connections" (connection health).
 // - `ConnectionEvaluationTests` are real tests of pure logic.
+// - `ConnectionHealthSourceTests` is a real source check: it reads the check's own files.
 // - `ConnectionRefusedTests` is real: the app's own inventory code (`InferenceEngine`) reads a
 //   free loopback port, so the refusal is the system's own.
 // - `ConnectionHealthMockedTests` are mocked: fake probes stand in for Ollama, the Keychain and the
@@ -149,6 +150,40 @@ final class ConnectionEvaluationTests: XCTestCase {
 
 /// Real: the inventory code reads a free loopback port that nothing listens on, so the system
 /// refuses the connection.
+/// A source check, not a behaviour test (onboarding review, low): only the mocked
+/// `FakeEngine.requests` count stood behind "the check never contacts a cloud provider". The check's
+/// own files must not name an API that sends a request, comments included: the engine's `answer(`, a
+/// URL session or request, a cloud provider type, or a raw connection. Its loopback inventory read
+/// goes through `AnswerEngine.localModels(at:)`, which these files may name.
+final class ConnectionHealthSourceTests: XCTestCase {
+    private var repository: URL {
+        URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+    }
+
+    func testTheCheckSourcesNameNoAPIThatContactsACloudProvider() throws {
+        let forbidden = ["answer(", "streamanswer", "urlsession", "urlrequest", "datatask", ".data(for",
+                         ".bytes(for", ".upload(", ".download(", "nwconnection", "cfstream", "inferenceengine(",
+                         "cloudproviders", "chatprovider", "anthropicprovider", "geminiprovider",
+                         "openaicompatibleprovider", "cloudapikey"]
+        let files = ["Sources/NexusDesktop/ConnectionHealth.swift",
+                     "Sources/NexusDesktop/ConnectionHealthCard.swift",
+                     "Sources/NexusVerification/VerifierAvailability.swift"]
+        for file in files {
+            let text = try String(contentsOf: repository.appendingPathComponent(file), encoding: .utf8).lowercased()
+            XCTAssertTrue(text.contains("copyright (c) 2026 vineet bhatt"), "\(file) was not read")
+            for name in forbidden {
+                XCTAssertFalse(text.contains(name), "\(file) names \(name)")
+            }
+        }
+        // Control: the scan sees an API the probes do use.
+        let health = try String(contentsOf: repository.appendingPathComponent(files[0]), encoding: .utf8)
+        XCTAssertTrue(health.contains("engine.localModels(at: endpoint)"))
+    }
+}
+
 final class ConnectionRefusedTests: XCTestCase {
     /// A loopback port the system just gave this test and that is free again. A socket that is bound
     /// but not listening does not refuse on macOS (the connection waits until its timeout), so the
@@ -376,6 +411,39 @@ final class ConnectionHealthMockedTests: XCTestCase {
         let timedOut = await log.timedOut
         XCTAssertFalse(timedOut)
     }
+
+    /// Regression (onboarding review, low): a key saved or removed after a check left the old cloud line
+    /// shown as current. `forget` drops the report, and the result of a check that was running.
+    func testForgettingDropsTheReportAndARunningChecksResult() async throws {
+        let log = ProbeLog()
+        let health = ConnectionHealth(probes: probes(log, reads: KeyReads()))
+        let config = configuration()
+        await health.check(config)
+        XCTAssertNotNil(health.report(for: config), "Control: a report is shown")
+        health.forget()
+        XCTAssertNil(health.report)
+
+        await log.holdNextInventory()
+        let running = Task {
+            await health.check(config)
+        }
+        for _ in 0..<200 {
+            if await log.isHolding {
+                break
+            }
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        XCTAssertTrue(health.checking)
+        health.forget()
+        await log.release()
+        await running.value
+        XCTAssertFalse(health.checking)
+        XCTAssertNil(health.report, "A check that started before the key changed was shown")
+        let timedOut = await log.timedOut
+        XCTAssertFalse(timedOut)
+        await health.check(config)
+        XCTAssertNotNil(health.report(for: config), "Control: the next check is shown")
+    }
 }
 
 /// Mocked (`WorkspaceTestCase`: fake engine and key store): showing the card checks nothing, and
@@ -424,6 +492,50 @@ final class ConnectionHealthWorkspaceTests: WorkspaceTestCase {
         XCTAssertEqual(requests.count, 0, "The check sent a question")
         XCTAssertEqual(keyStore.reads, [endpoint])
         XCTAssertFalse(lines.contains { $0.reason.contains("fixture-") }, "A line shows the key")
+    }
+
+    /// Regression (onboarding review, low): the report's inputs hold the endpoint and model but not
+    /// whether a key is saved, so saving or removing the key left "No API key is saved", or "OK", shown as
+    /// current. The workspace's own `connections` is used: its verifier is the fixture
+    /// (`makeWorkspace`'s `verifierCheck`), so the real VM is not reached.
+    func testSavingOrRemovingTheKeyForgetsTheConnectionReport() async throws {
+        let workspace = makeWorkspace(engine: FakeEngine())
+        let endpoint = "https://api.example.com/v1/chat/completions"
+        var config = workspace.config
+        config.cloudEndpoint = endpoint
+        config.cloudModel = "m"
+        workspace.config = config
+        func cloudLine() -> ConnectionLine? {
+            workspace.connections.report(for: workspace.config)?.lines.first { $0.item == .cloudProvider }
+        }
+        await workspace.connections.check(workspace.config)
+        XCTAssertEqual(cloudLine()?.reason, "No API key is saved in the Keychain for this endpoint.")
+        XCTAssertEqual(workspace.connections.report?.lines.last?.reason, "Fixture verifier ready.",
+                       "Control: the workspace's verifier is the fixture")
+
+        await workspace.saveProvider(key: "fixture-" + "key", changeKey: true)
+        XCTAssertEqual(workspace.message, "Saved provider settings.")
+        XCTAssertNil(cloudLine(), "The report still says no key is saved")
+        await workspace.connections.check(workspace.config)
+        XCTAssertEqual(cloudLine()?.state, .ok)
+
+        await workspace.saveProvider(key: "", changeKey: true)
+        XCTAssertNil(cloudLine(), "The report still says a key is saved")
+        await workspace.connections.check(workspace.config)
+        XCTAssertEqual(cloudLine()?.state, .missing)
+
+        // Control: saving the provider without touching the key keeps the report.
+        await workspace.saveProvider(key: "", changeKey: false)
+        XCTAssertEqual(cloudLine()?.state, .missing)
+    }
+
+    /// "Delete everything" deletes every stored key, so it forgets the report too.
+    func testDeleteEverythingForgetsTheConnectionReport() async throws {
+        let workspace = makeWorkspace(engine: FakeEngine(), confirmDeleteEverything: { true })
+        await workspace.connections.check(workspace.config)
+        XCTAssertNotNil(workspace.connections.report(for: workspace.config), "Control: a report is shown")
+        await workspace.requestDeleteEverything()?.value
+        XCTAssertNil(workspace.connections.report)
     }
 }
 

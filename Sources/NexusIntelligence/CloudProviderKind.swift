@@ -79,6 +79,17 @@ public enum CloudProviderKind: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
+    /// Why this kind refuses `endpoint` beyond the checks every kind shares, or nil. The provider itself
+    /// and Save provider both ask it, so an endpoint saved as accepted is not refused at the first request.
+    public func endpointProblem(_ endpoint: URL) -> String? {
+        switch self {
+        case .gemini:
+            return GeminiProvider.baseProblem(endpoint)
+        case .openAICompatible, .anthropic:
+            return nil
+        }
+    }
+
     /// The endpoint the field should hold after the user picks this kind while it holds `current`.
     ///
     /// An empty field, or a preset's endpoint for another kind, becomes this kind's documented
@@ -118,7 +129,9 @@ public struct CloudProviderPreset: Sendable, Equatable, Identifiable {
 /// The most tokens a native cloud provider may write in one answer. Anthropic's Messages API needs a
 /// `max_tokens`, and the Gemini request sets `maxOutputTokens` to the same value. Provisional
 /// (2026-12-30), awaiting the owner's approval: twice the local default answer length, so a model
-/// that thinks before it answers has room for both. Chat Completions requests set no limit, as before.
+/// that thinks before it answers has room for both. A model whose own output limit is lower may refuse the
+/// request, and no setting lowers this, so the value stays provisional until the owner approves it or asks
+/// for a setting. Chat Completions requests set no limit, as before.
 public enum CloudAnswerLength {
     public static let tokens = 8_192
 }

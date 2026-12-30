@@ -244,6 +244,26 @@ final class JobContextWorkspaceTests: WorkspaceTestCase {
         XCTAssertFalse(workspace.useJobDescription)
         let stored = try await storedJobDescription()
         XCTAssertEqual(stored, "")
+        // Regression (job-context review, low): the status line named only the answers and the profile.
+        XCTAssertEqual(workspace.message, "Saved answers, the profile and the job description deleted from this "
+                       + "Mac, and their encryption key destroyed.")
+    }
+
+    /// Regression (job-context review, low): the Knowledge page said every one of the first 8,000 characters
+    /// is used, but a prompt carries at most 8,000 bytes of it, so a posting in another script carries fewer.
+    func testTheKnowledgePageSaysAPromptMayCarryLessThanTheCharacterLimit() throws {
+        let accented = String(repeating: "\u{00E9}t\u{00E9} ", count: JobDescription.characterLimit / 4)
+        XCTAssertEqual(accented.count, JobDescription.characterLimit, "Control: a posting at the character limit")
+        var request = InterviewRequest(question: "How should I prepare?")
+        request.jobDescription = accented
+        let content = try XCTUnwrap(try Prompt.messages(request, cloudScope: nil).last?.content)
+        let body = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(content.utf8)) as? [String: Any])
+        let sent = try XCTUnwrap(body["jobDescription"] as? String)
+        XCTAssertTrue(sent.contains(Prompt.clipMarker), "Control: the prompt carries less than the whole posting")
+        let bytes = JobDescription.promptByteLimit.formatted()
+        for words in [JobDescriptionText.explanation, JobDescriptionText.shortened] {
+            XCTAssertTrue(words.contains("a prompt carries at most \(bytes) bytes"), words)
+        }
     }
 
     func testDeleteEverythingDeletesTheJobDescription() async throws {

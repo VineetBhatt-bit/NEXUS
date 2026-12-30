@@ -15,6 +15,9 @@ private final class NativeProtocol: URLProtocol {
         let status: Int
         let headers: [String: String]
         let body: String
+        /// Set for a redirect: the protocol tells the session the request was redirected here, with the
+        /// same headers, as a server's 3xx with a Location would. The session's delegate decides.
+        var redirect: URL?
     }
 
     struct Sent {
@@ -82,6 +85,17 @@ private final class NativeProtocol: URLProtocol {
         Self.lock.unlock()
         guard let reply else {
             client?.urlProtocol(self, didFailWithError: URLError(.cannotConnectToHost))
+            return
+        }
+        if let target = reply.redirect {
+            let moved = HTTPURLResponse(url: url, statusCode: reply.status, httpVersion: "HTTP/1.1",
+                                        headerFields: ["Location": target.absoluteString])!
+            var onward = request
+            onward.url = target
+            client?.urlProtocol(self, wasRedirectedTo: onward, redirectResponse: moved)
+            // Refused, the redirect's own response ends the request.
+            client?.urlProtocol(self, didReceive: moved, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocolDidFinishLoading(self)
             return
         }
         var fields = reply.headers
@@ -471,6 +485,84 @@ final class NativeProviderRequestTests: XCTestCase {
         let other = await failure(driver, gemini)
         XCTAssertNil(other)
         XCTAssertEqual(NativeProtocol.cloudRequests.count, 1)
+    }
+
+    /// Regression (native-providers review, test gap): the cache key holds the endpoint and a digest of
+    /// the key, so for a native kind the same body sent to another endpoint, or with another key, is a new
+    /// request, never another place's or another key's cached answer.
+    func testTheCacheKeyDiffersByEndpointAndByKeyForANativeKind() async throws {
+        for kind in [CloudProviderKind.anthropic, .gemini] {
+            let driver = engine([answered(kind), answered(kind), answered(kind)])
+            var first = settings(kind)
+            let answeredFirst = await failure(driver, first)
+            XCTAssertNil(answeredFirst)
+            var otherPlace = first
+            otherPlace.cloudEndpoint = kind == .gemini ? "https://other.fixture.invalid/v1beta"
+                : "https://other.fixture.invalid/v1/messages"
+            let answeredElsewhere = await failure(driver, otherPlace)
+            XCTAssertNil(answeredElsewhere)
+            first.cloudAPIKey = fakeKey + "-2"
+            let answeredWithAnotherKey = await failure(driver, first)
+            XCTAssertNil(answeredWithAnotherKey)
+            XCTAssertEqual(NativeProtocol.cloudRequests.count, 3, "\(kind): a cached answer was reused")
+            XCTAssertEqual(Set(NativeProtocol.cloudRequests.compactMap(\.url.host)).count, 2)
+            // Control: the same endpoint and key again come from the cache.
+            let events = Events()
+            let again = await failure(driver, first, events: events)
+            XCTAssertNil(again)
+            XCTAssertEqual(NativeProtocol.cloudRequests.count, 3, "\(kind)")
+            let routes = await events.routes
+            XCTAssertTrue(routes.last?.label.hasSuffix(" · cached") ?? false, "\(kind): \(routes)")
+        }
+    }
+
+    /// Regression (native-providers review, test gap): an Anthropic or Gemini stream with one event over
+    /// 256 KB, or an answer over 160,000 bytes, ends in `.oversized`, with nothing retried.
+    func testAnOversizedNativeEventOrAnswerEndsInOversized() async throws {
+        let huge = String(repeating: "a", count: 300_000)
+        let piece = String(repeating: "b", count: 20_000)
+        let replies: [(CloudProviderKind, String, String)] = [
+            (.anthropic, Self.anthropicStream(text: [huge], stop: "end_turn"), "event"),
+            (.gemini, Self.geminiStream([huge], finish: "STOP"), "event"),
+            (.anthropic, Self.anthropicStream(text: Array(repeating: piece, count: 9), stop: "end_turn"), "answer"),
+            (.gemini, Self.geminiStream(Array(repeating: piece, count: 9), finish: "STOP"), "answer"),
+        ]
+        for (kind, body, what) in replies {
+            let events = Events()
+            let error = await failure(engine([streamed(body), answered(kind)]), settings(kind), events: events)
+            assertFailure(error, .oversized)
+            XCTAssertEqual(NativeProtocol.cloudRequests.count, 1, "\(kind) \(what): it was retried")
+            let text = await events.text
+            XCTAssertLessThanOrEqual(text.utf8.count, 160_000, "\(kind) \(what)")
+        }
+    }
+
+    /// Regression (native-providers review, test gap): a 3xx from a native provider is not followed, so
+    /// the key header never goes to the address it names. The session is built with the engine's own
+    /// `NoRedirect` delegate, as `InferenceEngine.makeSession` builds it.
+    func testANativeRedirectIsRefusedAndTheKeyIsNotSentOnward() async throws {
+        let elsewhere = try XCTUnwrap(URL(string: "https://elsewhere.fixture.invalid/collect"))
+        let moved = NativeProtocol.Reply(status: 307, headers: [:], body: "", redirect: elsewhere)
+        for kind in [CloudProviderKind.anthropic, .gemini] {
+            NativeProtocol.run([moved, answered(kind)], ollamaReachable: false)
+            let configuration = URLSessionConfiguration.ephemeral
+            configuration.protocolClasses = [NativeProtocol.self]
+            let session = URLSession(configuration: configuration, delegate: NoRedirect(), delegateQueue: nil)
+            let error = await failure(InferenceEngine(session: session) { _ in }, settings(kind))
+            assertFailure(error, .rejected(307))
+            XCTAssertEqual(NativeProtocol.cloudRequests.map(\.url.host), [kind == .gemini ? "gemini.fixture.invalid"
+                : "anthropic.fixture.invalid"], "\(kind): the redirect was followed or retried")
+
+            // Control: a session that follows redirects sends the key on, so the harness sees a leak.
+            NativeProtocol.run([moved, answered(kind)], ollamaReachable: false)
+            let following = URLSession(configuration: configuration)
+            _ = await failure(InferenceEngine(session: following) { _ in }, settings(kind))
+            let onward = NativeProtocol.cloudRequests.first { $0.url.host == "elsewhere.fixture.invalid" }
+            let sent = (onward?.headers ?? [:]).map { ($0.key.lowercased(), $0.value) }
+            let headers = Dictionary(sent, uniquingKeysWith: { first, _ in first })
+            XCTAssertEqual(headers[kind == .gemini ? "x-goog-api-key" : "x-api-key"], fakeKey,
+                           "Control: \(kind) without NoRedirect did not follow the redirect")
+        }
     }
 
     func testAHybridFallbackGoesToTheNativeProviderWithTheSameChecks() async throws {

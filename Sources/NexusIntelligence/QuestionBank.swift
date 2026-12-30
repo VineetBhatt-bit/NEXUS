@@ -158,6 +158,8 @@ public extension RequestBuilder {
         let prompt = QuestionBank.prompt(for: bank.track, usesJobDescription: !job.isEmpty)
         var request = InterviewRequest(question: prompt, mode: .mock)
         request.jobDescription = job
+        // Each press asks for a new question, so the reply never comes from the answer cache.
+        request.freshReply = true
         return request
     }
 

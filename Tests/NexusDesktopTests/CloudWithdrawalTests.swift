@@ -68,6 +68,22 @@ final class CloudWithdrawalTests: WorkspaceTestCase {
                        "The key came from the test's store, not the Keychain")
     }
 
+    /// Regression (native-providers review, low): only the endpoint was compared, so a provider kind set
+    /// by any path that keeps consent on, here by direct assignment, did not stop a running answer.
+    func testAChangedProviderKindStopsACloudAnswerEvenWithConsentOn() async throws {
+        let engine = makeHeldEngine(route: cloudRoute)
+        let (workspace, run) = try await answering(.cloud, engine: engine, held: engine)
+        XCTAssertEqual(workspace.config.cloudProvider, .openAICompatible, "Control: the starting kind")
+        workspace.config.cloudProvider = .gemini
+        XCTAssertTrue(workspace.config.cloudConsent, "Control: consent is still on")
+        XCTAssertEqual(workspace.config.cloudEndpoint, endpoint, "Control: the endpoint is unchanged")
+        XCTAssertFalse(workspace.busy, "A new provider kind did not stop the answer")
+        XCTAssertEqual(workspace.message, stopped("the cloud provider changed"))
+        await engine.release(0)
+        await run?.value
+        XCTAssertTrue(workspace.answers.current.isEmpty, "A stopped answer is not recorded")
+    }
+
     func testAChangedModelOrWiderSharingDoesNotStopIt() async throws {
         let engine = makeHeldEngine(route: cloudRoute)
         let (workspace, run) = try await answering(.cloud, engine: engine, held: engine)

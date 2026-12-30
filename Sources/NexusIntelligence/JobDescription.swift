@@ -12,8 +12,10 @@ public enum JobDescription {
     public static let characterLimit = 8_000
     /// The most UTF-8 bytes used or saved, which bounds text whose characters are unusually long.
     public static let byteLimit = 32_000
-    /// The most bytes of it a prompt carries before it must shrink, as the profile's 8,000.
-    static let promptByteLimit = 8_000
+    /// The most bytes of it a prompt carries before it must shrink, as the profile's 8,000. It counts bytes,
+    /// so a posting of `characterLimit` characters in accented or non-Latin text is clipped in the prompt; the
+    /// Knowledge page says so (`JobDescriptionText`).
+    public static let promptByteLimit = 8_000
 
     /// `raw` without surrounding white space, cut at a character boundary to at most `characterLimit`
     /// characters and `byteLimit` bytes. What the app attaches and saves.

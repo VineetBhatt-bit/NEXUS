@@ -27,10 +27,8 @@ struct GeminiProvider: ChatProvider {
     /// query or fragment. The model must be one path segment: letters, digits, ".", "-" and "_",
     /// optionally after "models/". Anything else could change the request's path, so it is refused.
     init(base: URL, model: String, apiKey: String) throws {
-        let path = base.path
-        guard !path.contains(":"), !path.split(separator: "/").contains("models") else {
-            throw InferenceFailure.invalid("Enter the Gemini API's base URL, such as \(Self.documentedBase), "
-                                           + "and the model name separately in Model ID.")
+        if let problem = Self.baseProblem(base) {
+            throw InferenceFailure.invalid(problem)
         }
         var name = model.trimmingCharacters(in: .whitespacesAndNewlines)
         if name.hasPrefix("models/") {
@@ -50,6 +48,18 @@ struct GeminiProvider: ChatProvider {
         endpoint = url
         self.model = name
         self.apiKey = apiKey
+    }
+
+    /// Why `base` is refused as a base URL, or nil: a path holding ":" or a "models" segment would change
+    /// the request's path. Save provider asks the same (`CloudProviderKind.endpointProblem`), so a base URL
+    /// it saves is never refused here at the first request.
+    static func baseProblem(_ base: URL) -> String? {
+        let path = base.path
+        guard !path.contains(":"), !path.split(separator: "/").contains("models") else {
+            return "Enter the Gemini API's base URL, such as \(documentedBase), and the model name separately in "
+                + "Model ID."
+        }
+        return nil
     }
 
     private static func isPathSegment(_ name: String) -> Bool {
@@ -122,16 +132,19 @@ struct GeminiProvider: ChatProvider {
 /// - The first candidate's text parts are the answer. Parts marked `thought` are the model's
 ///   thinking, not its answer, and are skipped; so are parts with no text.
 /// - `finishReason` `STOP` completes the answer. `MAX_TOKENS` and `CONTINUATION` mean it reached
-///   its length limit. The reasons Google gives for blocked content (`SAFETY`, `RECITATION`,
-///   `BLOCKLIST`, `PROHIBITED_CONTENT`, `SPII`, the image ones, `ESCALATION` and
-///   `PUP_LIMITED_DISABLED`) are reported as the provider declining. Any other reason is an
-///   incomplete answer.
+///   its length limit. The reasons Google gives for blocked or flagged content (`SAFETY`,
+///   `RECITATION`, `LANGUAGE`, which its reference describes as content "flagged for using an
+///   unsupported language", `BLOCKLIST`, `PROHIBITED_CONTENT`, `SPII`, the image ones, `ESCALATION`
+///   and `PUP_LIMITED_DISABLED`) are reported as the provider declining, whose text suggests
+///   rephrasing. Any other reason is an incomplete answer, `NO_IMAGE` included: the app never asks
+///   for an image.
 /// - `promptFeedback.blockReason` means the prompt was blocked and no answer comes.
 /// - The stream has no end marker: a stream that closes before a finish reason is incomplete.
 enum GeminiStream {
-    /// The finish reasons Google's reference gives for content it blocked or stopped.
+    /// The finish reasons Google's reference gives for content it blocked, flagged or stopped (checked
+    /// again on 2026-12-30 for `LANGUAGE`).
     static let declined: Set<String> = [
-        "SAFETY", "RECITATION", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII", "IMAGE_SAFETY",
+        "SAFETY", "RECITATION", "LANGUAGE", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII", "IMAGE_SAFETY",
         "IMAGE_PROHIBITED_CONTENT", "IMAGE_RECITATION", "ESCALATION", "PUP_LIMITED_DISABLED",
     ]
 

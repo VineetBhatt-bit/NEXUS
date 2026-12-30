@@ -97,6 +97,9 @@ public struct InterviewRequest: Sendable {
     /// (DATA-9). A cloud request that carries the question, here or as a rubric score's question, needs a
     /// sharing permission for each.
     public var practiceQuestionSources: Set<ContextSource> = []
+    /// Set when each reply must be new, as for "New question" (question bank): the answer cache neither
+    /// serves nor stores the reply (`InferenceEngine.usesCache`), so the same request asks the model again.
+    public var freshReply = false
     public init(question: String, mode: InterviewMode = .technical, language: String = "Python",
                 history: [InterviewTurn] = [], resume: String = "", screen: String = "",
                 image: Data? = nil, transcript: String = "", spokenQuestion: String = "",
@@ -174,15 +177,27 @@ public enum TranscriptExcerpt {
     /// this repeats until the text stops changing. A result is therefore unchanged by `prepare`
     /// with the same limit.
     public static func prepare(_ raw: String, limit: Int = byteLimit) -> String {
+        prepared(raw, limit: limit).text
+    }
+
+    /// `prepare`, and whether the whole text, redacted but not yet cut, is flagged
+    /// (`InjectionGuard.isFlagged`), so a phrase in older speech that the cut drops still adds the
+    /// note. The flag reuses the first round's redaction, so the whole text is redacted once.
+    static func prepared(_ raw: String, limit: Int = byteLimit) -> (text: String, flagged: Bool) {
         var text = raw
-        for _ in 0..<maximumRounds {
-            let next = newest(InjectionGuard.neutralised(redacted(text)), limit: limit)
+        var flagged = false
+        for round in 0..<maximumRounds {
+            let clean = redacted(text)
+            if round == 0 {
+                flagged = InjectionGuard.isFlagged(clean)
+            }
+            let next = newest(InjectionGuard.neutralised(clean), limit: limit)
             if next == text {
                 break
             }
             text = next
         }
-        return text
+        return (text, flagged)
     }
 
     /// The prompt's redaction and trimming, without clipping.
@@ -700,7 +715,8 @@ enum Prompt {
         // here lets later rounds work on at most 8,000 bytes, already redacted at the 8,000-byte
         // cut. Because the transcript shrinks last, this changes no prompt (a differential fuzz of
         // 10,800 prompts on 2026-12-02 found none); it can change only the count in a refusal.
-        let speech = carriesSpeech ? TranscriptExcerpt.prepare(request.transcript) : ""
+        let transcript = carriesSpeech ? TranscriptExcerpt.prepared(request.transcript) : (text: "", flagged: false)
+        let speech = transcript.text
         // Chat-template and role markers in the evidence are replaced (`InjectionGuard`), the transcript's
         // by `prepare`. Each value is replaced again once shortened: a cut can start a line with a role label.
         let screen = carriesScreen ? InjectionGuard.neutralised(redact(request.screen)) : ""
@@ -711,10 +727,12 @@ enum Prompt {
                           answer: InjectionGuard.neutralised(redact(turn.answer)))
         }
         // Evidence addressed to the model adds the app's fixed note, never the evidence itself. It is
-        // decided before shortening, so a phrase that shortening drops still adds the note.
+        // decided before shortening, so a phrase that shortening drops still adds the note. The transcript
+        // is already cut to its newest 8,000 bytes here, so its whole redacted text is flagged as well
+        // (`TranscriptExcerpt.prepared`), and so is the excerpt, which can hold a label the cut created.
         let evidence = [carriesSpokenQuestion ? redact(spokenQuestion) : "", speech, screen, profile, job]
             + history.flatMap { [$0.question, $0.answer] }
-        let systemPrompt = evidence.contains(where: InjectionGuard.isFlagged)
+        let systemPrompt = transcript.flagged || evidence.contains(where: InjectionGuard.isFlagged)
             ? instruction + "\n" + InjectionGuard.note
             : instruction
         let systemTokens = TokenEstimate.tokens(in: systemPrompt)

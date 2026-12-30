@@ -193,9 +193,11 @@ public actor InferenceEngine {
 
     /// Whether a reply may come from, and go into, the answer cache. A rubric score never does (M5):
     /// a reply the decoder rejected would otherwise come back unchanged each time the user scored the
-    /// same answer again, and repeated scores of one answer would not be independent.
+    /// same answer again, and repeated scores of one answer would not be independent. Nor does a request
+    /// marked `freshReply`, such as "New question": its body is the same for the same track and job
+    /// description, so the cache would return the first question on every press.
     static func usesCache(_ request: InterviewRequest, _ configuration: InferenceConfiguration) -> Bool {
-        configuration.cacheEnabled && request.scoring == nil
+        configuration.cacheEnabled && request.scoring == nil && !request.freshReply
     }
 
     /// The route label's note on earlier turns a cloud request left out, plain or fallback (DATA-8).

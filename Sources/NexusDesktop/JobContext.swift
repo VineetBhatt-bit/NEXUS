@@ -80,11 +80,15 @@ enum JobDescriptionText {
     static let explanation = "Optional. Paste the posting for the role you are preparing for. It is treated as "
         + "untrusted text: masked like the profile, cut to \(JobDescription.characterLimit.formatted()) "
         + "characters, and sent only as evidence, when you include it on the Live page or for a new Mock "
-        + "question. A cloud request needs its own sharing switch. It is kept in the encrypted vault only if you "
-        + "save it."
+        + "question. Of those characters, \(promptLimit): fewer of them in accented or non-Latin text, and less "
+        + "when a prompt must shrink to fit. A cloud request needs its own sharing switch. It is kept in the "
+        + "encrypted vault only if you save it."
 
     static let shortened = "Only the first \(JobDescription.characterLimit.formatted()) characters are used and "
-        + "saved."
+        + "saved. Of those, \(promptLimit)."
+
+    /// The prompt's own clip (`JobDescription.promptByteLimit`), which counts bytes, not characters.
+    private static let promptLimit = "a prompt carries at most \(JobDescription.promptByteLimit.formatted()) bytes"
 
     /// Whether the text being edited is saved, as the card says it under the Save button.
     static func saveState(edited: String, saved: String) -> String {

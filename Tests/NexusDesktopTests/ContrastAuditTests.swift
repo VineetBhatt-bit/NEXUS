@@ -58,9 +58,50 @@ final class StudioContrastTests: XCTestCase {
     private let heldToThreeToOne: Set<ContrastKind> = [.text, .largeText, .graphic]
 
     /// The pairs computed here: every pair under the default accent colour; otherwise those that do
-    /// not follow the accent.
+    /// not follow the accent. `leftOut` names the others, so a test that leaves them out says so with
+    /// XCTSkip instead of passing as if it had checked them.
+    static func computed(usesDefaultAccent: Bool) -> (pairs: [ContrastPair], leftOut: [String]) {
+        let all = StudioColourPairs.all
+        let pairs = all.filter { usesDefaultAccent || !$0.followsAccent }
+        let leftOut = all.filter { !usesDefaultAccent && $0.followsAccent }.map(\.name)
+        return (pairs, leftOut)
+    }
+
     private var pairs: [ContrastPair] {
-        StudioColourPairs.all.filter { ContrastAppearance.usesDefaultAccent || !$0.followsAccent }
+        Self.computed(usesDefaultAccent: ContrastAppearance.usesDefaultAccent).pairs
+    }
+
+    /// Ends a test that checked every other pair as skipped, naming the pairs this Mac's accent colour
+    /// left out, so a green run never stands for a check it did not make.
+    private func skipIfPairsWereLeftOut() throws {
+        let leftOut = Self.computed(usesDefaultAccent: ContrastAppearance.usesDefaultAccent).leftOut
+        guard leftOut.isEmpty else {
+            throw XCTSkip("Every other pair was checked. Not computed, because they follow the accent colour, "
+                          + "which is not macOS's default here: " + leftOut.joined(separator: ", ") + ".")
+        }
+    }
+
+    /// Regression (accessibility review, low): with a non-default accent colour the focus ring pairs were
+    /// filtered out and the two tests below passed without checking them. They are now named, and those
+    /// tests end as skipped.
+    func testPairsLeftOutForTheAccentColourAreNamed() {
+        let custom = Self.computed(usesDefaultAccent: false)
+        XCTAssertEqual(custom.leftOut, ["Focus ring on a card", "Focus ring on a well"])
+        XCTAssertFalse(custom.pairs.contains { $0.followsAccent })
+        let standard = Self.computed(usesDefaultAccent: true)
+        XCTAssertEqual(standard.leftOut, [])
+        XCTAssertEqual(standard.pairs.count, StudioColourPairs.all.count)
+    }
+
+    /// Regression (accessibility review, low): a colour with no sRGB form raised an exception while its
+    /// components were read, which ends the whole test run. It now fails the test that resolved it.
+    func testAColourWithNoSRGBFormFailsTheTestInsteadOfCrashing() {
+        let pattern = NSColor(patternImage: NSImage(size: NSSize(width: 2, height: 2)))
+        XCTAssertNil(pattern.usingColorSpace(.sRGB), "Control: a pattern colour has an sRGB form")
+        XCTExpectFailure("A pattern colour cannot be resolved in sRGB") {
+            let resolved = ContrastAppearance.light.resolve(pattern)
+            XCTAssertEqual(resolved.hex, "000000")
+        }
     }
 
     /// One line of the report for `pair` under `appearance`.
@@ -92,12 +133,13 @@ final class StudioContrastTests: XCTestCase {
     /// Every pair of text, large text or a needed graphic is at least 3:1, in Light and Dark. A
     /// colour under 3:1 is changed (the focus ring was); one between 3:1 and its threshold is
     /// reported for the owner, below.
-    func testNoTextOrNeededGraphicIsUnderThreeToOne() {
+    func testNoTextOrNeededGraphicIsUnderThreeToOne() throws {
         for appearance in ContrastAppearance.allCases {
             for pair in pairs where heldToThreeToOne.contains(pair.kind) {
                 XCTAssertGreaterThanOrEqual(pair.ratio(in: appearance), 3, line(pair, appearance))
             }
         }
+        try skipIfPairsWereLeftOut()
     }
 
     /// The regression test for the focus ring: drawn at full strength it reaches 3:1 against the card
@@ -126,7 +168,7 @@ final class StudioContrastTests: XCTestCase {
     /// macOS draws placeholders in the same black at half strength. Whether the edges and fills of
     /// fields and buttons need 3:1 depends on whether anything else shows where the control is
     /// (WCAG 1.4.11), which is the owner's judgement too.
-    func testThePairsUnderTheirThresholdAreTheReportedOnes() {
+    func testThePairsUnderTheirThresholdAreTheReportedOnes() throws {
         var report: [String] = []
         var under: [String] = []
         for appearance in ContrastAppearance.allCases {
@@ -149,5 +191,6 @@ final class StudioContrastTests: XCTestCase {
             "Dark: Field or button edge on a card",
             "Dark: Field or button fill on a card",
         ], report.joined(separator: "\n"))
+        try skipIfPairsWereLeftOut()
     }
 }

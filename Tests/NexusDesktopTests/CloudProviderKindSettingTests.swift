@@ -5,7 +5,8 @@
 // vault, an in-memory API key store and a private UserDefaults suite (see TestDoubles.swift). Nothing
 // reaches a model, the network or the Keychain.
 import Foundation
-import NexusIntelligence
+// For `CloudProviders.make`, the provider's own refusal.
+@testable import NexusIntelligence
 import XCTest
 @testable import NexusDesktop
 
@@ -68,6 +69,42 @@ final class CloudProviderKindSettingTests: WorkspaceTestCase {
         }
         XCTAssertNil(defaults.object(forKey: kindKey))
         XCTAssertTrue(keyStore.saved.isEmpty, "A key was stored for a refused endpoint")
+    }
+
+    /// Regression (native-providers review, low): Save provider accepted a Gemini base URL that the provider
+    /// refuses at the first request, a path with ":" or a "models" segment, and said "Saved". Both now ask
+    /// one check (`CloudProviderKind.endpointProblem`), so the refusal comes at save, with the same words.
+    func testAGeminiBaseURLTheProviderRefusesIsNotSaved() async throws {
+        let workspace = makeWorkspace()
+        workspace.config.chooseCloudProvider(.gemini)
+        workspace.config.cloudModel = "gemini-fixture"
+        let refused = ["https://generativelanguage.googleapis.com/v1beta/models/gemini-fixture",
+                       "https://generativelanguage.googleapis.com/v1beta/models",
+                       "https://generativelanguage.googleapis.com/v1beta/x:streamGenerateContent"]
+        for endpoint in refused {
+            workspace.config.cloudEndpoint = endpoint
+            let url = try XCTUnwrap(URL(string: endpoint))
+            let message = try XCTUnwrap(CloudProviderKind.gemini.endpointProblem(url), endpoint)
+            XCTAssertThrowsError(try CloudProviders.make(.gemini, endpoint: url, model: "gemini-fixture", apiKey: ""),
+                                 "Control: the provider refuses \(endpoint)") { error in
+                guard case .invalid(let text)? = error as? InferenceFailure else {
+                    return XCTFail("Not the base URL refusal: \(error)")
+                }
+                XCTAssertEqual(text, message)
+            }
+            await workspace.saveProvider(key: "fake-key", changeKey: true)
+            XCTAssertEqual(workspace.message, message, endpoint)
+        }
+        XCTAssertNil(defaults.object(forKey: endpointKey), "A refused base URL was saved")
+        XCTAssertTrue(keyStore.saved.isEmpty, "A key was stored for a refused base URL")
+
+        // Control: the documented base URL is saved, and other kinds keep their paths.
+        workspace.config.cloudEndpoint = "https://generativelanguage.googleapis.com/v1beta"
+        await workspace.saveProvider(key: "", changeKey: false)
+        XCTAssertEqual(workspace.message, "Saved provider settings.")
+        let messages = try XCTUnwrap(URL(string: "https://example.com/v1/models/x:chat"))
+        XCTAssertNil(CloudProviderKind.anthropic.endpointProblem(messages))
+        XCTAssertNil(CloudProviderKind.openAICompatible.endpointProblem(messages))
     }
 
     func testChoosingAnotherKindWithdrawsConsentAndStopsARunningCloudAnswer() async throws {

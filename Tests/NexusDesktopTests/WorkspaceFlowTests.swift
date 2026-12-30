@@ -236,7 +236,8 @@ final class WorkspaceFlowTests: WorkspaceTestCase {
         await run?.value
         XCTAssertTrue(workspace.history.isEmpty, "Deleted history came back: \(workspace.history.map(\.question))")
         XCTAssertEqual(workspace.message,
-                       "Saved answers and profile deleted from this Mac, and their encryption key destroyed.")
+                       "Saved answers, the profile and the job description deleted from this Mac, and their "
+                       + "encryption key destroyed.")
     }
 
     func testRefreshAfterTheRunWasReplacedIsNotShown() async throws {
@@ -348,7 +349,8 @@ final class WorkspaceFlowTests: WorkspaceTestCase {
         await gate.release()
         await deleting.value
         XCTAssertEqual(workspace.message,
-                       "Saved answers and profile deleted from this Mac, and their encryption key destroyed.",
+                       "Saved answers, the profile and the job description deleted from this Mac, and their "
+                       + "encryption key destroyed.",
                        "A storage error replaced the erase's message")
     }
 

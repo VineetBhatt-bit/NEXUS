@@ -19,8 +19,9 @@ final class DeleteEverythingTests: WorkspaceTestCase {
     private let earlierEndpoint = "https://other.example.org/v1/chat/completions"
     /// Assembled, so that secret scanners do not flag it.
     private let fakeKey = "sk-" + "test-" + "not-a-real-key-"
-    private let success = "Everything was deleted from this Mac: saved answers, the profile and their encryption "
-        + "key, every stored API key, and the provider and inference settings."
+    /// Names the job description too (job-context review, low: the erase status lines left it out).
+    private let success = "Everything was deleted from this Mac: saved answers, the profile, the job description "
+        + "and their encryption key, every stored API key, and the provider and inference settings."
 
     /// A workspace with something in every place "Delete everything" clears: saved history and a
     /// profile, API keys for two endpoints, saved provider settings, chosen local settings, cloud
@@ -265,8 +266,8 @@ final class DeleteEverythingTests: WorkspaceTestCase {
         XCTAssertEqual(storedProviderSettings(), [])
         XCTAssertEqual(workspace.message,
                        "Not everything was deleted. Stored API keys: Keychain access failed (-25293). Done: saved "
-                       + "answers, the profile and their encryption key were deleted; the provider and inference "
-                       + "settings were reset. Choose Delete everything again to retry.")
+                       + "answers, the profile, the job description and their encryption key were deleted; the "
+                       + "provider and inference settings were reset. Choose Delete everything again to retry.")
 
         // Choosing it again finishes the job.
         keyStore.deleteAllFailure = nil
@@ -287,9 +288,9 @@ final class DeleteEverythingTests: WorkspaceTestCase {
         assertSettingsAreTheDefaults(workspace.config)
         XCTAssertEqual(storedProviderSettings(), [])
         XCTAssertEqual(workspace.message,
-                       "Not everything was deleted. Saved answers and profile: Keychain access failed (-25308). "
-                       + "Done: every stored API key was deleted; the provider and inference settings were reset. "
-                       + "Choose Delete everything again to retry.")
+                       "Not everything was deleted. Saved answers, profile and job description: Keychain access "
+                       + "failed (-25308). Done: every stored API key was deleted; the provider and inference "
+                       + "settings were reset. Choose Delete everything again to retry.")
 
         service.eraseFailure = nil
         await workspace.requestDeleteEverything()?.value
@@ -311,7 +312,8 @@ final class DeleteEverythingTests: WorkspaceTestCase {
         XCTAssertEqual(workspace.profile, "")
         assertSettingsAreTheDefaults(workspace.config)
         XCTAssertEqual(workspace.message,
-                       "Not everything was deleted. Saved answers and profile: " + incomplete.localizedDescription
+                       "Not everything was deleted. Saved answers, profile and job description: "
+                       + incomplete.localizedDescription
                        + " Stored API keys: Keychain access failed (-25293). Done: the provider and inference "
                        + "settings were reset. Choose Delete everything again to retry.")
     }

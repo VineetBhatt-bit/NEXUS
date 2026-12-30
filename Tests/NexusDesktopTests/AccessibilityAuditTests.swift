@@ -538,6 +538,23 @@ final class PageAccessibilityAuditTests: WorkspaceTestCase {
         }
     }
 
+    /// Regression (accessibility review, low): the Endpoint and API key fields are named by the label
+    /// beside them, which replaced the placeholder they show as their name, so Voice Control did not
+    /// find a field by its placeholder's words. Each now also answers to its placeholder (WCAG 2.5.3).
+    func testTheAPIFieldsAnswerToTheirPlaceholders() throws {
+        let studio = workspace()
+        studio.page = .api
+        let window = AccessibilityTree.host(StudioWindow().environmentObject(studio), size: studioSize, in: self)
+        XCTAssertTrue(AccessibilityTree.press("Update Keychain credential", in: window))
+        for name in ["Endpoint", "API key"] {
+            let field = try XCTUnwrap(AccessibilityTree.field(name, in: window), "No \(name) field")
+            XCTAssertFalse(field.placeholder.isEmpty, "Control: the \(name) field shows a placeholder")
+            XCTAssertTrue(field.inputLabels.contains(field.placeholder),
+                          "\(name): input labels \(field.inputLabels) lack \(field.placeholder)")
+            XCTAssertTrue(field.inputLabels.contains(name), "\(name): input labels \(field.inputLabels)")
+        }
+    }
+
     func testThePrivacyPageWithAMissingVaultKeyHasNoFinding() async throws {
         try await seedVaultAndLoseTheKey()
         let studio = workspace()

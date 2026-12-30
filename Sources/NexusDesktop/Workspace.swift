@@ -132,7 +132,10 @@ final class Workspace: ObservableObject {
         captureService: (any CaptureService)? = nil,
         defaults: UserDefaults = .standard,
         confirmExit: @escaping @MainActor (SessionExit) -> Bool = SessionExitAlert.ask,
-        confirmDeleteEverything: @escaping @MainActor () -> Bool = DeleteEverythingAlert.ask
+        confirmDeleteEverything: @escaping @MainActor () -> Bool = DeleteEverythingAlert.ask,
+        verifierCheck: @escaping @Sendable () async -> VerifierAvailability.Status = {
+            await VerifierAvailability.check()
+        }
     ) {
         self.confirmExit = confirmExit
         self.confirmDeleteEverything = confirmDeleteEverything
@@ -153,7 +156,9 @@ final class Workspace: ObservableObject {
         self.provider = ProviderSettings(engine: engine, keys: keyStore, defaults: defaults, report: { relay.send($0) },
                                          modelCheck: modelCheck)
         self.engine = engine
-        self.connections = ConnectionHealth(probes: ConnectionProbes(engine: engine, keys: keyStore))
+        // The verifier's check is injected so a test never reaches the real VM.
+        self.connections = ConnectionHealth(probes: ConnectionProbes(engine: engine, keys: keyStore,
+                                                                     verifier: verifierCheck))
         relay.target = self
         saved.objectWillChange
             .sink { [weak self] _ in self?.objectWillChange.send() }
@@ -325,7 +330,8 @@ final class Workspace: ObservableObject {
             case .erased:
                 message = keyWasMissing
                     ? "Unreadable saved data deleted."
-                    : "Saved answers and profile deleted from this Mac, and their encryption key destroyed."
+                    : "Saved answers, the profile and the job description deleted from this Mac, and their "
+                        + "encryption key destroyed."
             case .keptBecauseKeyFound:
                 message = "The encryption key was found, so saved history is readable again. Nothing was deleted."
             }
@@ -356,6 +362,8 @@ final class Workspace: ObservableObject {
         deletingEverything = true
         end()
         provider.resetToDefaults()
+        // The stored API keys are about to go, so a connection report is no longer current.
+        connections.forget()
         return Task {
             await self.deleteStoredData()
             self.deletingEverything = false
@@ -386,6 +394,10 @@ final class Workspace: ObservableObject {
             return
         }
         await provider.saveProvider(key: key, changeKey: changeKey)
+        // A saved or removed key changes the connection report's cloud line, which its inputs cannot see.
+        if changeKey {
+            connections.forget()
+        }
     }
 
     // MARK: Answering

@@ -49,7 +49,7 @@ The app's code writes nothing else. Its network connections keep no cache, cooki
 ### 1. Erase saved data in the app
 
 1. Open NEXUS AI. In **Privacy**, untick **Save completed answers in encrypted history**. "Delete everything" keeps that choice, and while it is ticked, the next launch creates a new, empty vault and a new key. This is read from the code (`Workspace.bootstrap`) and has not been seen on screen.
-2. Click **Delete everything…**, read the question, and click **Delete everything**. It ends the session, returns the provider and inference settings to their defaults, deletes every API key NEXUS AI stored in your login keychain, for any endpoint, and deletes the saved answers, the profile and their encryption key.
+2. Click **Delete everything…**, read the question, and click **Delete everything**. It ends the session, returns the provider and inference settings to their defaults, deletes every API key NEXUS AI stored in your login keychain, for any endpoint, and deletes the saved answers, the profile, the job description and their encryption key.
 3. Read the message at the bottom of the page. "Everything was deleted from this Mac: …" means every step worked. If it starts "Not everything was deleted.", it names the step that failed: choose **Delete everything…** again, or finish with part 2.
 4. Quit NEXUS AI (Command-Q), and do not open it again.
 

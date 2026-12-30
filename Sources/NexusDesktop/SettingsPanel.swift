@@ -196,6 +196,8 @@ struct SettingsPanel: View {
                         .modifier(WellFieldStyle())
                         // The field's name beside it; a placeholder is not a name for assistive apps.
                         .accessibilityLabel("Endpoint")
+                        // Voice Control also answers to the placeholder the field shows (WCAG 2.5.3).
+                        .accessibilityInputLabels([Text("Endpoint"), Text("Full HTTPS endpoint")])
                         .onChange(of: studio.config.cloudEndpoint) { _, _ in
                             studio.config.cloudConsent = false
                             studio.config.cloudContext = []
@@ -227,6 +229,7 @@ struct SettingsPanel: View {
                         SecureField("API key (leave empty to remove)", text: $key)
                             .modifier(WellFieldStyle())
                             .accessibilityLabel("API key")
+                            .accessibilityInputLabels([Text("API key"), Text("API key (leave empty to remove)")])
                     }
                 }
                 Button("Save provider") {

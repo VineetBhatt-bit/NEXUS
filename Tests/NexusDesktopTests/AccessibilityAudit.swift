@@ -273,6 +273,30 @@ enum AccessibilityTree {
 
     // MARK: Reading nodes
 
+    /// The first interactive element named `label`, with its placeholder and the input labels Voice
+    /// Control matches (`AXPlaceholderValue`, `AXUserInputLabels`), or nil when there is none.
+    static func field(_ label: String, in window: NSWindow) -> (placeholder: String, inputLabels: [String])? {
+        let match = nodes(in: window).first {
+            AccessibilityAuditRules.interactiveRoles.contains(role(of: $0)) && name(of: $0) == label
+        }
+        guard let match else {
+            return nil
+        }
+        var placeholder = string("accessibilityPlaceholderValue", of: match)
+        if placeholder.isEmpty {
+            placeholder = attribute("AXPlaceholderValue", of: match) as? String ?? ""
+        }
+        let selector = NSSelectorFromString("accessibilityUserInputLabels")
+        var labels: [String] = []
+        if match.responds(to: selector), let value = match.perform(selector)?.takeUnretainedValue() {
+            labels = value as? [String] ?? []
+        }
+        if labels.isEmpty {
+            labels = attribute("AXUserInputLabels", of: match) as? [String] ?? []
+        }
+        return (placeholder, labels)
+    }
+
     /// The window's elements in tree order: its content and its toolbar. The sidebar's outline,
     /// whose rows are not drawn offscreen, scroll bars and the window's own title-bar buttons, which
     /// macOS draws, are skipped.

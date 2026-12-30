@@ -290,8 +290,8 @@ final class AnswerSession: ObservableObject {
     }
 
     /// Stops the running answer when it could still reach a cloud provider and `settings` no longer
-    /// allow what it started with: Local inference, cloud consent off, another endpoint, or a
-    /// context source no longer shared (CRIT-1). A changed model does not stop it, and a
+    /// allow what it started with: Local inference, cloud consent off, another endpoint or provider
+    /// kind, or a context source no longer shared (CRIT-1). A changed model does not stop it, and a
     /// completed answer is never stopped.
     func stopIfCloudNoLongerAllowed(by settings: InferenceConfiguration) {
         guard busy, let started = cloudBound else {
@@ -303,6 +303,9 @@ final class AnswerSession: ObservableObject {
             stop(because: "cloud processing was turned off")
         } else if settings.cloudEndpoint != started.cloudEndpoint {
             stop(because: "the cloud endpoint changed")
+        } else if settings.cloudProvider != started.cloudProvider {
+            // The page withdraws consent when the kind changes, but any other change must stop it too.
+            stop(because: "the cloud provider changed")
         } else if !started.cloudContext.isSubset(of: settings.cloudContext) {
             stop(because: "a cloud sharing switch was turned off")
         }

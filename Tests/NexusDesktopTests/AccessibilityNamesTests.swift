@@ -50,8 +50,29 @@ final class AccessibilityNamesTests: XCTestCase {
         XCTAssertTrue(AccessibilityNames.testCaseField("Expected output", number: 1).hasPrefix("Expected output"))
         XCTAssertTrue(AccessibilityNames.removeTestCase(number: 1).hasPrefix("Remove test case"))
         let row = AccessibilityNames.savedAnswerRow(question: "Q", date: first, mode: "HR")
-        XCTAssertTrue(row.contains(first.formatted(date: .abbreviated, time: .shortened)),
+        XCTAssertTrue(row.contains(AccessibilityNames.shownTime(first)),
                       "The row's name lost the time it shows: \(row)")
+    }
+
+    /// Regression (accessibility review, medium): the row's name held the time to the second, "10:15:05 AM",
+    /// which does not contain the "10:15 AM" the row shows with a 12-hour clock, so Voice Control could not
+    /// match the row by its words. It passed only on a Mac set to a 24-hour clock, where the shown time is a
+    /// prefix of the precise one. Fixed locales, so the result does not depend on this Mac's clock setting.
+    func testTheRowsNameHoldsTheShownTimeWithA12Or24HourClock() {
+        for identifier in ["en_US", "en_GB", "en_IN"] {
+            let locale = Locale(identifier: identifier)
+            let shown = AccessibilityNames.shownTime(first, locale: locale)
+            let rows = [first, second].map {
+                AccessibilityNames.savedAnswerRow(question: "What is a heap?", date: $0, mode: "HR", locale: locale)
+            }
+            XCTAssertTrue(rows[0].contains(shown), "\(identifier): \(rows[0]) lacks \(shown)")
+            XCTAssertEqual(shown, AccessibilityNames.shownTime(second, locale: locale), "Control: one minute")
+            XCTAssertNotEqual(rows[0], rows[1], "\(identifier): two answers in one minute share a name")
+            XCTAssertTrue(rows[0].hasSuffix(" and 5 seconds, HR"), rows[0])
+        }
+        let twelveHour = AccessibilityNames.shownTime(first, locale: Locale(identifier: "en_US"))
+        XCTAssertTrue(twelveHour.contains("AM") || twelveHour.contains("PM"),
+                      "Control: a 12-hour clock: \(twelveHour)")
     }
 
     func testOnlyARepeatedQuestionGetsItsReviewNumber() {

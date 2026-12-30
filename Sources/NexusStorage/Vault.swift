@@ -393,6 +393,7 @@ public actor Vault {
         guard unreadable == 0 else { throw StorageError.invalidRecord }
         return String(decoding: bodies.first ?? Data(), as: UTF8.self)
     }
+
     /// The saved job description's record id. Like the profile's, it is not a saved answer: it is not listed
     /// with them and does not expire.
     static let jobDescriptionID = "jobDescription"

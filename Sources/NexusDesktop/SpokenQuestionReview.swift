@@ -20,6 +20,11 @@ struct SpokenQuestionReview: Equatable {
     private(set) var selected: Set<TranscriptLine.ID>
     /// The question the user can edit. It is sent redacted, as `sentQuestion`. It is redacted on
     /// its own, so a mask that depends on the neighbouring line applies to the excerpt only.
+    ///
+    /// The suggestion taken from a heard line has its chat-template and role markers replaced, as the
+    /// excerpt has (`InjectionGuard`), so the editor shows exactly what is sent and a marker heard on
+    /// system audio never goes out raw. What the user types is their request, like a typed question,
+    /// and is sent as typed.
     var question: String {
         didSet {
             answeredAt = nil
@@ -50,7 +55,7 @@ struct SpokenQuestionReview: Equatable {
         self.frozenAt = frozenAt
         self.anchor = line
         selected = Self.defaultSelection(anchor: line, in: spoken)
-        question = TranscriptExcerpt.redacted(spoken.first { $0.id == line }?.text ?? "")
+        question = Self.suggestion(spoken.first { $0.id == line }?.text ?? "")
         refresh()
     }
 
@@ -112,8 +117,14 @@ struct SpokenQuestionReview: Equatable {
         }
         anchor = id
         selected.insert(id)
-        question = TranscriptExcerpt.redacted(line.text)
+        question = Self.suggestion(line.text)
         refresh()
+    }
+
+    /// The question suggested from a heard line: redacted, then its markers replaced. Redaction runs
+    /// first, so a placeholder never uncovers part of a masked secret.
+    static func suggestion(_ heard: String) -> String {
+        InjectionGuard.neutralised(TranscriptExcerpt.redacted(heard))
     }
 
     /// Records that an answer arrived to a request that sent `sentQuestion` and `excerpt`, so the

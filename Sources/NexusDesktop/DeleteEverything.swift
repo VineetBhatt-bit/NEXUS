@@ -63,15 +63,15 @@ struct DeleteEverythingResult: Equatable {
 
     var message: String {
         if savedData == nil && apiKeys == nil {
-            return "Everything was deleted from this Mac: saved answers, the profile and their encryption key, "
-                + "every stored API key, and the provider and inference settings."
+            return "Everything was deleted from this Mac: saved answers, the profile, the job description and "
+                + "their encryption key, every stored API key, and the provider and inference settings."
         }
         var failed: [String] = []
         var done: [String] = []
         if let savedData {
-            failed.append("Saved answers and profile: " + savedData)
+            failed.append("Saved answers, profile and job description: " + savedData)
         } else {
-            done.append("saved answers, the profile and their encryption key were deleted")
+            done.append("saved answers, the profile, the job description and their encryption key were deleted")
         }
         if let apiKeys {
             failed.append("Stored API keys: " + apiKeys)

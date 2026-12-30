@@ -27,7 +27,8 @@ struct ConnectionLine: Equatable, Identifiable {
 }
 
 /// The settings a check's lines depend on. A report is shown only while they are unchanged, so a
-/// new port, preferred model or provider never shows an older result.
+/// new port, preferred model or provider never shows an older result. Whether an API key is saved is
+/// not a setting: saving or removing one forgets the report instead (`ConnectionHealth.forget`).
 struct ConnectionCheckInputs: Equatable {
     let ollama: OllamaEndpoint
     let preferredModel: String
@@ -257,6 +258,8 @@ final class ConnectionHealth: ObservableObject {
     @Published private(set) var report: ConnectionHealthReport?
     @Published private(set) var checking = false
     private let probes: ConnectionProbes
+    /// Counts `forget` calls, so a check that was running when one came drops its result.
+    private var generation = 0
 
     init(probes: ConnectionProbes) {
         self.probes = probes
@@ -270,6 +273,14 @@ final class ConnectionHealth: ObservableObject {
         return report
     }
 
+    /// Forgets the last report, and the result of a check still running. Called when an API key is saved
+    /// or removed, which the report's inputs cannot show: a report that said "No API key is saved", or
+    /// that the key was there, would otherwise still be shown as current.
+    func forget() {
+        generation += 1
+        report = nil
+    }
+
     /// Check every connection with `config`'s settings. Only the button calls this; does nothing
     /// while a check runs. The three probes run at the same time.
     func check(_ config: InferenceConfiguration) async {
@@ -280,6 +291,7 @@ final class ConnectionHealth: ObservableObject {
         defer {
             checking = false
         }
+        let started = generation
         let inputs = ConnectionCheckInputs(config)
         let probes = self.probes
         async let inventory = Self.inventory(probes, endpoint: inputs.ollama)
@@ -287,6 +299,9 @@ final class ConnectionHealth: ObservableObject {
         async let verifier = probes.verifier()
         let lines = await ConnectionEvaluation.lines(inputs: inputs, inventory: inventory, key: key,
                                                      verifier: verifier)
+        guard generation == started else {
+            return
+        }
         report = ConnectionHealthReport(inputs: inputs, lines: lines, checkedAt: Date())
     }
 

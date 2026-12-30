@@ -11,6 +11,7 @@
 // filled from these numbers.
 import AppKit
 import SwiftUI
+import XCTest
 @testable import NexusDesktop
 
 /// An sRGB colour with alpha, each component from 0 to 1, gamma-encoded as sRGB stores it.
@@ -77,11 +78,16 @@ enum ContrastAppearance: String, CaseIterable {
         NSAppearance(named: self == .light ? .aqua : .darkAqua) ?? NSAppearance.currentDrawing()
     }
 
-    /// `colour` resolved in sRGB under this appearance.
+    /// `colour` resolved in sRGB under this appearance. A colour with no sRGB form, such as a pattern,
+    /// fails the running test and resolves as black: reading its components would raise an exception
+    /// and end the whole test run instead.
     func resolve(_ colour: NSColor) -> SRGBColour {
         var resolved = SRGBColour(red: 0, green: 0, blue: 0)
         appearance.performAsCurrentDrawingAppearance {
-            let srgb = colour.usingColorSpace(.sRGB) ?? colour
+            guard let srgb = colour.usingColorSpace(.sRGB) else {
+                XCTFail("\(colour) has no sRGB form under \(rawValue), so its contrast cannot be computed")
+                return
+            }
             resolved = SRGBColour(red: Double(srgb.redComponent), green: Double(srgb.greenComponent),
                                   blue: Double(srgb.blueComponent), alpha: Double(srgb.alphaComponent))
         }

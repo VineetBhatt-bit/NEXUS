@@ -229,8 +229,16 @@ final class NativeStreamTests: XCTestCase {
         XCTAssertNil(read(unspecified + Self.chunk("Fine.", finish: "STOP"), .gemini).error)
     }
 
+    /// Regression (native-providers review, low): `LANGUAGE`, content Google flagged for an unsupported
+    /// language, read as an incomplete answer instead of the provider declining, whose text says to rephrase.
+    func testGeminiLanguageFinishReasonIsARefusal() {
+        assertFailure(read(Self.chunk("Part", finish: "LANGUAGE"), .gemini), .cloudRefused, text: "Part")
+        assertFailure(read(Self.chunk("Part", finish: "NO_IMAGE"), .gemini), .incomplete, text: "Part")
+    }
+
     func testAnyOtherGeminiFinishReasonIsAnIncompleteAnswer() {
-        for reason in ["OTHER", "LANGUAGE", "MALFORMED_FUNCTION_CALL", "UNEXPECTED_TOOL_CALL", "A_REASON_ADDED_LATER"] {
+        let others = ["OTHER", "NO_IMAGE", "MALFORMED_FUNCTION_CALL", "UNEXPECTED_TOOL_CALL", "A_REASON_ADDED_LATER"]
+        for reason in others {
             assertFailure(read(Self.chunk("Part", finish: reason), .gemini), .incomplete, text: "Part")
         }
         XCTAssertFalse(read(Self.chunk("Part", finish: "FINISH_REASON_UNSPECIFIED"), .gemini).finished)

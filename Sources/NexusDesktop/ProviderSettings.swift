@@ -264,12 +264,17 @@ final class ProviderSettings: ObservableObject {
 
     /// Remember the cloud endpoint and model, and change the stored API key when asked.
     /// Only a full HTTPS endpoint with a path, and no credentials, query or fragment, is
-    /// accepted. Saving never turns cloud processing on.
+    /// accepted, and only one the provider kind itself accepts. Saving never turns cloud processing on.
     func saveProvider(key: String, changeKey: Bool) async {
         let endpoint = config.cloudEndpoint.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let url = URL(string: endpoint), url.scheme == "https", url.host != nil, url.user == nil,
               url.password == nil, url.query == nil, url.fragment == nil, url.path.count > 1 else {
             report("Enter the full HTTPS \(config.cloudProvider.endpointDescription).")
+            return
+        }
+        // The kind's own rule, as its provider applies it (a Gemini base URL holds no model path).
+        if let problem = config.cloudProvider.endpointProblem(url) {
+            report(problem)
             return
         }
         do {

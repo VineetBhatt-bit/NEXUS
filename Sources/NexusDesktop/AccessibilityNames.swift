@@ -36,9 +36,20 @@ enum AccessibilityNames {
         date.formatted(date: .abbreviated, time: .standard)
     }
 
-    /// A saved answer's row in Session history: its question, when it was saved and its mode.
-    static func savedAnswerRow(question: String, date: Date, mode: String) -> String {
-        question + ", " + savedTime(date) + ", " + mode
+    /// When a saved answer was saved, as its Session history row shows it: to the minute.
+    static func shownTime(_ date: Date, locale: Locale = .autoupdatingCurrent) -> String {
+        date.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened, locale: locale))
+    }
+
+    /// A saved answer's row in Session history: its question, the time the row shows, the second, and its
+    /// mode, such as "What is a heap?, Dec 30, 2026 at 10:15 AM and 5 seconds, Technical". The shown time
+    /// is kept whole, so the name holds the row's words in any clock (WCAG 2.5.3): with a 12-hour clock,
+    /// "10:15 AM" is not part of "10:15:05 AM". The second tells two answers saved in one minute apart.
+    static func savedAnswerRow(question: String, date: Date, mode: String,
+                               locale: Locale = .autoupdatingCurrent) -> String {
+        let second = Calendar.current.component(.second, from: date)
+        let seconds = second == 1 ? "1 second" : "\(second) seconds"
+        return question + ", " + shownTime(date, locale: locale) + " and " + seconds + ", " + mode
     }
 
     /// The button that deletes one saved answer.

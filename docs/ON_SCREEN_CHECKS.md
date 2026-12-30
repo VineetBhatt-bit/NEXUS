@@ -1146,7 +1146,7 @@ Result: ☐ pass ☐ fail. What you saw:
 
 ## Part 9: "Delete everything" (STO-8)
 
-"Delete everything…" on the Privacy page asks first. Then it deletes the saved answers, the profile and their encryption key, deletes every API key the app stored in the login keychain, and returns the provider and inference settings to their defaults (`c00c202`). This part was written on 2026-12-30 against `e275f92`, and every string it quotes from the app was checked against that code. The name "Delete everything", the question's words and the styling of its confirm button are provisional until the owner approves them (milestone M3). A pass records what the app does, not that approval.
+"Delete everything…" on the Privacy page asks first. Then it deletes the saved answers, the profile, the job description and their encryption key, deletes every API key the app stored in the login keychain, and returns the provider and inference settings to their defaults (`c00c202`). This part was written on 2026-12-30 against `e275f92`, and every string it quotes from the app was checked against that code; the quotes that name the job description were updated on 2026-12-30 after the job-context review. The name "Delete everything", the question's words and the styling of its confirm button are provisional until the owner approves them (milestone M3). A pass records what the app does, not that approval.
 
 Use a bundle built from `c00c202` or later; its `Contents/Resources/SOURCE.txt` names the commit. This part deletes data, so do it in a temporary standard account, never in your own: in your own account it would delete your saved history, your profile and any stored API key. It needs no model, and takes about 30 minutes.
 
@@ -1191,7 +1191,7 @@ Expected:
   - `defaults read` lists, among others, `endpoint`, `cloudModel`, `localContextTokens = 32768`, `localOutputTokens = 8192`, `saveHistory = 1`, `retention = 30` and `hasVault = 1`. Keys that macOS adds, starting "NS", may appear too.
 - Step 10: a separate dialog with a warning icon appears.
   - Title: "Delete everything NEXUS AI stored on this Mac?"
-  - Text: "This permanently deletes saved answers, the profile and their encryption key; every API key NEXUS AI stored in your login keychain, for any endpoint; and the provider and inference settings. Settings return to their defaults: Local inference, automatic model choice, the default context window and answer length, no cloud endpoint or model, and cloud processing off. This cannot be undone, and it also ends the current session. Ollama's models, the app itself, and whether and for how long answers are saved are kept. Time Machine backups or snapshots made earlier may still hold copies of the history and of your login keychain."
+  - Text: "This permanently deletes saved answers, the profile, the job description and their encryption key; every API key NEXUS AI stored in your login keychain, for any endpoint; and the provider and inference settings. Settings return to their defaults: Local inference, automatic model choice, the default context window and answer length, no cloud endpoint or model, and cloud processing off. This cannot be undone, and it also ends the current session. Ollama's models, the app itself, and whether and for how long answers are saved are kept. Time Machine backups or snapshots made earlier may still hold copies of the history and of your login keychain."
   - Buttons: "Delete everything" and "Cancel". Neither is drawn as the default, so Return does nothing and the dialog stays.
   - While it shows, the rest of the app does not respond: the question is app-modal.
 - Steps 11 and 12: the dialog closes and nothing changes. The question is still in the box, and the message at the bottom does not change. "API configuration" still shows the endpoint and "test-model", and "Models" still shows "32,768 tokens" and "Up to 8,192 tokens".
@@ -1218,7 +1218,7 @@ Steps:
 Expected:
 
 - Step 1: the dialog closes and the deletion runs. While it runs, "Delete everything…" is greyed out, a click on it does nothing, and no second dialog appears. The deletion should take well under a second, so you may not see the greyed-out button; record what you saw. The mocked test `testChoosingItAgainWhileItRunsAsksNothingAndDeletesOnce` covers the refusal.
-- Step 2: "Everything was deleted from this Mac: saved answers, the profile and their encryption key, every stored API key, and the provider and inference settings." If it starts "Not everything was deleted.", copy it in full: it names the step that failed and ends "Choose Delete everything again to retry."
+- Step 2: "Everything was deleted from this Mac: saved answers, the profile, the job description and their encryption key, every stored API key, and the provider and inference settings." If it starts "Not everything was deleted.", copy it in full: it names the step that failed and ends "Choose Delete everything again to retry."
 - Step 3:
   - Privacy: "Save completed answers in encrypted history" is still ticked, and "Keep history for" still reads "30 days". The question said these are kept.
   - Knowledge base: the "Profile" box is empty.
@@ -1264,7 +1264,7 @@ Expected:
 - Step 5: VoiceOver reads the title, the whole text and both buttons by name. Record whether it says that the dialog is a warning.
 - Step 6: Tab moves the focus ring between "Delete everything" and "Cancel". Space on "Delete everything" deletes, as in STO-8.2, and the message is the one of STO-8.2 step 2.
 - Step 7: VoiceOver reads the message. The code makes no announcement, so record whether VoiceOver read the message before you moved to it.
-- Step 8: the dialog is titled "Delete all local sessions and profile?", with "Delete saved data" and "Cancel". Nothing in the code chooses a default button for it, so record whether a button is drawn as the default, and whether Return closed the dialog. If Return deleted, the message reads "Saved answers and profile deleted from this Mac, and their encryption key destroyed.". Record that as a finding: in an account with saved history, Return would delete it.
+- Step 8: the dialog is titled "Delete all local sessions and profile?", with "Delete saved data" and "Cancel". Nothing in the code chooses a default button for it, so record whether a button is drawn as the default, and whether Return closed the dialog. If Return deleted, the message reads "Saved answers, the profile and the job description deleted from this Mac, and their encryption key destroyed.". Record that as a finding: in an account with saved history, Return would delete it.
 - VoiceOver's own words, such as "button", "dimmed" and "dialog", are macOS's.
 
 Result: ☐ pass ☐ fail. What you saw:
@@ -1472,7 +1472,7 @@ Steps:
 Expected:
 
 - Steps 1 and 2: Tab reaches both buttons, in that order, and each shows a focus ring. Record any that does not.
-- The first dialog is titled "Delete all local sessions and profile?", with the buttons "Delete saved data" and "Cancel". Its text is "Saved answers, the profile and their encryption key are permanently deleted from this Mac. Time Machine backups or snapshots made earlier may still hold copies of the history and of your login keychain; delete those too if they must not be recoverable. This also ends the current session. Saved API credentials are managed in API configuration." When saved history cannot be read, the text is instead "The unreadable history will be permanently deleted from this Mac. Restoring the Keychain item afterwards will not recover it. This also ends the current session." Record which button, if any, is drawn as the default.
+- The first dialog is titled "Delete all local sessions and profile?", with the buttons "Delete saved data" and "Cancel". Its text is "Saved answers, the profile, the job description and their encryption key are permanently deleted from this Mac. Time Machine backups or snapshots made earlier may still hold copies of the history and of your login keychain; delete those too if they must not be recoverable. This also ends the current session. Saved API credentials are managed in API configuration." When saved history cannot be read, the text is instead "The unreadable history will be permanently deleted from this Mac. Restoring the Keychain item afterwards will not recover it. This also ends the current session." Record which button, if any, is drawn as the default.
 - The second dialog is the one in STO-8.1 step 10, and Tab moves between its buttons.
 - Escape closes each dialog and changes nothing: no "Session ended." message appears.
 - Step 3: VoiceOver reads each button's full name, and, after a pause on "Delete everything…", its help: "After asking, also deletes every stored API key and resets the provider and inference settings." In each dialog it reads the title, the text and both buttons.

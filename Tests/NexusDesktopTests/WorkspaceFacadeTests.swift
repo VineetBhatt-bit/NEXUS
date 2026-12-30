@@ -261,7 +261,8 @@ final class WorkspaceFacadeTests: WorkspaceTestCase {
         await workspace.erase()
         XCTAssertFalse(workspace.confirmingEnd, "The End dialog outlived the session it asked about")
         XCTAssertEqual(workspace.message,
-                       "Saved answers and profile deleted from this Mac, and their encryption key destroyed.")
+                       "Saved answers, the profile and the job description deleted from this Mac, and their "
+                       + "encryption key destroyed.")
     }
 
     func testEndingKeepsSavedHistoryAndTheProfile() async throws {
@@ -299,7 +300,8 @@ final class WorkspaceFacadeTests: WorkspaceTestCase {
 
         await workspace.erase()
         XCTAssertEqual(workspace.message,
-                       "Saved answers and profile deleted from this Mac, and their encryption key destroyed.")
+                       "Saved answers, the profile and the job description deleted from this Mac, and their "
+                       + "encryption key destroyed.")
         XCTAssertTrue(workspace.history.isEmpty)
         XCTAssertFalse(defaults.bool(forKey: SavedData.Keys.hasVault))
     }

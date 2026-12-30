@@ -226,7 +226,7 @@ struct LibraryPanel: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(entry.question)
                         .lineLimit(1)
-                    Text(entry.date.formatted(date: .abbreviated, time: .shortened))
+                    Text(AccessibilityNames.shownTime(entry.date))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

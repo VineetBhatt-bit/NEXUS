@@ -745,9 +745,12 @@ class WorkspaceTestCase: XCTestCase {
             return false
         }
     ) -> Workspace {
+        // "Check connections" gets a fixture verifier, so no test reaches the real VM.
         Workspace(engine: engine, vaultService: service, codeRunner: runner, keyStore: keyStore,
                   captureService: captureService, defaults: defaults, confirmExit: confirmExit,
-                  confirmDeleteEverything: confirmDeleteEverything)
+                  confirmDeleteEverything: confirmDeleteEverything, verifierCheck: {
+                      VerifierAvailability.Status(state: .ready, reason: "Fixture verifier ready.")
+                  })
     }
 
     func makeHeldEngine(route: String = "Held · model", local: Bool = false,
