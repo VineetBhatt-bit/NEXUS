@@ -38,6 +38,7 @@ final class DeleteEverythingTests: WorkspaceTestCase {
         await workspace.saveProvider(key: fakeKey + "1", changeKey: true)
         workspace.config.cloudEndpoint = endpoint
         workspace.config.cloudModel = "example-model"
+        workspace.config.cloudPromptTokens = 32_768
         await workspace.saveProvider(key: fakeKey + "2", changeKey: true)
         workspace.config.localModel = "qwen3-coder:30b"
         workspace.config.localContextTokens = 32_768
@@ -60,7 +61,7 @@ final class DeleteEverythingTests: WorkspaceTestCase {
     /// Every provider and inference setting the app keeps in UserDefaults, written out rather than
     /// taken from `ProviderSettings.Keys.all`, so a setting left out of that list is caught.
     private let providerSettingNames = ["endpoint", "cloudModel", "localModel", "localContextTokens",
-                                        "localOutputTokens"]
+                                        "localOutputTokens", "cloudPromptTokens"]
 
     /// The provider settings still in UserDefaults.
     private func storedProviderSettings() -> [String] {
@@ -82,6 +83,8 @@ final class DeleteEverythingTests: WorkspaceTestCase {
         XCTAssertEqual(config.localContextTokens, InferenceConfiguration.defaultLocalContextTokens,
                        file: file, line: line)
         XCTAssertEqual(config.localOutputTokens, InferenceConfiguration.defaultLocalOutputTokens,
+                       file: file, line: line)
+        XCTAssertEqual(config.cloudPromptTokens, InferenceConfiguration.defaultCloudPromptTokens,
                        file: file, line: line)
     }
 

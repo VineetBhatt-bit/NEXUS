@@ -232,7 +232,16 @@ public struct InferenceConfiguration: Sendable {
     public var localContextTokens = InferenceConfiguration.defaultLocalContextTokens
     /// Ollama's `num_predict`: the most tokens a local answer may use. At most half the window.
     public var localOutputTokens = InferenceConfiguration.defaultLocalOutputTokens
+    /// The most tokens a cloud request's prompt may use, by the app's estimate (`CloudBudget`). The
+    /// cloud answer's length is the provider's to limit, so this is not the model's whole window.
+    public var cloudPromptTokens = InferenceConfiguration.defaultCloudPromptTokens
     public init() {}
+
+    /// Provisional (2026-12-30), awaiting the owner's approval: a conservative budget that leaves
+    /// room for an answer even on a cloud model with an 8,192-token window, for most text.
+    public static let defaultCloudPromptTokens = 8_192
+    /// The choices the API configuration page offers.
+    public static let cloudPromptChoices = [8_192, 16_384, 32_768, 65_536, 131_072]
 
     /// The owner's defaults (2026-11-30). A 16,384-token window cost `qwen3-coder:30b` 816 MiB
     /// of 8-bit KV cache in Ollama 0.34.2; see docs/INFERENCE.md.
@@ -286,9 +295,16 @@ public enum InferenceFailure: Error, LocalizedError {
     case contextRefused(promptTokens: Int, window: Int)
     /// A local answer stopped at its length limit (`num_predict`) or at the window's end.
     case answerLimitReached
+    /// The app's estimate of a cloud request does not fit the cloud prompt budget, less its
+    /// reserves. Raised before the provider is contacted.
+    case cloudContextExceeded(needed: Int, available: Int)
     public var errorDescription: String? {
         switch self {
         case .invalid(let message): return message
+        case .cloudContextExceeded(let needed, let available):
+            return "This request needs about \(needed.formatted()) tokens, but the cloud prompt budget has room "
+                + "for \(available.formatted()). Nothing was sent. Shorten the question or attachments, or "
+                + "choose a larger prompt budget under API configuration."
         case .contextExceeded(let needed, let available):
             return "This request needs about \(needed.formatted()) tokens, but the local context window has room "
                 + "for \(available.formatted()). Shorten the question or attachments, or choose a larger context "
@@ -493,8 +509,8 @@ enum Prompt {
         try build(request, cloudScope: cloudScope, tokenBudget: tokenBudget).messages
     }
 
-    /// `tokenBudget` is the room for input in the local context window, compared with
-    /// `TokenEstimate`. Cloud requests pass nil.
+    /// `tokenBudget` is the room for input in the local context window, or in the cloud prompt
+    /// budget (`CloudBudget`), compared with `TokenEstimate`. Nil sets no limit.
     static func build(_ request: InterviewRequest, cloudScope: Set<ContextSource>?,
                       tokenBudget: Int? = nil) throws -> Built {
         if let scoring = request.scoring {

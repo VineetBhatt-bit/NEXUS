@@ -13,13 +13,29 @@ public actor InferenceEngine {
     private let localBase = URL(string: "http://127.0.0.1:11434")!
     private var cache: [(key: Data, answer: String)] = []
     private var cacheGeneration = UUID()
+    /// Waits between cloud attempts. Tests pass one that records the waits instead of sleeping.
+    typealias Pause = @Sendable (TimeInterval) async throws -> Void
+    private let cloudRetry: RetryPolicy
+    private let pause: Pause
 
     public init() {
         network = Self.makeSession(local: false)
         localNetwork = Self.makeSession(local: true)
+        cloudRetry = .cloud
+        pause = Self.sleep
     }
 
-    init(session: URLSession) { network = session; localNetwork = session }
+    init(session: URLSession, cloudRetry: RetryPolicy = .cloud, pause: @escaping Pause = InferenceEngine.sleep) {
+        network = session
+        localNetwork = session
+        self.cloudRetry = cloudRetry
+        self.pause = pause
+    }
+
+    /// Sleeps for `seconds`, or until the task is cancelled, which throws.
+    @Sendable static func sleep(_ seconds: TimeInterval) async throws {
+        try await Task.sleep(nanoseconds: UInt64(max(0, seconds) * 1_000_000_000))
+    }
 
     /// The longest a local request may take, start to finish: an 8,192-token answer at about
     /// 10 tokens per second, plus a cold model load. The 45-second idle limit still ends a
@@ -105,12 +121,7 @@ public actor InferenceEngine {
                 fallbackReason = Self.fallbackReason(error)
             }
         }
-        guard configuration.cloudConsent else { throw InferenceFailure.cloudDisabled }
-        // Every cloud request, plain or fallback, refuses an attachment it may not send (DATA-6).
-        let missing = request.attachmentSources.subtracting(configuration.cloudContext)
-        if !missing.isEmpty {
-            throw InferenceFailure.invalid(Self.missingSharingMessage(missing, fallbackReason: fallbackReason))
-        }
+        try Self.permitCloud(request, configuration, fallbackReason: fallbackReason)
         let key = configuration.cloudAPIKey
         guard key.utf8.count < 4096, !key.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains),
               let url = URL(string: configuration.cloudEndpoint), url.scheme?.lowercased() == "https",
@@ -118,14 +129,53 @@ public actor InferenceEngine {
               url.query == nil, url.fragment == nil, !url.path.isEmpty, url.path != "/",
               !configuration.cloudModel.trimmingCharacters(in: .whitespaces).isEmpty,
               configuration.cloudModel.utf8.count <= 256 else { throw InferenceFailure.invalidEndpoint }
-        let built = try Prompt.build(request, cloudScope: configuration.cloudContext)
         let image = configuration.cloudContext.contains(.image) ? request.image : nil
-        let body = try payload(model: configuration.cloudModel, messages: built.messages, image: image, format: .cloud)
-        let label = "\(host) · \(configuration.cloudModel)" + Self.withheldNote(built.withheldTurns)
+        // The prompt is fitted to the cloud budget as a local one is to its window, and refused
+        // before anything is sent when even the question does not fit (INFE-1).
+        let budget = try CloudBudget(promptTokens: configuration.cloudPromptTokens, image: image != nil)
+        let built: Prompt.Built
         do {
-            try await exchange(url: url, body: body, modelLabel: label, sources: built.sources, format: .cloud,
-                               key: key, cacheEnabled: Self.usesCache(request, configuration), onEvent: onEvent)
-        } catch let error as Partial { throw error.cause }
+            built = try Prompt.build(request, cloudScope: configuration.cloudContext, tokenBudget: budget.inputTokens)
+        } catch InferenceFailure.contextExceeded(let needed, let available) {
+            throw InferenceFailure.cloudContextExceeded(needed: needed, available: available)
+        }
+        let provider = OpenAICompatibleProvider(endpoint: url, model: configuration.cloudModel, apiKey: key)
+        let body = try provider.body(messages: built.messages, image: image)
+        let shortened = built.transcriptShortened ? " · transcript shortened" : ""
+        let label = "\(host) · \(configuration.cloudModel)" + shortened + Self.withheldNote(built.withheldTurns)
+        let cacheEnabled = Self.usesCache(request, configuration)
+        do {
+            // A retry waits, then is sent only if the task was not cancelled: the app cancels a
+            // running answer when cloud permission narrows (CRIT-1), and that cancellation is what
+            // stops a retry after consent is withdrawn. `permitCloud` runs again, but on the settings
+            // the request started with, so it cannot see a later change by itself. Nothing is
+            // retried after the first answer token: that failure is `Partial`.
+            try await cloudRetry.run(pause: pause, permit: {
+                try Task.checkCancellation()
+                try Self.permitCloud(request, configuration, fallbackReason: fallbackReason)
+            }, attempt: {
+                try await exchange(provider, body: body, modelLabel: label, sources: built.sources,
+                                   cacheEnabled: cacheEnabled, onEvent: onEvent)
+            })
+        } catch let error as Partial {
+            throw error.cause
+        } catch let rejection as ProviderRejection {
+            throw InferenceFailure.rejected(rejection.status)
+        }
+    }
+
+    /// Whether a cloud request may be sent: the session's cloud consent, and a sharing permission
+    /// for every attachment. Checked before the first attempt and again before each retry.
+    static func permitCloud(_ request: InterviewRequest, _ configuration: InferenceConfiguration,
+                            fallbackReason: String?) throws {
+        guard configuration.cloudConsent else {
+            throw InferenceFailure.cloudDisabled
+        }
+        // Every cloud request, plain or fallback, refuses an attachment it may not send (DATA-6).
+        let missing = request.attachmentSources.subtracting(configuration.cloudContext)
+        if !missing.isEmpty {
+            throw InferenceFailure.invalid(Self.missingSharingMessage(missing, fallbackReason: fallbackReason))
+        }
     }
 
     /// Whether a reply may come from, and go into, the answer cache. A rubric score never does (M5):
@@ -186,34 +236,36 @@ public actor InferenceEngine {
         let budget = try LocalBudget(model: model, requestedContext: configuration.localContextTokens,
                                      requestedOutput: configuration.localOutputTokens, image: request.image != nil)
         let built = try Prompt.build(request, cloudScope: nil, tokenBudget: budget.inputTokens)
-        let body = try payload(model: model.name, messages: built.messages, image: request.image, format: .ollama,
-                               budget: budget)
-        let url = localBase.appending(path: "api/chat")
+        let provider = OllamaChatProvider(endpoint: localBase.appending(path: "api/chat"), model: model.name,
+                                          budget: budget)
+        let body = try provider.body(messages: built.messages, image: request.image)
         // The label says when the window forced the transcript below the excerpt the user could review.
         let label = Self.localRoutePrefix + model.name + (built.transcriptShortened ? " · transcript shortened" : "")
+        let cacheEnabled = Self.usesCache(request, configuration)
         do {
-            try await exchange(url: url, body: body, modelLabel: label, sources: built.sources, format: .ollama,
-                               key: "", cacheEnabled: Self.usesCache(request, configuration), onEvent: onEvent)
+            try await exchange(provider, body: body, modelLabel: label, sources: built.sources,
+                               cacheEnabled: cacheEnabled, onEvent: onEvent)
         } catch let error as URLError where [.networkConnectionLost, .timedOut].contains(error.code) {
             // Retry a local transient failure only before the first answer token.
             try await Task.sleep(nanoseconds: 200_000_000)
-            try await exchange(url: url, body: body, modelLabel: label, sources: built.sources, format: .ollama,
-                               key: "", cacheEnabled: Self.usesCache(request, configuration), onEvent: onEvent)
+            try await exchange(provider, body: body, modelLabel: label, sources: built.sources,
+                               cacheEnabled: cacheEnabled, onEvent: onEvent)
         }
     }
 
-    /// Read Ollama's HTTP 400 body. A prompt longer than the window becomes `contextRefused`
-    /// with Ollama's exact counts; anything else stays `rejected(400)`.
-    private static func throwLocalRefusal(_ bytes: URLSession.AsyncBytes) async throws -> Never {
+    /// At most `limit` bytes from the start of a refused reply's body; nothing is read for 0.
+    private static func refusalBody(_ bytes: URLSession.AsyncBytes, limit: Int) async throws -> Data {
         var body = Data()
+        guard limit > 0 else {
+            return body
+        }
         for try await byte in bytes {
-            guard body.count < 16_384 else { break }
+            guard body.count < limit else {
+                break
+            }
             body.append(byte)
         }
-        if let refusal = ContextRefusal(ollamaBody: body) {
-            throw InferenceFailure.contextRefused(promptTokens: refusal.promptTokens, window: refusal.window)
-        }
-        throw InferenceFailure.rejected(400)
+        return body
     }
 
     private func check(_ response: URLResponse) throws {
@@ -221,47 +273,21 @@ public actor InferenceEngine {
         guard (200..<300).contains(http.statusCode) else { throw InferenceFailure.rejected(http.statusCode) }
     }
 
-    private func payload(model: String, messages: [Prompt.Message], image: Data?, format: WireProtocol, budget: LocalBudget? = nil) throws -> Data {
-        var wire: [[String: Any]] = messages.map { ["role": $0.role, "content": $0.content] }
-        if let image {
-            guard image.count <= 3_000_000, image.starts(with: [0xff, 0xd8, 0xff]) else {
-                throw InferenceFailure.invalid("Attach a reviewed JPEG image of 3 MB or less.")
-            }
-            let encoded = image.base64EncodedString()
-            let last = wire.count - 1
-            if format == .cloud {
-                wire[last]["content"] = [["type": "text", "text": messages[last].content],
-                                         ["type": "image_url", "image_url": ["url": "data:image/jpeg;base64," + encoded]]]
-            } else { wire[last]["images"] = [encoded] }
-        }
-        var body: [String: Any] = ["model": model, "messages": wire, "stream": true]
-        if let budget {
-            body["keep_alive"] = "5m"
-            body["options"] = ["num_ctx": budget.context, "num_predict": budget.output]
-            // Without these, Ollama silently drops the start of an over-long prompt (the system
-            // instructions) and, when an answer reaches the end of the window, discards the
-            // start of the context to keep going. With them it refuses the prompt (HTTP 400)
-            // or stops the answer, which the user sees as incomplete.
-            body["truncate"] = false
-            body["shift"] = false
-        }
-        return try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
-    }
-
+    /// A failure after answer text arrived. It is never retried and never falls back.
     private struct Partial: Error { let cause: Error }
 
-    private func exchange(url: URL, body: Data, modelLabel: String, sources: Set<ContextSource>,
-                          format: WireProtocol, key: String, cacheEnabled: Bool,
+    private func exchange(_ provider: some ChatProvider, body: Data, modelLabel: String,
+                          sources: Set<ContextSource>, cacheEnabled: Bool,
                           onEvent: @escaping EventHandler) async throws {
         try Task.checkCancellation()
         let generation = cacheGeneration
         var digest = SHA256()
-        digest.update(data: Data(url.absoluteString.utf8))
-        digest.update(data: Data(SHA256.hash(data: Data(key.utf8))))
+        digest.update(data: Data(provider.endpoint.absoluteString.utf8))
+        digest.update(data: provider.credentialDigest)
         digest.update(data: body)
         let cacheKey = Data(digest.finalize())
         // Only the Ollama protocol goes to the local service, through the loopback-only session.
-        let isLocal = format == .ollama
+        let isLocal = provider.isLocal
         if cacheEnabled, let hit = cache.first(where: { $0.key == cacheKey }) {
             // The same body carried the same attachments and earlier turns.
             await onEvent(.route(InferenceRoute(label: modelLabel + " · cached", isLocal: isLocal, sources: sources)))
@@ -271,19 +297,17 @@ public actor InferenceEngine {
         }
         await onEvent(.route(InferenceRoute(label: modelLabel, isLocal: isLocal, sources: sources)))
         try Task.checkCancellation()
-        var http = URLRequest(url: url)
-        http.httpMethod = "POST"
-        http.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        http.setValue(format == .ollama ? "application/x-ndjson" : "text/event-stream", forHTTPHeaderField: "Accept")
-        if !key.isEmpty { http.setValue("Bearer " + key, forHTTPHeaderField: "Authorization") }
-        http.httpBody = body
         let session = isLocal ? localNetwork : network
-        let (bytes, response) = try await session.bytes(for: http)
+        let (bytes, response) = try await session.bytes(for: provider.request(body: body))
         defer { bytes.task.cancel() }
-        if format == .ollama, (response as? HTTPURLResponse)?.statusCode == 400 {
-            try await Self.throwLocalRefusal(bytes)
+        guard let http = response as? HTTPURLResponse else {
+            throw InferenceFailure.invalidStream
         }
-        try check(response)
+        guard (200..<300).contains(http.statusCode) else {
+            let refusal = try await Self.refusalBody(bytes, limit: provider.refusalBodyLimit(status: http.statusCode))
+            throw provider.failure(for: http, body: refusal)
+        }
+        let format = provider.wire
         var collected = ""
         do {
             try await withTaskCancellationHandler {

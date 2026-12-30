@@ -184,6 +184,18 @@ struct SettingsPanel: View {
                     TextField("Model ID", text: $studio.config.cloudModel)
                         .modifier(WellFieldStyle())
                 }
+                fieldRow("Prompt") {
+                    // The cloud prompt budget (INFE-1), remembered by Save provider.
+                    Picker("Cloud prompt budget", selection: $studio.config.cloudPromptTokens) {
+                        ForEach(InferenceConfiguration.cloudPromptChoices, id: \.self) { tokens in
+                            Text("Up to \(tokens.formatted()) tokens").tag(tokens)
+                        }
+                    }
+                    .labelsHidden()
+                    .fixedSize()
+                    .help("A longer prompt, by the app's estimate, has its attachments shortened, or is refused "
+                          + "before it is sent.")
+                }
                 Toggle("Update Keychain credential", isOn: $editKey)
                     .padding(.leading, Self.fieldInset)
                 if editKey {
