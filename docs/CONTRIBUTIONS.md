@@ -120,3 +120,4 @@ Copyright (c) 2026 Vineet Bhatt.
 | 2026-12-30 | Owner asked to complete the project; the memory reserve is his to approve | Claude Code (Opus build, Sonnet review): model health check on request and memory-aware local model choice | `a750d84` |
 | 2026-12-30 | Owner asked to complete the project | Claude Code (Opus build, Sonnet review): menu bar status item and configurable shortcuts | `e044a12` |
 | 2026-12-30 | Owner asked to complete the project | Claude Code (Opus build, Sonnet review): screen-analysis rate setting and pause/resume for capture | `7b3b30f` |
+| 2026-12-30 | Owner asked to complete the project | Claude Code (Opus fixes, Sonnet verification): review findings of seven features fixed with regression tests | `418894a` |
