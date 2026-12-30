@@ -144,15 +144,17 @@ public enum TranscriptExcerpt {
     /// needs two.
     static let maximumRounds = 8
 
-    /// Redacts, trims and keeps the newest speech within `limit` bytes.
+    /// Redacts, trims, replaces chat-template and role markers (`InjectionGuard`) and keeps the
+    /// newest speech within `limit` bytes.
     ///
     /// Redaction runs before the cut, so a cut never exposes part of a secret. A cut inside a
-    /// line can start a new match ("xsk-…" becomes "sk-…"), so this repeats until the text
-    /// stops changing. A result is therefore unchanged by `prepare` with the same limit.
+    /// line can start a new match ("xsk-…" becomes "sk-…", or a line that starts "System:"), so
+    /// this repeats until the text stops changing. A result is therefore unchanged by `prepare`
+    /// with the same limit.
     public static func prepare(_ raw: String, limit: Int = byteLimit) -> String {
         var text = raw
         for _ in 0..<maximumRounds {
-            let next = newest(redacted(text), limit: limit)
+            let next = newest(InjectionGuard.neutralised(redacted(text)), limit: limit)
             if next == text {
                 break
             }
@@ -624,7 +626,6 @@ enum Prompt {
         }
         // Estimate the serialized prompt: quoting control characters also takes tokens.
         // Preserve the full candidate question. Shorten the optional references fairly and visibly.
-        let maximum = budget - instructionTokens
         let selectedHistory = request.history.filter { turn in
             guard let cloudScope else { return true }
             return turn.isShareable(in: cloudScope)
@@ -643,9 +644,27 @@ enum Prompt {
         // cut. Because the transcript shrinks last, this changes no prompt (a differential fuzz of
         // 10,800 prompts on 2026-12-02 found none); it can change only the count in a refusal.
         let speech = carriesSpeech ? TranscriptExcerpt.prepare(request.transcript) : ""
-        let screen = carriesScreen ? redact(request.screen) : ""
-        let profile = redact(selectedProfile)
-        let history = selectedHistory.map { InterviewTurn(question: redact($0.question), answer: redact($0.answer)) }
+        // Chat-template and role markers in the evidence are replaced (`InjectionGuard`), the transcript's
+        // by `prepare`. Each value is replaced again once shortened: a cut can start a line with a role label.
+        let screen = carriesScreen ? InjectionGuard.neutralised(redact(request.screen)) : ""
+        let profile = InjectionGuard.neutralised(redact(selectedProfile))
+        let history = selectedHistory.map { turn in
+            InterviewTurn(question: InjectionGuard.neutralised(redact(turn.question)),
+                          answer: InjectionGuard.neutralised(redact(turn.answer)))
+        }
+        // Evidence addressed to the model adds the app's fixed note, never the evidence itself. It is
+        // decided before shortening, so a phrase that shortening drops still adds the note.
+        let evidence = [carriesSpokenQuestion ? redact(spokenQuestion) : "", speech, screen, profile]
+            + history.flatMap { [$0.question, $0.answer] }
+        let systemPrompt = evidence.contains(where: InjectionGuard.isFlagged)
+            ? instruction + "\n" + InjectionGuard.note
+            : instruction
+        let systemTokens = TokenEstimate.tokens(in: systemPrompt)
+        guard systemTokens + TokenEstimate.tokens(in: required) <= budget else {
+            let needed = systemTokens + TokenEstimate.tokens(in: required)
+            throw InferenceFailure.contextExceeded(needed: needed, available: budget)
+        }
+        let maximum = budget - systemTokens
         // The attachments this prompt carries. The image travels beside the messages.
         var carried: Set<ContextSource> = []
         if carriesSpeech || carriesSpokenQuestion {
@@ -669,20 +688,22 @@ enum Prompt {
                 let room = TranscriptExcerpt.byteLimit / speechDivisor
                 payload["transcriptEvidence"] = TranscriptExcerpt.prepare(speech, limit: room)
             }
-            if carriesScreen { payload["screenEvidence"] = clipped(screen, limit: 10000 / divisor) }
+            if carriesScreen {
+                payload["screenEvidence"] = InjectionGuard.neutralised(clipped(screen, limit: 10000 / divisor))
+            }
             if !profile.isEmpty {
-                payload["candidateFacts"] = clipped(profile, limit: 8000 / divisor)
+                payload["candidateFacts"] = InjectionGuard.neutralised(clipped(profile, limit: 8000 / divisor))
             }
             if !history.isEmpty {
                 payload["priorTurns"] = history.suffix(turnsSent).map {
-                    ["question": clipped($0.question, limit: 900 / divisor),
-                     "answer": clipped($0.answer, limit: 1500 / divisor)]
+                    ["question": InjectionGuard.neutralised(clipped($0.question, limit: 900 / divisor)),
+                     "answer": InjectionGuard.neutralised(clipped($0.answer, limit: 1500 / divisor))]
                 }
             }
             let body = try encode()
             let bodyTokens = TokenEstimate.tokens(in: body)
             if bodyTokens <= maximum {
-                let system = Message(role: "system", content: instruction)
+                let system = Message(role: "system", content: systemPrompt)
                 let user = Message(role: "user", content: body)
                 // Only the turns sent pass on their sources, each already including what it came from.
                 let sources = selectedHistory.suffix(turnsSent).reduce(carried) { $0.union($1.sources ?? []) }
@@ -698,7 +719,7 @@ enum Prompt {
             } else if carriesSpeech && speechDivisor < 64 {
                 speechDivisor *= 2
             } else {
-                throw InferenceFailure.contextExceeded(needed: instructionTokens + bodyTokens, available: budget)
+                throw InferenceFailure.contextExceeded(needed: systemTokens + bodyTokens, available: budget)
             }
         }
     }
