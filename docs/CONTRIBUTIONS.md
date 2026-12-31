@@ -140,3 +140,4 @@ Copyright (c) 2026 Vineet Bhatt.
 | 2026-12-30 | Owner asked to complete the project; the M5 credit for the injection guard is open for the owner | Claude Code (Opus update, Sonnet fact-check): status re-audit after batch 3, about 46 % | `b268ab5` |
 | 2026-12-31 | Owner's request to continue | Reran the live model, connection-check and verifier tests on the batch-3 code and recorded them | `7e20786` |
 | 2026-12-31 | Owner's request to continue | Fixed six engine and capture bugs (INFE-7, INT-17, CAP-6, INT-15, INT-13, S8-8) with regression tests | `3957ca1` |
+| 2026-12-31 | Owner's request to continue | Fixed six desktop bugs (VER-12, STO-7, ROUTE-WORDING, MOCK-FOCUS, STO-10, STO-9) with regression tests | `582ba4a` |
