@@ -77,6 +77,38 @@ final class SpeechOrderTests: XCTestCase {
         XCTAssertEqual(capture.lines.last?.text, "Let me think about it")
     }
 
+    /// The behaviour chosen for enginefixes review R2: updates without a number (sequence 0), as tests and any
+    /// caller that applies them in order on the main actor make, are all applied as they arrive, as before CAP-6.
+    @MainActor
+    func testUnnumberedUpdatesAreAppliedInTheOrderTheyArrive() {
+        let capture = CaptureController()
+        let id = UUID()
+        let source = TranscriptLine.microphone
+        capture.receive(TranscriptUpdate(segment: id, text: "What", language: "English", final: false), source: source)
+        capture.receive(TranscriptUpdate(segment: id, text: "What is", language: "English", final: false),
+                        source: source)
+        XCTAssertEqual(capture.lines.map(\.text), ["What is"], "A second unnumbered partial was dropped")
+        capture.receive(TranscriptUpdate(segment: id, text: "What is a heap?", language: "English", final: true),
+                        source: source)
+        XCTAssertEqual(capture.lines.map(\.text), ["What is a heap?"])
+        XCTAssertEqual(capture.lines.map(\.isFinal), [true])
+    }
+
+    /// An unnumbered update after a numbered one of the same segment counts as older (0 is below every number),
+    /// so it never replaces the decoder's newer text. Other segments are not affected.
+    @MainActor
+    func testAnUnnumberedUpdateNeverReplacesANumberedOne() {
+        let capture = CaptureController()
+        let first = UUID()
+        let second = UUID()
+        let source = TranscriptLine.systemAudio
+        capture.receive(update(first, "What is a heap", sequence: 1), source: source)
+        capture.receive(update(first, "What", sequence: 0), source: source)
+        XCTAssertEqual(capture.lines.map(\.text), ["What is a heap"])
+        capture.receive(update(second, "Let me think", sequence: 0), source: source)
+        XCTAssertEqual(capture.lines.map(\.text), ["What is a heap", "Let me think"], "Control: another segment")
+    }
+
     private func update(_ id: UUID, _ text: String, sequence: UInt64, final: Bool = false) -> TranscriptUpdate {
         TranscriptUpdate(segment: id, text: text, language: "English", final: final, sequence: sequence)
     }

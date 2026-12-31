@@ -148,7 +148,7 @@ final class AnswerSession: ObservableObject {
                 // Save provider stores the key under the trimmed endpoint, so the key is read with that
                 // endpoint, and the request goes to the same one: a key reaches only the endpoint it was
                 // saved for (STO-7, DESK-11).
-                let endpoint = settings.cloudEndpoint.trimmingCharacters(in: .whitespacesAndNewlines)
+                let endpoint = ProviderSettings.savedEndpoint(settings.cloudEndpoint)
                 settings.cloudEndpoint = endpoint
                 let apiKey = self.apiKey
                 settings.cloudAPIKey = try await Task.detached { try apiKey(endpoint) }.value
@@ -214,11 +214,11 @@ final class AnswerSession: ObservableObject {
         input.onAnswer?(answer)
 
         // The answer itself succeeded, so a storage error is reported on its own and is
-        // not counted as a failed request.
+        // not counted as a failed request. A saved answer whose retention failed is reported as saved.
         var saveProblem: String?
         if keepRecord {
             do {
-                try await saved.saveAnswer(entry, stillWanted: { [weak self] in self?.serial == run })
+                saveProblem = try await saved.saveAnswer(entry, stillWanted: { [weak self] in self?.serial == run })
             } catch {
                 saveProblem = "Answer shown but not saved. " + error.localizedDescription
             }

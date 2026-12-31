@@ -32,13 +32,15 @@ struct ConnectionLine: Equatable, Identifiable {
 struct ConnectionCheckInputs: Equatable {
     let ollama: OllamaEndpoint
     let preferredModel: String
+    /// The endpoint as a cloud answer uses it, and as Save provider stores its key: trimmed
+    /// (`ProviderSettings.savedEndpoint`). Its key is read with it, so the check finds the key the answer finds.
     let cloudEndpoint: String
     let cloudModel: String
 
     init(_ config: InferenceConfiguration) {
         ollama = config.localEndpoint
         preferredModel = config.localModel
-        cloudEndpoint = config.cloudEndpoint
+        cloudEndpoint = ProviderSettings.savedEndpoint(config.cloudEndpoint)
         cloudModel = config.cloudModel
     }
 }

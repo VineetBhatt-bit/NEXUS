@@ -33,6 +33,15 @@ final class GeneratedCodeTests: WorkspaceTestCase {
                        "A fence on one line holds only code")
     }
 
+    /// The rule chosen for desktopfixes review F4: a fence on one line is a CommonMark inline code span, all of it
+    /// code, so a first word that looks like a language name is copied too, as the answer card shows it.
+    func testATaggedLookingOneLineFenceIsCopiedWhole() {
+        XCTAssertEqual(CodingSession.generatedCode(in: fence + "python print(1)" + fence), "python print(1)")
+        XCTAssertEqual(CodingSession.generatedCode(in: fence + " print(1) " + fence), "print(1)",
+                       "One space at each end is dropped, as in a code span")
+        XCTAssertNil(CodingSession.generatedCode(in: fence + "   " + fence), "Only spaces offer no code")
+    }
+
     func testAnAnswerWithoutACompleteFenceOffersNoCode() {
         XCTAssertNil(CodingSession.generatedCode(in: ""))
         XCTAssertNil(CodingSession.generatedCode(in: "Use a heap: push each item, then pop the smallest."))

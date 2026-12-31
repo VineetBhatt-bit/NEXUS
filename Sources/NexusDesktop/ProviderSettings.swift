@@ -267,11 +267,18 @@ final class ProviderSettings: ObservableObject {
         + "query string are refused because one can carry a credential, such as ?key=. Put a key in the API key "
         + "field under Update Keychain credential instead; it is kept in the Keychain."
 
+    /// The cloud endpoint as Save provider stores it, and its API key with it: `typed` without the spaces and
+    /// line breaks around it. A cloud answer reads the key with it and is sent to it (STO-7, DESK-11), and "Check
+    /// connections" checks it, so all three name the same endpoint.
+    nonisolated static func savedEndpoint(_ typed: String) -> String {
+        typed.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     /// Remember the cloud endpoint and model, and change the stored API key when asked.
     /// Only a full HTTPS endpoint with a path, and no credentials, query or fragment, is
     /// accepted, and only one the provider kind itself accepts. Saving never turns cloud processing on.
     func saveProvider(key: String, changeKey: Bool) async {
-        let endpoint = config.cloudEndpoint.trimmingCharacters(in: .whitespacesAndNewlines)
+        let endpoint = Self.savedEndpoint(config.cloudEndpoint)
         guard let url = URL(string: endpoint), url.scheme == "https", url.host != nil, url.user == nil,
               url.password == nil, url.fragment == nil, url.path.count > 1 else {
             report("Enter the full HTTPS \(config.cloudProvider.endpointDescription).")

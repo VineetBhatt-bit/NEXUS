@@ -217,7 +217,7 @@ final class WorkspaceFlowTests: WorkspaceTestCase {
         let outcome = try await saved.erase(keyWasMissing: false)
         XCTAssertEqual(outcome, .erased)
         await gate.release()
-        try await saving.value
+        _ = try await saving.value
         XCTAssertTrue(saved.history.isEmpty, "Deleted history came back: \(saved.history.map(\.question))")
     }
 
@@ -253,7 +253,7 @@ final class WorkspaceFlowTests: WorkspaceTestCase {
 
         wanted.value = false
         await gate.release()
-        try await saving.value
+        _ = try await saving.value
         XCTAssertTrue(saved.history.isEmpty, "A refresh for a replaced run was shown")
     }
 
@@ -310,7 +310,7 @@ final class WorkspaceFlowTests: WorkspaceTestCase {
         await gate.release()
         // The write reaches a deleted store. That is expected after an erase, not an error
         // to report.
-        try await saving.value
+        _ = try await saving.value
         XCTAssertTrue(saved.history.isEmpty)
         let left = try FileManager.default.contentsOfDirectory(atPath: vaultFolder.path)
         XCTAssertEqual(left, [], "Files reappeared after the erase")

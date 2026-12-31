@@ -529,6 +529,44 @@ final class ConnectionHealthWorkspaceTests: WorkspaceTestCase {
         XCTAssertEqual(cloudLine()?.state, .missing)
     }
 
+    /// Regression (desktopfixes review F1, as STO-7): Save provider stores the key under the trimmed endpoint, and a
+    /// cloud answer reads it with that endpoint, but the check read it with the endpoint as typed. With spaces or a
+    /// line break around the endpoint it said "No API key is saved" while the answer found the key. Mocked: fake
+    /// engine and key store, so neither a provider nor the Keychain is reached.
+    func testTheCheckFindsTheKeyTheAnswerFindsForAnEndpointTypedWithSpaces() async throws {
+        let endpoint = "https://api.example.com/v1/chat/completions"
+        for typed in [endpoint + " ", "  " + endpoint + " \n"] {
+            let engine = FakeEngine()
+            keyStore = FakeKeyStore()
+            let workspace = makeWorkspace(engine: engine)
+            var config = workspace.config
+            config.cloudEndpoint = typed
+            config.cloudModel = "m"
+            workspace.config = config
+            await workspace.saveProvider(key: "fixture-" + "key", changeKey: true)
+            XCTAssertEqual(keyStore.stored, [endpoint: "fixture-" + "key"],
+                           "Control: Save provider stores the key under the trimmed endpoint")
+            XCTAssertEqual(workspace.config.cloudEndpoint, typed, "Control: the field still holds what was typed")
+
+            await workspace.connections.check(workspace.config)
+            let line = try XCTUnwrap(workspace.connections.report(for: workspace.config)?.lines
+                .first { $0.item == .cloudProvider })
+            XCTAssertEqual(line.state, .ok, "\(typed.debugDescription): \(line.reason)")
+            XCTAssertEqual(keyStore.reads, [endpoint], "The check read the key with the endpoint as saved")
+
+            // A cloud answer reads the key with the same endpoint.
+            config = workspace.config
+            config.mode = .cloud
+            config.cloudConsent = true
+            workspace.config = config
+            workspace.ask("What is a heap?", as: .technical, page: .coding)
+            await finish(workspace)
+            XCTAssertEqual(keyStore.reads, [endpoint, endpoint], "The check and the answer read different endpoints")
+            let sent = await engine.configurations
+            XCTAssertEqual(sent.map(\.cloudAPIKey), ["fixture-" + "key"], "Control: the answer found the key")
+        }
+    }
+
     /// "Delete everything" deletes every stored key, so it forgets the report too.
     func testDeleteEverythingForgetsTheConnectionReport() async throws {
         let workspace = makeWorkspace(engine: FakeEngine(), confirmDeleteEverything: { true })

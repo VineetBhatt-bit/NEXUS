@@ -234,11 +234,9 @@ struct FormattedAnswer: View {
                         }
                     }
                 } else {
-                    let rawCode = part.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false)
-                        .last.map(String.init) ?? part
-                    let langLine = part.split(separator: "\n", maxSplits: 1).first.map(String.init) ?? ""
-                    let lang = langLine.trimmingCharacters(in: .whitespaces)
-                    CodeBlock(code: rawCode, language: lang.isEmpty ? nil : lang, block: (index + 1) / 2,
+                    // Read as "Copy generated code to editor" reads it (VER-12).
+                    let fence = CodeFence.parts(of: part)
+                    CodeBlock(code: fence.code, language: fence.language, block: (index + 1) / 2,
                               blocks: codeBlocks, answerName: answerName)
                 }
             }

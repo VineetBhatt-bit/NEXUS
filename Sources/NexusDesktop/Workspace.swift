@@ -191,6 +191,7 @@ final class Workspace: ObservableObject {
     // MARK: Forwarded state
 
     var history: [SessionEntry] { saved.history }
+    var olderHistoryExists: Bool { saved.olderHistoryExists }
     var sessionProfile: String { saved.sessionProfile }
     var vaultKeyMissing: Bool { saved.vaultKeyMissing }
     var eraseIncomplete: Bool { saved.eraseIncomplete }
@@ -416,8 +417,10 @@ final class Workspace: ObservableObject {
             message = "Confirm that live assistance is authorized."
             return
         }
-        guard let review = SpokenQuestionReview(lines: capture.lines, anchor: anchor,
-                                                screen: shownScreenText) else {
+        // The screen text is copied at the freeze, so the card shows when it was read (frozenocr review F3).
+        let frozenAt = Date()
+        guard let review = SpokenQuestionReview(lines: capture.lines, anchor: anchor, frozenAt: frozenAt,
+                                                screen: shownScreenText(copiedAt: frozenAt)) else {
             message = "Nothing has been heard yet."
             return
         }
@@ -446,7 +449,7 @@ final class Workspace: ObservableObject {
         let sentQuestion = review.sentQuestion
         let excerpt = review.excerpt
         // The screen text frozen with the review, which its card shows, never a newer reading (OCR-NOT-FROZEN).
-        let screen = ScreenTextUse(snapshot: review.screen, moment: .reviewed, at: review.frozenAt)
+        let screen = ScreenTextUse(snapshot: review.screen, moment: .reviewed)
         submit(Self.spokenPrompt, as: mode, page: .live, image: capture.frozenJPEG,
                transcript: excerpt, spokenQuestion: sentQuestion, screen: screen) { [weak self] _ in
             guard let self, self.spokenReview?.id == reviewID else {
@@ -566,7 +569,8 @@ final class Workspace: ObservableObject {
     /// text the page shows now is copied.
     func ask(_ prompt: String, as interviewMode: InterviewMode, page origin: Page, image: Data? = nil,
              screen: ScreenTextSnapshot? = nil) {
-        let shown = ScreenTextUse(snapshot: screen ?? shownScreenText, moment: .asked, at: Date())
+        // Dated when the page copied it, not when the user clicked (frozenocr review F1).
+        let shown = ScreenTextUse(snapshot: screen ?? shownScreenText, moment: .asked)
         submit(prompt, as: interviewMode, page: origin, image: image, transcript: "", spokenQuestion: "",
                screen: shown)
     }

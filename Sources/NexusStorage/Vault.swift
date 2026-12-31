@@ -48,6 +48,8 @@ public struct KeychainVaultKeys: VaultKeySource {
 public struct SessionHistory: Sendable {
     public let entries: [SessionEntry]
     public let unreadableCount: Int
+    /// More readable answers are saved than `entries` holds: the older ones past `Vault.historyLimit` (STO-10).
+    public let hasOlderEntries: Bool
 }
 
 public actor Vault {
@@ -361,27 +363,31 @@ public actor Vault {
         try put(JSONEncoder().encode(entry), id: entry.id.uuidString, date: entry.date)
     }
 
-    /// The most saved answers `sessions()` returns. The History page says so when it shows this many (STO-10).
+    /// The most saved answers `sessions()` returns. The History page says so when more are saved (STO-10).
     public static let historyLimit = 500
 
     /// Up to `historyLimit` (500) saved answers, newest first. Records that cannot be decrypted or decoded
     /// are skipped and counted in `unreadableCount`. The limit applies to readable entries,
-    /// so unreadable records cannot crowd them out; retention bounds the table's size.
+    /// so unreadable records cannot crowd them out; retention bounds the table's size. `hasOlderEntries` says
+    /// whether a readable answer was left out by the limit, so exactly 500 saved answers are told apart from more.
     public func sessions() throws -> SessionHistory {
         let sql = "SELECT id,body FROM records WHERE id NOT IN ('profile','jobDescription') ORDER BY day DESC"
         let (bodies, unreadable) = try rows(sql)
         var entries: [SessionEntry] = []
         var undecodable = 0
+        var older = false
         for body in bodies {
             if let entry = try? JSONDecoder().decode(SessionEntry.self, from: body) {
                 if entries.count < Self.historyLimit {
                     entries.append(entry)
+                } else {
+                    older = true
                 }
             } else {
                 undecodable += 1
             }
         }
-        return SessionHistory(entries: entries, unreadableCount: unreadable + undecodable)
+        return SessionHistory(entries: entries, unreadableCount: unreadable + undecodable, hasOlderEntries: older)
     }
 
     public func saveProfile(_ text: String) throws {

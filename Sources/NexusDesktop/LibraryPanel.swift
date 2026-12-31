@@ -114,14 +114,16 @@ struct LibraryPanel: View {
             : "Saved answers appear here when encrypted history is enabled in Privacy."
     }
 
-    /// What the history card says above its list once it shows as many saved answers as the vault returns
-    /// (`Vault.historyLimit`), or nil below that (STO-10). Older answers stay saved until retention deletes
-    /// them, but the list and its search do not reach them.
-    static func historyLimitText(shown: Int) -> String? {
-        guard shown >= Vault.historyLimit else {
+    /// What the history card says above its list when the vault holds older answers than it returned
+    /// (`Vault.historyLimit`, STO-10), or nil when it returned every one, even exactly that many. Older answers
+    /// stay saved until retention deletes them, but the list and its search do not reach them. "At most",
+    /// because a row deleted since the last reload leaves one fewer.
+    static func historyLimitText(olderExist: Bool) -> String? {
+        guard olderExist else {
             return nil
         }
-        return "Showing the latest \(Vault.historyLimit) sessions. Older ones are not listed or searched."
+        return "At most the latest \(Vault.historyLimit) sessions are listed. Older saved sessions are not listed or "
+            + "searched."
     }
 
     private var historyPage: some View {
@@ -140,7 +142,7 @@ struct LibraryPanel: View {
                 searchField
                 // Above the list, where it is seen without scrolling past 500 rows, and beside the search
                 // it also limits.
-                if let limit = Self.historyLimitText(shown: studio.history.count) {
+                if let limit = Self.historyLimitText(olderExist: studio.olderHistoryExists) {
                     Text(limit)
                         .font(.callout)
                         .foregroundStyle(.secondary)

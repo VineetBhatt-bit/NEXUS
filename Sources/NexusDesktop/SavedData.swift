@@ -64,6 +64,9 @@ final class SavedData: ObservableObject {
     }
 
     @Published var history = [SessionEntry]()
+    /// The vault holds more readable answers than `history` lists: older ones past `Vault.historyLimit`, which
+    /// the History page and its search do not reach (STO-10). Set with `history` by a reload or a save.
+    @Published var olderHistoryExists = false
     @Published var profile = ""
     /// The profile as last saved or loaded: what Live requests may attach.
     @Published var sessionProfile = ""
@@ -194,6 +197,7 @@ final class SavedData: ObservableObject {
             let loaded = try await store.sessions()
             guard unchanged(since: generation) else { return }
             history = loaded.entries
+            olderHistoryExists = loaded.hasOlderEntries
             let skipped = loaded.unreadableCount
             if skipped > 0 {
                 let noun = skipped == 1 ? "answer could" : "answers could"
@@ -266,30 +270,49 @@ final class SavedData: ObservableObject {
         Date().addingTimeInterval(-Double(retention) * 86400)
     }
 
+    /// The start of the problem `saveAnswer` returns when the answer was saved but retention failed.
+    static let retentionFailure = "Answer saved, but answers older than the retention setting could not be "
+        + "deleted. "
+
     /// Save a completed answer, unless saving was switched off or the caller no longer
     /// wants it (the run was cancelled) while the vault was opening. The refreshed
     /// history is shown only if the caller still wants it and nothing was erased meanwhile.
     ///
-    /// Retention is applied first, as on a reload, so answers older than the setting are deleted
-    /// while the app stays open, not only at launch or when the setting changes (STO-9). The new
-    /// answer is written after it, so it is never among them.
-    func saveAnswer(_ entry: SessionEntry, stillWanted: @MainActor () -> Bool) async throws {
-        guard consentToSave else { return }
+    /// The answer is written first, so a retention failure cannot lose it. Retention is then applied with the
+    /// cutoff a reload uses, so answers older than the setting are deleted while the app stays open, not only
+    /// at launch or when the setting changes (STO-9). The new answer is dated when it completed and the
+    /// shortest setting is one day, so it is never older than the cutoff.
+    ///
+    /// Throws when the answer was not saved. Returns the problem to report when it was saved but the older
+    /// answers could not be deleted, and nil otherwise.
+    @discardableResult
+    func saveAnswer(_ entry: SessionEntry, stillWanted: @MainActor () -> Bool) async throws -> String? {
+        guard consentToSave else { return nil }
         let store = try await database()
-        guard consentToSave && stillWanted() else { return }
+        guard consentToSave && stillWanted() else { return nil }
         let generation = storageGeneration
-        let entries: [SessionEntry]
+        let loaded: SessionHistory
+        var retentionProblem: String?
         do {
-            try await store.expire(before: retentionCutoff())
             try await store.save(entry)
-            entries = try await store.sessions().entries
+            do {
+                try await store.expire(before: retentionCutoff())
+            } catch {
+                retentionProblem = Self.retentionFailure + error.localizedDescription
+            }
+            loaded = try await store.sessions()
         } catch {
             // An erase meanwhile deleted the store, so a failure here is expected.
-            guard unchanged(since: generation) else { return }
+            guard unchanged(since: generation) else { return nil }
             throw error
         }
-        guard unchanged(since: generation) && stillWanted() else { return }
-        history = entries
+        // An erase meanwhile reports itself, and deleted what was written.
+        guard unchanged(since: generation) else { return nil }
+        if stillWanted() {
+            history = loaded.entries
+            olderHistoryExists = loaded.hasOlderEntries
+        }
+        return retentionProblem
     }
 
     func delete(_ entry: SessionEntry) async throws {
@@ -361,6 +384,7 @@ final class SavedData: ObservableObject {
         jobDescription = ""
         savedJobDescription = ""
         history = []
+        olderHistoryExists = false
         confirmingProfileReplacement = false
     }
 }

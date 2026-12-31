@@ -463,6 +463,11 @@ public final class CaptureController: ObservableObject {
         }
         // Updates reach the main actor through separate tasks, which may run out of order. An older
         // one never replaces the newer text of its segment (CAP-6).
+        //
+        // Only the decoder (`SpeechStream`) makes updates in the app, and it numbers every one from 1. An
+        // update without a number (0) comes from a caller that applies its updates in order on the main actor,
+        // as tests do, so 0 is never below a recorded 0 and such updates are applied as they arrive, as before
+        // CAP-6. An unnumbered update after a numbered one of the same segment counts as older and is dropped.
         if let newest = newestUpdates[update.segment], update.sequence < newest {
             return
         }

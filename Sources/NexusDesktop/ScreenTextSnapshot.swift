@@ -2,20 +2,34 @@
 import Foundation
 
 /// A copy of the screen text the Live page shows: the summary line and the selected region's
-/// redacted OCR text (OCR-NOT-FROZEN).
+/// redacted OCR text (OCR-NOT-FROZEN), and when the copy was taken.
 ///
-/// The page replaces its screen text whenever a newer reading arrives. A Live request attaches a
-/// copy taken when the user asked, as the page drew it, and a spoken-question review attaches the
-/// copy frozen with it, which its card shows. A reading that arrives later never changes a request
+/// The page replaces its screen text whenever a newer reading arrives. A Live request attaches the
+/// copy the page took when it last drew before the user asked, and a spoken-question review attaches
+/// the copy frozen with it, which its card shows. A reading that arrives later never changes a request
 /// already made, and text the page never showed is never attached.
 struct ScreenTextSnapshot: Equatable {
     /// The line the page shows above the text (language, diagnostics, tables), or "".
     let summary: String
     /// The region's redacted OCR text, as the page shows it.
     let text: String
+    /// When the copy was taken: when the Live page drew this text, or when a review froze it. The answer
+    /// card's note and the review card show this time, not when the user clicked (frozenocr review F1, F3).
+    let copiedAt: Date
 
-    /// No screen text: the page shows none.
-    static let none = ScreenTextSnapshot(summary: "", text: "")
+    init(summary: String, text: String, copiedAt: Date = Date()) {
+        self.summary = summary
+        self.text = text
+        self.copiedAt = copiedAt
+    }
+
+    /// No screen text: the page shows none. Nothing was copied, so its time is never shown.
+    static let none = ScreenTextSnapshot(summary: "", text: "", copiedAt: .distantPast)
+
+    /// The time of the copy as the cards show it.
+    var copiedTime: String {
+        copiedAt.formatted(date: .omitted, time: .standard)
+    }
 
     /// What a request attaches: the summary line, then the text, as Live requests always joined them.
     var attached: String {
@@ -31,7 +45,7 @@ struct ScreenTextSnapshot: Equatable {
 /// The screen text a Live answer attached and when it was copied, for the note in its answer card.
 struct ScreenTextUse: Equatable {
     enum Moment: Equatable {
-        /// Copied when the user asked a typed question or a follow-up.
+        /// Copied by the Live page when it drew, and passed when the user asked a typed question or a follow-up.
         case asked
         /// Frozen with the spoken-question review the answer was for.
         case reviewed
@@ -39,29 +53,44 @@ struct ScreenTextUse: Equatable {
 
     let snapshot: ScreenTextSnapshot
     let moment: Moment
-    /// When the user asked, or when the review was frozen.
-    let at: Date
 
-    /// The answer card's note: which screen text was sent.
+    /// When the attached copy was taken (`ScreenTextSnapshot.copiedAt`): when the page drew it, which can be
+    /// before the click, or when the review was frozen (frozenocr review F1).
+    var at: Date {
+        snapshot.copiedAt
+    }
+
+    /// The answer card's note: which screen text was sent, and when it was copied.
     var note: String {
-        let time = at.formatted(date: .omitted, time: .standard)
         switch moment {
         case .asked:
-            return "Attached the screen text as shown when you asked, at " + time + "."
+            return "Attached the screen text as the Live page showed it at " + snapshot.copiedTime + "."
         case .reviewed:
-            return "Attached the screen text frozen with the spoken-question review at " + time + "."
+            return "Attached the screen text frozen with the spoken-question review at " + snapshot.copiedTime + "."
         }
     }
 }
 
 extension Workspace {
-    /// The screen text the Live page shows now. It shows the region's text only while screen
-    /// analysis runs, so otherwise there is none.
+    /// The screen text the Live page shows now, copied now. It shows the region's text only while
+    /// screen analysis runs, so otherwise there is none.
     var shownScreenText: ScreenTextSnapshot {
+        shownScreenText(copiedAt: Date())
+    }
+
+    /// The screen text the Live page shows now, as a copy dated `copiedAt`.
+    func shownScreenText(copiedAt: Date) -> ScreenTextSnapshot {
         guard capture.isScreenActive else {
             return .none
         }
-        return ScreenTextSnapshot(summary: capture.screenSummary, text: capture.screenText)
+        return ScreenTextSnapshot(summary: capture.screenSummary, text: capture.screenText, copiedAt: copiedAt)
+    }
+
+    /// The line above the frozen screen text on the spoken-question review card: when that text was
+    /// read from the Live page, and that newer text is not sent (frozenocr review F3).
+    static func frozenScreenTextNote(_ screen: ScreenTextSnapshot) -> String {
+        "The screen text the Live page showed at " + screen.copiedTime + ", when this review was frozen. "
+            + "Newer screen text is not sent."
     }
 
     /// `snapshot` if a Live request may attach it now, else nil: only with the session's consent,

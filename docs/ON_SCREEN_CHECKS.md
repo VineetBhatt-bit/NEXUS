@@ -1,8 +1,8 @@
 # On-screen checks
 
-These are the checks that only a person at the Mac can do in the running app. Automated tests cannot cover them fully: they need real clicks, menus, macOS permission prompts, speech and VoiceOver. Part 4 says which of its expectations tests cover. They cover DESK-24 (closing and quitting ask first), DESK-23 (closing the studio ends the session), DESK-R1 (the spoken-question review card), INFE-1 (the local context window), PANEL (the floating answer panel), MOCK (the Mock studio), FIRST (a first launch in a new account), CODE (isolated tests from the Coding page), STO-8 ("Delete everything"), RUBRIC (the Mock page's rubric estimate), A11Y (the privacy controls with the keyboard and VoiceOver) and CONTRAST (measured contrast).
+These are the checks that only a person at the Mac can do in the running app. Automated tests cannot cover them fully: they need real clicks, menus, macOS permission prompts, speech and VoiceOver. Part 4 says which of its expectations tests cover. They cover DESK-24 (closing and quitting ask first), DESK-23 (closing the studio ends the session), DESK-R1 (the spoken-question review card), INFE-1 (the local context window), PANEL (the floating answer panel), MOCK (the Mock studio), FIRST (a first launch in a new account), CODE (isolated tests from the Coding page), STO-8 ("Delete everything"), RUBRIC (the Mock page's rubric estimate), A11Y (the privacy controls with the keyboard and VoiceOver), CONTRAST (measured contrast) and FROZEN (which screen text a request attaches, OCR-NOT-FROZEN).
 
-Parts 1 to 3 and 5 were written on 2026-12-04 against commit `236420a`, Part 4 on 2026-12-08 against `5103782` and extended on 2026-12-09 against `5d93d96`, Part 6 on 2026-12-12 against `e54156e`, Part 7 on 2026-12-12 against `9ce793c`, Part 8 on 2026-12-12 against `874d6f8`, and Parts 9 to 12 on 2026-12-30 against `e275f92`. Every button title, menu item, alert and message they quote was checked against the code at its commit. The studio and the answer panel were restyled on 2026-12-09; the descriptions of colours and shapes below were updated for that, and no quoted text changed. On 2026-12-10, `ec3ddfc` turned the review card's "Will be sent as" line into a warning box (DESK-R1.2) and `ae5fe67` changed the answer panel's transcript (PANEL.3); those two checks were updated, and their quoted text checked against those commits. On 2026-12-12 every quoted string was checked again against the code at `6dd88c8`. Of 221 distinct strings, 159 appear in the code as quoted. The other 62 are text the app builds from templates, text you type or play, macOS's own text, or the checklist's own words. None was stale. For Parts 9 to 12, a script found 142 of their 178 distinct quoted strings in the code at `e275f92` as quoted; the other 36 are built from templates (such as "Allow … in cloud requests" and "Up to … tokens"), text you type, macOS's own words, paths, or the checklist's own words. macOS's own prompts and system menu items (Quit, Hide, Log Out, the sharing picker, permission dialogs) are not part of the code, so their wording is macOS's. Record each result in the line under the check, and copy the results into HANDOVER.md.
+Parts 1 to 3 and 5 were written on 2026-12-04 against commit `236420a`, Part 4 on 2026-12-08 against `5103782` and extended on 2026-12-09 against `5d93d96`, Part 6 on 2026-12-12 against `e54156e`, Part 7 on 2026-12-12 against `9ce793c`, Part 8 on 2026-12-12 against `874d6f8`, Parts 9 to 12 on 2026-12-30 against `e275f92`, and Part 13 on 2026-12-31 against `f809e0a` with the uncommitted fix-app patch applied (its quoted strings were checked against that code). Every button title, menu item, alert and message they quote was checked against the code at its commit. The studio and the answer panel were restyled on 2026-12-09; the descriptions of colours and shapes below were updated for that, and no quoted text changed. On 2026-12-10, `ec3ddfc` turned the review card's "Will be sent as" line into a warning box (DESK-R1.2) and `ae5fe67` changed the answer panel's transcript (PANEL.3); those two checks were updated, and their quoted text checked against those commits. On 2026-12-12 every quoted string was checked again against the code at `6dd88c8`. Of 221 distinct strings, 159 appear in the code as quoted. The other 62 are text the app builds from templates, text you type or play, macOS's own text, or the checklist's own words. None was stale. For Parts 9 to 12, a script found 142 of their 178 distinct quoted strings in the code at `e275f92` as quoted; the other 36 are built from templates (such as "Allow … in cloud requests" and "Up to … tokens"), text you type, macOS's own words, paths, or the checklist's own words. macOS's own prompts and system menu items (Quit, Hide, Log Out, the sharing picker, permission dialogs) are not part of the code, so their wording is macOS's. Record each result in the line under the check, and copy the results into HANDOVER.md.
 
 ## Before you start
 
@@ -13,10 +13,10 @@ Parts 1 to 3 and 5 were written on 2026-12-04 against commit `236420a`, Part 4 o
 - **What counts as session work.** Text in the question box, an answer on screen or still arriving, any answer given this session, the Coding page's problem, code or test cases, a running or finished check, a Mock studio reply or review, a live transcript, or an open spoken-question review. Switches, cloud consent, blank text and a microphone that has heard nothing do not count.
 - **Permissions.** macOS asks only when you use a capture control, never at launch. "Start mic" asks for Microphone, then Speech Recognition. "Choose window or display…" opens the macOS sharing picker. The build is signed ad hoc, so after a rebuild macOS may ask again. If a prompt does not appear, open the "macOS capture permissions" section on the Live session page and use the Settings link on the matching row, or check NEXUS AI under System Settings → Privacy & Security → Microphone, Speech Recognition, and Screen & System Audio Recording.
 - **On-device speech.** Install on-device dictation for the language you speak (System Settings → Keyboard → Dictation). Without it, no transcript appears.
-- **Ollama.** Parts 2 and 3, check 4 of Part 4, checks 1 to 4 of Part 6, and Part 10 need Ollama running on 127.0.0.1:11434. On this Mac the only local model is `qwen3-coder:30b` (about 18 GB), which swaps heavily on 24 GB. Close other heavy apps, and keep the Colima VM stopped. Part 1 needs no model: do not click "Generate answer" there.
+- **Ollama.** Parts 2 and 3, check 4 of Part 4, checks 1 to 4 of Part 6, Part 10 and Part 13 need Ollama running on 127.0.0.1:11434. On this Mac the only local model is `qwen3-coder:30b` (about 18 GB), which swaps heavily on 24 GB. Close other heavy apps, and keep the Colima VM stopped. Part 1 needs no model: do not click "Generate answer" there.
 - **Playing an interviewer.** NEXUS AI never captures its own audio and is not offered in the sharing picker, so play the question from another app, for example `say "How would you design a URL shortener?"` in Terminal. Pause between sentences: each pause starts a new transcript line. Use headphones while the microphone is on.
 - **No real cloud provider.** No provider key is configured, and none is needed. DESK-R1 check 5 uses the dummy endpoint `https://example.invalid/v1/chat/completions` with an empty Model ID. Do not click "Save provider", do not tick "Update Keychain credential", and do not enter a key. The one exception is Part 9, which saves a made-up key for that dummy endpoint in a temporary account; saving makes no connection.
-- **Order.** Within a part, do the checks in order. Part 4 can be done before the rest of Parts 2 and 3, and Part 6 in the same sitting as them. Part 7 needs a temporary account and no model, and can be done any time. Part 8 needs the `nexus` VM and no model: never run it with the model loaded. Part 9 needs a temporary account and no model. Part 10 needs Ollama and can be done in the same sitting as Part 6. Parts 11 and 12 need no model. Part 5 logs you out of macOS, so save your work in every app first and do it last.
+- **Order.** Within a part, do the checks in order. Part 4 can be done before the rest of Parts 2 and 3, and Part 6 in the same sitting as them. Part 7 needs a temporary account and no model, and can be done any time. Part 8 needs the `nexus` VM and no model: never run it with the model loaded. Part 9 needs a temporary account and no model. Part 10 needs Ollama and can be done in the same sitting as Part 6. Parts 11 and 12 need no model. Part 13 needs Ollama and a shared window, and can be done in the same sitting as Part 2. Part 5 logs you out of macOS, so save your work in every app first and do it last.
 
 ## Part 1: closing and quitting (DESK-24, DESK-23)
 
@@ -1569,6 +1569,76 @@ Expected:
 - The same thresholds as in CONTRAST.1.
 - With Increase contrast, the app's wells, fills and borders get stronger (docs/DESIGN.md). The app's own text colours stay the same, but macOS's colours, such as its primary and secondary text, may change.
 - Pass and fail as in CONTRAST.1.
+
+Result: ☐ pass ☐ fail. What you saw:
+
+## Part 13: which screen text a request attaches (FROZEN, OCR-NOT-FROZEN)
+
+A Live request attaches a copy of the screen text, never what the region reads when the request is built (docs/CAPTURE.md, "Which screen text a request attaches"). A typed question or a follow-up attaches the copy the Live page took when it last drew before the click, and a spoken question attaches the copy frozen with its review. The answer card and the review card say when the copy was taken. This part was written on 2026-12-31 against `f809e0a` with the uncommitted fix-app patch applied, and every string it quotes from the app was checked against that code.
+
+It needs Ollama, as Part 2 does, and a window whose text changes every second. A Terminal window running `while true; do date +%T; sleep 1; done` works. Close it at the end with Control-C.
+
+Tests cover only part of this:
+- ScreenTextSnapshotTests and FrozenScreenTextTests (mocked: a fake engine and a fake capture service, with the screen text set directly) cover which copy a request attaches, the switches, the notes' wording and times, and the review card's line, which one of them reads from the card's accessibility tree in process.
+- No test clicks "Generate answer", a follow-up button or "Answer spoken question", so that each passes the copy the page drew rests on reading the code. That the follow-up buttons get a new copy each time the page redraws has not been confirmed either.
+
+### FROZEN.1: A typed question and a follow-up
+
+Steps:
+
+1. Open NEXUS AI and click "Live session". In the "Capture controls" card, tick "I have consent to capture this session and use live assistance." Tick "Include system audio" too, before you share, because the box is greyed out while sharing; FROZEN.2 needs it.
+2. Click "Choose window or display…" and choose the Terminal window with the running clock. Wait until the screen text box under the region picker shows the clock's time, and watch it change.
+3. Tick "Attach this OCR text".
+4. Type "What time does the screen text show?" in the question box. Look at the Mac's menu bar clock, and click "Generate answer". Write down the menu bar time and the time in the screen text box at the click.
+5. Read the line with the viewfinder icon under the "Response" card's header, and then the answer.
+6. Wait at least 10 seconds after the answer finishes. Click the "More concise" follow-up button under the answer, noting the menu bar time, and read the line again.
+7. Untick "Attach this OCR text" and click "Generate answer" again. Read the "Response" card.
+
+Expected:
+
+- Step 5: the line reads "Attached the screen text as the Live page showed it at" a time, then a full stop. The time is no later than the click, and usually within a few seconds of it, because the page takes a new copy each time it redraws, as it does for each new reading and while you type. The answer gives the time the screen text box showed when you clicked, though a model can misread it.
+- Step 6: the line shows a later time than in step 5, again no later than your click.
+- Step 7: the line is gone: nothing was attached, so there is no note.
+
+Result: ☐ pass ☐ fail. What you saw:
+
+### FROZEN.2: A spoken question sends the text frozen with its review
+
+Steps:
+
+1. Continue from FROZEN.1, still sharing the Terminal window with its system audio. Tick "Attach this OCR text" again.
+2. Play the question from another app, for example `say "What time does the clock show?"`, and wait for its "System audio:" line in the "Live transcript" box.
+3. Click "Review spoken question…". Read the card's first line, and the "Also sent" part near the bottom of the card. Write down the time the card names and the time in the frozen text.
+4. Wait at least 10 seconds, until the screen text box on the Live page shows a later time. Click "Answer spoken question" and wait for the answer.
+5. Read the line with the viewfinder icon under the "Response" card's header, and the answer.
+6. Click "Review again…" and read the "Also sent" part again.
+
+Expected:
+
+- Step 3:
+  - The card's first line reads "Frozen at" a time, then "Speech and screen text after this are not included."
+  - Under "Also sent", a line reads "The screen text the Live page showed at" the same time, then ", when this review was frozen. Newer screen text is not sent." Below it, a box shows the frozen screen text, with the clock's time at the freeze.
+- Step 4: while you wait, the frozen text in the card does not change, though the Live page's screen text box does.
+- Step 5: the line reads "Attached the screen text frozen with the spoken-question review at" the time from step 3. The answer gives the frozen time, not the later one, though a model can misread it.
+- Step 6: "Also sent" now shows the time of the new freeze and the clock's time then.
+
+Result: ☐ pass ☐ fail. What you saw:
+
+### FROZEN.3: A review frozen before any screen text, and clean-up
+
+Steps:
+
+1. Continue from FROZEN.2. Click "Stop sharing". Read the review card's "Also sent" part.
+2. Click "Review again…", if it is still offered, so the review is frozen while no screen text is shown. Then click "Choose window or display…", choose the Terminal window again, and wait for its screen text. Make sure "Attach this OCR text" is ticked. Read "Also sent".
+3. Click "Review again…" and read "Also sent" again.
+4. Click "Discard". Click "Stop sharing". In Terminal, press Control-C. In the toolbar, click "End session", then "End session" in the dialog.
+
+Expected:
+
+- Step 1: the frozen screen text and its line are gone from "Also sent": with sharing stopped, the review's copy is not sent.
+- Step 2: "Also sent" says "No screen text was shown when this review was frozen, so none is sent. Click “Review again…” to include the screen text shown now." and shows no screen text.
+- Step 3: the frozen text and the line "The screen text the Live page showed at" the new time are back.
+- If "Review again…" is not offered in step 2 because the transcript box is gone, record that and skip to step 4.
 
 Result: ☐ pass ☐ fail. What you saw:
 

@@ -226,11 +226,12 @@ struct SpokenQuestionCard: View {
     }
 
     /// The screen text frozen with the review, which answering sends instead of a newer reading
-    /// (OCR-NOT-FROZEN). Like any screen text, the prompt may shorten it to fit.
+    /// (OCR-NOT-FROZEN), and when it was read from the Live page. Like any screen text, the prompt may
+    /// shorten it to fit.
     private func frozenScreenText(_ screen: ScreenTextSnapshot) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             iconRow("paperclip") {
-                Text("The screen text shown when this review was frozen. Newer screen text is not sent.")
+                Text(Workspace.frozenScreenTextNote(screen))
                     .font(.callout)
                     .fixedSize(horizontal: false, vertical: true)
             }

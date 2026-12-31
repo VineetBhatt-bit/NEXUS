@@ -1,10 +1,10 @@
 // Copyright (c) 2026 Vineet Bhatt
 //
 // STO-10: the vault lists at most `Vault.historyLimit` (500) saved answers, and the History page says so
-// once it shows that many. Mocked: a temporary vault with an in-memory key, a fake engine and a private
-// UserDefaults suite (see TestDoubles.swift); the vault itself is real. The page test reads SwiftUI's
-// accessibility tree with the view hosted offscreen, as CapturePauseRenderTests does; how the notice looks
-// is not checked.
+// when more are saved (desktopfixes review F2: not when exactly 500 are). Mocked: a temporary vault with an
+// in-memory key, a fake engine and a private UserDefaults suite (see TestDoubles.swift); the vault itself is
+// real. The page tests read SwiftUI's accessibility tree with the view hosted offscreen, as
+// CapturePauseRenderTests does; how the notice looks is not checked.
 import AppKit
 import NexusStorage
 import SwiftUI
@@ -13,40 +13,91 @@ import XCTest
 
 @MainActor
 final class HistoryLimitTests: WorkspaceTestCase {
-    private let notice = "Showing the latest 500 sessions. Older ones are not listed or searched."
+    private let notice = "At most the latest 500 sessions are listed. Older saved sessions are not listed or "
+        + "searched."
 
-    func testTheNoticeAppearsOnlyAtTheLimit() {
+    func testTheNoticeAppearsOnlyWhenOlderAnswersAreSaved() {
         XCTAssertEqual(Vault.historyLimit, 500)
-        XCTAssertNil(LibraryPanel.historyLimitText(shown: 0))
-        XCTAssertNil(LibraryPanel.historyLimitText(shown: 499))
-        XCTAssertEqual(LibraryPanel.historyLimitText(shown: 500), notice)
+        XCTAssertNil(LibraryPanel.historyLimitText(olderExist: false))
+        XCTAssertEqual(LibraryPanel.historyLimitText(olderExist: true), notice)
     }
 
-    /// The vault holds more than the limit: the history shows the newest 500 and the notice applies.
-    func testMoreSavedAnswersThanTheLimitShowTheNewest500AndTheNotice() async throws {
+    /// Writes `count` answers straight to the vault, numbered from the newest: 0 is a minute old.
+    private func seed(_ count: Int) async throws {
         let vault = try Vault.open(at: service.url, keys: service.keys)
         let now = Date()
-        // Numbered from the newest: 0 is a minute old, 500 is 501 minutes old.
-        for number in 0...Vault.historyLimit {
+        for number in 0..<count {
             try await vault.save(entry("question \(number)", date: now - Double(number + 1) * 60))
         }
+    }
+
+    /// Regression (desktopfixes review F2): exactly 500 saved answers and nothing older is the whole history, so
+    /// the vault reports nothing older and the page shows no notice. The notice used to follow the number shown.
+    func testExactly500SavedAnswersAreAllListedWithoutTheNotice() async throws {
+        try await seed(Vault.historyLimit)
+        let history = try await Vault.open(at: service.url, keys: service.keys).sessions()
+        XCTAssertEqual(history.entries.count, 500)
+        XCTAssertFalse(history.hasOlderEntries)
+
+        let workspace = makeWorkspace()
+        workspace.consentToSave = true
+        await workspace.saved.reload()
+        XCTAssertEqual(workspace.history.count, 500, "Control: all 500 are listed")
+        XCTAssertFalse(workspace.olderHistoryExists)
+        let page = texts(of: LibraryPanel(page: .history).environmentObject(workspace))
+        XCTAssertTrue(page.contains { $0.contains("question 499") }, "Control: the oldest row is listed")
+        XCTAssertFalse(page.contains { $0.contains("not listed or searched") }, "A notice with nothing older")
+    }
+
+    /// One more than the limit: the history shows the newest 500 and the notice. Deleting a row keeps the notice,
+    /// since older answers are still saved; once the vault holds no more than 500, a reload drops it.
+    func test501SavedAnswersShowTheNewest500AndTheNotice() async throws {
+        try await seed(Vault.historyLimit + 1)
+        let history = try await Vault.open(at: service.url, keys: service.keys).sessions()
+        XCTAssertEqual(history.entries.count, 500)
+        XCTAssertTrue(history.hasOlderEntries)
+
         let saved = makeSaved()
         saved.consentToSave = true
         await saved.reload()
-
         XCTAssertEqual(saved.history.count, 500)
         XCTAssertEqual(saved.history.first?.question, "question 0")
         XCTAssertEqual(saved.history.last?.question, "question 499")
-        XCTAssertEqual(LibraryPanel.historyLimitText(shown: saved.history.count), notice)
+        XCTAssertTrue(saved.olderHistoryExists)
 
-        // One fewer saved answer than the limit: every one is listed, with no notice.
         try await saved.delete(try XCTUnwrap(saved.history.first))
+        XCTAssertEqual(saved.history.count, 499)
+        XCTAssertTrue(saved.olderHistoryExists, "Older answers are still saved after a row is deleted")
         await saved.reload()
         XCTAssertEqual(saved.history.count, 500, "The 501st answer now fits")
-        try await saved.delete(try XCTUnwrap(saved.history.first))
+        XCTAssertFalse(saved.olderHistoryExists)
+    }
+
+    /// Erasing saved data clears the list, and the notice with it.
+    func testErasingSavedDataDropsTheNotice() async throws {
+        try await seed(Vault.historyLimit + 1)
+        let saved = makeSaved()
+        saved.consentToSave = true
         await saved.reload()
-        XCTAssertEqual(saved.history.count, 499)
-        XCTAssertNil(LibraryPanel.historyLimitText(shown: saved.history.count))
+        XCTAssertTrue(saved.olderHistoryExists, "Control: more than 500 are saved")
+        let outcome = try await saved.erase(keyWasMissing: false)
+        XCTAssertEqual(outcome, .erased)
+        XCTAssertTrue(saved.history.isEmpty)
+        XCTAssertFalse(saved.olderHistoryExists)
+    }
+
+    /// Saving an answer refreshes the flag with the list: the 501st saved answer brings the notice.
+    func testSavingThe501stAnswerBringsTheNotice() async throws {
+        try await seed(Vault.historyLimit)
+        let saved = makeSaved()
+        saved.consentToSave = true
+        saved.retention = 7
+        await saved.reload()
+        XCTAssertFalse(saved.olderHistoryExists)
+        try await saved.saveAnswer(entry("newest"), stillWanted: { true })
+        XCTAssertEqual(saved.history.first?.question, "newest")
+        XCTAssertEqual(saved.history.count, 500)
+        XCTAssertTrue(saved.olderHistoryExists)
     }
 
     /// Every label and string value in `view`'s accessibility tree.
@@ -72,11 +123,12 @@ final class HistoryLimitTests: WorkspaceTestCase {
         return found
     }
 
-    func testTheHistoryPageStatesTheLimitWhenItIsReached() throws {
+    func testTheHistoryPageStatesTheLimitWhenOlderAnswersAreSaved() throws {
         let workspace = makeWorkspace()
         workspace.consentToSave = true
-        // The list is set directly, as a reload would leave it; the vault test above reads a real vault.
+        // The list and flag are set directly, as a reload would leave them; the tests above read a real vault.
         workspace.saved.history = (0..<Vault.historyLimit).map { entry("question \($0)") }
+        workspace.saved.olderHistoryExists = true
         let full = texts(of: LibraryPanel(page: .history).environmentObject(workspace))
         let search = try XCTUnwrap(full.firstIndex(of: "Search questions or responses"), "No search field:\n\(full)")
         let shown = try XCTUnwrap(full.firstIndex(of: notice), "No limit notice:\n\(full.prefix(20))")
@@ -84,9 +136,9 @@ final class HistoryLimitTests: WorkspaceTestCase {
         let firstRow = try XCTUnwrap(full.firstIndex { $0.contains("question 0") }, "No rows")
         XCTAssertLessThan(shown, firstRow, "The notice is not above the list")
 
-        workspace.saved.history.removeLast()
-        let fewer = texts(of: LibraryPanel(page: .history).environmentObject(workspace))
-        XCTAssertFalse(fewer.contains(notice), "The notice shows below the limit")
-        XCTAssertTrue(fewer.contains { $0.contains("question 0") }, "Control: the rows are still listed")
+        workspace.saved.olderHistoryExists = false
+        let whole = texts(of: LibraryPanel(page: .history).environmentObject(workspace))
+        XCTAssertFalse(whole.contains(notice), "The notice shows with nothing older saved")
+        XCTAssertTrue(whole.contains { $0.contains("question 0") }, "Control: the rows are still listed")
     }
 }
