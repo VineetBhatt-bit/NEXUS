@@ -81,6 +81,13 @@ struct ResponsePanel: View {
             Card("Response") {
                 responseHeader
 
+                // Which screen text a Live answer attached (OCR-NOT-FROZEN).
+                if origin == .live, let used = studio.screenTextUsed {
+                    Label(used.note, systemImage: "text.viewfinder")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
                 // The route badge above shows the thinking dots, so no spinner here.
                 if studio.busy && studio.answer.isEmpty {
                     VStack(alignment: .leading, spacing: 4) {
@@ -350,6 +357,8 @@ struct LivePanel: View {
 
     var body: some View {
         let capturing = capture.isMicrophoneActive || capture.isScreenActive || capture.isSystemAudioActive
+        // The screen text this page draws now: asking attaches this copy, never a newer reading (OCR-NOT-FROZEN).
+        let shownScreen = studio.shownScreenText
 
         VStack(alignment: .leading, spacing: NexusTheme.cardSpacing) {
             captureCard(capturing: capturing)
@@ -361,7 +370,7 @@ struct LivePanel: View {
             questionCard
 
             ResponsePanel(origin: .live, followUps: followUps) { prompt in
-                studio.ask(prompt, as: studio.mode, page: .live, image: capture.frozenJPEG)
+                studio.ask(prompt, as: studio.mode, page: .live, image: capture.frozenJPEG, screen: shownScreen)
             }
         }
     }
@@ -447,7 +456,9 @@ struct LivePanel: View {
     // MARK: Question
 
     private var questionCard: some View {
-        Card("Question") {
+        // The screen text this page draws now: asking attaches this copy, never a newer reading (OCR-NOT-FROZEN).
+        let shownScreen = studio.shownScreenText
+        return Card("Question") {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 12) {
                     modePicker
@@ -482,7 +493,8 @@ struct LivePanel: View {
 
             SessionWrapLayout(spacing: 12, rowSpacing: 8) {
                 Button {
-                    studio.ask(studio.question, as: studio.mode, page: .live, image: capture.frozenJPEG)
+                    studio.ask(studio.question, as: studio.mode, page: .live, image: capture.frozenJPEG,
+                               screen: shownScreen)
                 } label: {
                     // As on the Coding page: the toolbar shows that an answer is being generated.
                     Label(studio.busy && studio.runKind == .live ? "Generating…" : "Generate answer",

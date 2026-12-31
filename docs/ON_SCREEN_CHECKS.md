@@ -359,7 +359,7 @@ Steps:
 8. Clear the 'Model ID' field if it has text. Do not click 'Save provider'. Do not tick 'Update Keychain credential'.
 9. In 'Inference permissions', keep 'Route' on 'Cloud'. Tick 'Allow sending my question to example.invalid this session'.
 10. Leave all five switches below it off: 'Allow earlier turns in cloud requests', 'Allow confirmed profile in cloud requests', 'Allow attached OCR text in cloud requests', 'Allow reviewed image in cloud requests' and 'Allow reviewed transcript in cloud requests'.
-11. Optional, to see more switch names: on Live, with sharing active, click 'Freeze image for review', tick 'Attach reviewed image', and tick 'Attach this OCR text'.
+11. Optional, to see more switch names: on Live, with sharing active, click 'Freeze image for review', tick 'Attach reviewed image', and tick 'Attach this OCR text'. Then click 'Review again…': since OCR-NOT-FROZEN (2026-12-31) a review sends only the screen text shown when it was frozen.
 12. Go back to 'Live session'. Read the warnings. Click 'Answer spoken question' and scroll to the bottom.
 13. Optional: on 'API configuration', tick only the source switches the warnings named, then answer again.
 14. Clean up: set 'Route' back to 'Local' and untick cloud consent. Do not click 'Save provider'.

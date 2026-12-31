@@ -358,16 +358,20 @@ final class SpokenQuestionWorkspaceTests: WorkspaceTestCase {
         let needs = { (label: String) in "The cloud needs \u{201C}Allow " + label + " in cloud requests\u{201D}." }
         XCTAssertEqual(workspace.spokenSharingWarnings, [needs("reviewed transcript")])
 
-        // Present but switched off, or blank: not attached, so not named.
+        // Present but switched off, or blank: not attached, so not named. The review attaches the
+        // screen text frozen with it (OCR-NOT-FROZEN), so each change of the text is frozen again.
         workspace.capture.frozenJPEG = Data([0xff, 0xd8])
         workspace.saved.sessionProfile = "Profile"
+        workspace.capture.isScreenActive = true
         workspace.capture.screenText = "  \n "
+        workspace.reviewSpokenQuestion()
         workspace.useOCR = true
         XCTAssertEqual(workspace.spokenSharingWarnings, [needs("reviewed transcript")])
 
         workspace.useImage = true
         workspace.useProfile = true
         workspace.capture.screenText = "OCR line"
+        workspace.reviewSpokenQuestion()
         XCTAssertEqual(workspace.spokenSharingWarnings, [needs("reviewed transcript"), needs("reviewed image"),
                                                          needs("attached OCR text"), needs("confirmed profile")])
 
@@ -456,6 +460,8 @@ final class SpokenQuestionWorkspaceTests: WorkspaceTestCase {
         workspace.saved.sessionProfile = "Profile"
         workspace.useProfile = true
         workspace.useOCR = true
+        // The page shows screen text only while analysis runs (OCR-NOT-FROZEN).
+        workspace.capture.isScreenActive = true
         workspace.capture.screenText = "OCR line"
         hear(workspace, "What is a heap?")
         workspace.reviewSpokenQuestion()

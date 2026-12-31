@@ -89,6 +89,15 @@ One over-redaction was found the same way: a Swift declaration of a credential-n
 
 About 3% of rows of four 4-digit numbers form a valid card number and are hidden. Review every image and avoid sharing sensitive documents. The capture module opens no network connections, writes no recordings, and cannot execute instructions from recognized text. Stopping or changing the selection discards the frozen image.
 
+**Which screen text a request attaches (OCR-NOT-FROZEN).** The Live page's screen text changes whenever a newer reading arrives, so a request attaches a copy, never what the region reads when the request is built:
+
+- A typed question or a follow-up attaches the redacted text the Live page drew when the user clicked. The page passes that copy with the request, so a reading that arrives in between is not sent.
+- A spoken question attaches the screen text frozen when its review was opened, with the transcript. The review card shows that text under "Also sent" and says that newer screen text is not sent. "Review again…" freezes the current text. A review opened before any screen text was shown sends none, and the card says so.
+- Either copy is attached only with the session's consent, while screen analysis runs, because the page shows the text and its "Attach this OCR text" switch only then, and while that switch is on when the user asks. While sharing is paused or stopped, or the switch is off, a review's copy is not sent.
+- The answer card names the screen text it used: "as shown when you asked" with the time, or "frozen with the spoken-question review" with the review's time.
+
+Mocked tests cover this (`FrozenScreenTextTests`, `ScreenTextSnapshotTests`). No test clicks the buttons, and none of it has been checked on screen.
+
 ## Interactive validation on the release build
 
 1. Start a mock session and enable the microphone. In a quiet room say “How does binary search work?” Watch the level meter, check partial revisions and verify that the transcript stabilizes after a pause.
@@ -100,5 +109,6 @@ About 3% of rows of four 4-digit numbers form a valid card number and are hidden
 7. With the microphone and a shared window running, click "Pause mic" and "Pause sharing". Verify each shows "Paused", the macOS microphone and screen-recording indicators go off, the transcript stays, and speech while paused adds nothing. Click "Resume mic" and "Resume sharing": the same window is read again without the picker, and new speech is transcribed. Pause again, turn off the consent switch, and verify both sources stop.
 8. Under Privacy → Screen analysis, choose "Every 2 seconds" while sharing a window with a running clock or a scrolling log. Verify the screen text changes about every 2 seconds, then return to "Twice a second (default)". Relaunch and verify the choice was kept.
 9. At "Twice a second (default)", share a code editor with a blinking caret and nothing else moving. After the first few seconds, verify the OCR time on the Library page changes no more often than about every 4 seconds. Type one character: the screen text shows it within about 4 seconds. Paste several lines: the screen text shows them within about a second.
+10. Share a window with a running clock, tick "Attach this OCR text", say or play the question "What time does the clock show?" and click "Review spoken question…". Wait until the screen text shows a later time, then click "Answer spoken question". Verify the card showed the earlier time under "Also sent", and that the answer card says "Attached the screen text frozen with the spoken-question review at" the review's time. The answer should give the earlier time, though a model can misread it. Then type a question and click "Generate answer": the answer card says "Attached the screen text as shown when you asked, at" the time you clicked.
 
 The automated capture suite uses generated images and synthetic audio levels. It never opens a user microphone or selects a real screen to satisfy a test.

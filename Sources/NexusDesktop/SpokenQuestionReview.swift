@@ -8,13 +8,17 @@ import NexusIntelligence
 ///
 /// The user sees the question that will be asked, the lines that will be sent as the
 /// transcript, and the exact excerpt after redaction and fitting. Speech that arrives later
-/// is never added; `newerSpeech(in:)` only counts it.
+/// is never added; `newerSpeech(in:)` only counts it. The screen text shown at the freeze is kept
+/// too, and a newer reading never replaces it (OCR-NOT-FROZEN).
 struct SpokenQuestionReview: Equatable {
     /// Tells this review apart from a later one, so an answer is credited to the review it was for.
     let id = UUID()
     /// The frozen lines, oldest first. Lines without text are left out.
     let lines: [TranscriptLine]
     let frozenAt: Date
+    /// The screen text the Live page showed when the review was frozen, or `.none`. Answering
+    /// attaches this copy, never a newer reading, when "Attach this OCR text" is on (OCR-NOT-FROZEN).
+    let screen: ScreenTextSnapshot
     /// The line the question comes from. It is always selected and never left out to fit.
     private(set) var anchor: TranscriptLine.ID
     private(set) var selected: Set<TranscriptLine.ID>
@@ -41,7 +45,8 @@ struct SpokenQuestionReview: Equatable {
 
     /// Nil when no line has text. An unknown `anchor` falls back to the detected one. A repeated
     /// line ID keeps its first line.
-    init?(lines: [TranscriptLine], anchor: TranscriptLine.ID? = nil, frozenAt: Date = Date()) {
+    init?(lines: [TranscriptLine], anchor: TranscriptLine.ID? = nil, frozenAt: Date = Date(),
+          screen: ScreenTextSnapshot = .none) {
         var seen: Set<TranscriptLine.ID> = []
         let spoken = lines.filter { line in
             let hasText = !line.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -53,6 +58,7 @@ struct SpokenQuestionReview: Equatable {
         }
         self.lines = spoken
         self.frozenAt = frozenAt
+        self.screen = screen
         self.anchor = line
         selected = Self.defaultSelection(anchor: line, in: spoken)
         question = Self.suggestion(spoken.first { $0.id == line }?.text ?? "")

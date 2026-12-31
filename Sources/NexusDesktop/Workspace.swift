@@ -90,6 +90,9 @@ final class Workspace: ObservableObject {
     }
     /// The spoken question being reviewed before anything is sent (DESK-R1), or nil.
     @Published var spokenReview: SpokenQuestionReview?
+    /// The screen text the latest Live request attached, for the note in its answer card, or nil
+    /// when it attached none (OCR-NOT-FROZEN).
+    @Published private(set) var screenTextUsed: ScreenTextUse?
     @Published var useProfile = false
     /// The Live page's switch that includes the job description (job-description context).
     @Published var useJobDescription = false
@@ -407,13 +410,14 @@ final class Workspace: ObservableObject {
     static let spokenPrompt = "Answer the interview question quoted in spokenQuestion, "
         + "using transcriptEvidence for context."
 
-    /// Freezes the live transcript's lines for review. Nothing is sent.
+    /// Freezes the live transcript's lines, and the screen text the page shows, for review. Nothing is sent.
     func reviewSpokenQuestion(anchor: TranscriptLine.ID? = nil) {
         guard authorized else {
             message = "Confirm that live assistance is authorized."
             return
         }
-        guard let review = SpokenQuestionReview(lines: capture.lines, anchor: anchor) else {
+        guard let review = SpokenQuestionReview(lines: capture.lines, anchor: anchor,
+                                                screen: shownScreenText) else {
             message = "Nothing has been heard yet."
             return
         }
@@ -441,8 +445,10 @@ final class Workspace: ObservableObject {
         let reviewID = review.id
         let sentQuestion = review.sentQuestion
         let excerpt = review.excerpt
+        // The screen text frozen with the review, which its card shows, never a newer reading (OCR-NOT-FROZEN).
+        let screen = ScreenTextUse(snapshot: review.screen, moment: .reviewed, at: review.frozenAt)
         submit(Self.spokenPrompt, as: mode, page: .live, image: capture.frozenJPEG,
-               transcript: excerpt, spokenQuestion: sentQuestion) { [weak self] _ in
+               transcript: excerpt, spokenQuestion: sentQuestion, screen: screen) { [weak self] _ in
             guard let self, self.spokenReview?.id == reviewID else {
                 return
             }
@@ -459,9 +465,10 @@ final class Workspace: ObservableObject {
         return review.answeredAt == nil
     }
 
-    /// The OCR text a Live request would attach now: the selected region's text, if its switch is on.
+    /// The OCR text a typed Live question would attach now: the screen text the page shows, if its
+    /// switch is on (see `attachableScreenText`). A spoken question attaches `reviewScreenText` instead.
     var attachedScreenText: String {
-        useOCR ? [capture.screenSummary, capture.screenText].joined(separator: "\n") : ""
+        attachableScreenText(shownScreenText)?.attached ?? ""
     }
 
     /// Whether a Live request would attach OCR text now. Blank text is never attached (DESK-20).
@@ -505,7 +512,7 @@ final class Workspace: ObservableObject {
         if useImage && capture.frozenJPEG != nil {
             sources.append(.image)
         }
-        if attachesScreenText {
+        if reviewScreenText != nil {
             sources.append(.screen)
         }
         if useProfile && !saved.sessionProfile.isEmpty {
@@ -554,12 +561,18 @@ final class Workspace: ObservableObject {
         { source in lead + " needs \u{201C}Allow " + source.sharingLabel + " in cloud requests\u{201D}." }
     }
 
-    func ask(_ prompt: String, as interviewMode: InterviewMode, page origin: Page, image: Data? = nil) {
-        submit(prompt, as: interviewMode, page: origin, image: image, transcript: "", spokenQuestion: "")
+    /// `screen` is the screen text the page drew when the user asked: the Live page passes the copy it
+    /// shows, so a reading that arrives after it is never attached (OCR-NOT-FROZEN). Without one, the
+    /// text the page shows now is copied.
+    func ask(_ prompt: String, as interviewMode: InterviewMode, page origin: Page, image: Data? = nil,
+             screen: ScreenTextSnapshot? = nil) {
+        let shown = ScreenTextUse(snapshot: screen ?? shownScreenText, moment: .asked, at: Date())
+        submit(prompt, as: interviewMode, page: origin, image: image, transcript: "", spokenQuestion: "",
+               screen: shown)
     }
 
     private func submit(_ prompt: String, as interviewMode: InterviewMode, page origin: Page,
-                        image: Data?, transcript: String, spokenQuestion: String,
+                        image: Data?, transcript: String, spokenQuestion: String, screen: ScreenTextUse,
                         onAnswer: (@MainActor (String) -> Void)? = nil) {
         guard !answers.busy, !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         if interviewMode == .live && !authorized {
@@ -567,9 +580,12 @@ final class Workspace: ObservableObject {
             return
         }
         guard let requestOrigin = origin.requestOrigin else { return }
+        // Only the copy of the screen text the user saw is attached, never what the region reads
+        // now, and only with consent while its switch is on (OCR-NOT-FROZEN).
+        let attachedScreen = attachableScreenText(screen.snapshot) == nil ? nil : screen
         // The Live page's switches attach context to Live requests only (DESK-6).
         var attachments = LiveAttachments(
-            screen: attachedScreenText,
+            screen: attachedScreen?.snapshot.attached ?? "",
             image: useImage ? image : nil,
             profile: useProfile ? saved.sessionProfile : "",
             transcript: transcript,
@@ -591,6 +607,8 @@ final class Workspace: ObservableObject {
         } else {
             request.onAnswer = onAnswer
         }
+        // The guards above are `AnswerSession.ask`'s, so this request starts.
+        screenTextUsed = requestOrigin == .live ? attachedScreen : nil
         answers.ask(request)
     }
 
@@ -674,6 +692,7 @@ final class Workspace: ObservableObject {
     func end() {
         confirmingEnd = false
         answers.reset()
+        screenTextUsed = nil
         coding.reset()
         captureService.stopAll()
         capture.clearTranscript()

@@ -35,8 +35,11 @@ struct SpokenQuestionCard: View {
     private var header: some View {
         let newer = review.newerSpeech(in: capture.lines)
         let frozen = review.frozenAt.formatted(date: .omitted, time: .standard)
+        let after = studio.reviewScreenText == nil
+            ? "Speech after this is not included."
+            : "Speech and screen text after this are not included."
         return HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Text("Frozen at \(frozen). Speech after this is not included.")
+            Text("Frozen at \(frozen). " + after)
                 .font(.callout)
                 .foregroundStyle(.secondary)
             Spacer(minLength: 8)
@@ -190,10 +193,14 @@ struct SpokenQuestionCard: View {
     /// The other sources the answer sends, as a group of its own under a divider.
     @ViewBuilder private var alsoSent: some View {
         let notes = attachmentNotes
-        if imageData != nil || !notes.isEmpty {
+        let screen = studio.reviewScreenText
+        if imageData != nil || screen != nil || !notes.isEmpty {
             HairlineDivider()
             VStack(alignment: .leading, spacing: 8) {
                 sectionLabel("Also sent")
+                if let screen {
+                    frozenScreenText(screen)
+                }
                 if let data = imageData, let image = NSImage(data: data) {
                     HStack(spacing: 8) {
                         Image(nsImage: image)
@@ -215,6 +222,27 @@ struct SpokenQuestionCard: View {
                     }
                 }
             }
+        }
+    }
+
+    /// The screen text frozen with the review, which answering sends instead of a newer reading
+    /// (OCR-NOT-FROZEN). Like any screen text, the prompt may shorten it to fit.
+    private func frozenScreenText(_ screen: ScreenTextSnapshot) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            iconRow("paperclip") {
+                Text("The screen text shown when this review was frozen. Newer screen text is not sent.")
+                    .font(.callout)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            ScrollView {
+                Text(verbatim: screen.attached.trimmingCharacters(in: .newlines))
+                    .font(.system(.caption, design: .monospaced))
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(maxHeight: 100)
+            .padding(12)
+            .wellBackground(cornerRadius: 10)
         }
     }
 
@@ -291,9 +319,9 @@ struct SpokenQuestionCard: View {
 
     private var attachmentNotes: [String] {
         var notes: [String] = []
-        if studio.attachesScreenText {
-            notes.append("The current OCR text from the selected region, read when you send. It is not part of "
-                         + "this review.")
+        if studio.reviewMissesScreenText {
+            notes.append("No screen text was shown when this review was frozen, so none is sent. Click "
+                         + "\u{201C}Review again\u{2026}\u{201D} to include the screen text shown now.")
         }
         if studio.useProfile && !studio.sessionProfile.isEmpty {
             notes.append("Your confirmed profile.")
