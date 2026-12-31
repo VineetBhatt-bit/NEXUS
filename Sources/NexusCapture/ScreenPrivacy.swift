@@ -100,22 +100,7 @@ public enum ScreenPrivacy {
             }
         }
 
-        // `Server=db;User Id=app;Password=value;`: hide only the value, whatever its shape, when
-        // the line also names another connection-string key. Each line is searched once.
-        var linesWithKeyword: [Int: Bool] = [:]
-        for match in connectionPassword.matches(in: text, range: whole) {
-            let valueRange = match.range(at: 1)
-            let line = lineRange(containing: match.range, in: nsText)
-            guard isConnectionStringPassword(match.range, value: valueRange, line: line, in: nsText) else {
-                continue
-            }
-            let hasKeyword = linesWithKeyword[line.location]
-                ?? (connectionKeyword.firstMatch(in: text, range: line) != nil)
-            linesWithKeyword[line.location] = hasKeyword
-            if hasKeyword {
-                ranges.append(valueRange)
-            }
-        }
+        ranges += connectionPasswordRanges(in: text, nsText, whole)
         return merged(ranges)
     }
 
@@ -146,14 +131,23 @@ public enum ScreenPrivacy {
 
     /// Formats that are sensitive wherever they appear.
     private static let patterns: [Pattern] = [
-        // PEM private key blocks, including blocks cut off at the end of the region.
-        Pattern(#"(?is)-{2,}\s*BEGIN\s+[A-Z ]*PRIVATE\s+KEY\s*-{2,}.*?(?:-{2,}\s*END\s+[A-Z ]*PRIVATE\s+KEY\s*-{2,}|\z)"#),
-        // HTTP bearer credentials. Only a value that looks generated is hidden, so prose such
-        // as "Bearer tokens are…" stays readable (CAP-18). Never crosses a line break.
-        Pattern(#"(?i)\bBearer[ \t]+([A-Za-z0-9._~+/|%-]+=*)"#, hiding: 1, accept: ScreenPrivacy.isBearerCredential),
-        // Bearer values of 16 or more lower-case letters, or of 4 or more digits. A shorter
-        // lower-case value stays, because prose puts words such as "scheme" after "Bearer".
-        Pattern(#"(?i)\bBearer[ \t]+((?-i:[a-z]{16,})|[0-9]{4,})(?![A-Za-z0-9_~+/|%=-]|\.[A-Za-z0-9])"#,
+        // PEM private key blocks, including blocks cut off at the end of the region. A dash run is
+        // tried only from its first dash: tried from every dash, each try rescanned the rest of the
+        // run, and 12,000 dashes took about 4 s. The leftmost match always starts at a run's first
+        // dash, and so does its END line, so this matches exactly what the unanchored form did.
+        Pattern(#"(?is)(?<!-)-{2,}\s*BEGIN\s+[A-Z ]*PRIVATE\s+KEY\s*-{2,}.*?"#
+                + #"(?:(?<!-)-{2,}\s*END\s+[A-Z ]*PRIVATE\s+KEY\s*-{2,}|\z)"#),
+        // HTTP bearer credentials, after "Bearer" and spaces or a colon (`Bearer: …`). Only a value that
+        // looks generated is hidden, so prose such as "Bearer tokens are…" stays readable (CAP-18). Never
+        // crosses a line break.
+        Pattern(#"(?i)\bBearer(?:[ \t]*:[ \t]*|[ \t]+)([A-Za-z0-9._~+/|%-]+=*)"#,
+                hiding: 1, accept: ScreenPrivacy.isBearerCredential),
+        // Bearer values of 16 or more lower-case letters, with any `.xxx` parts after them, or of 4 or more
+        // digits. A shorter lower-case value stays, because prose puts words such as "scheme" after "Bearer".
+        // The value is hidden whole or not at all: it must not continue with other characters, so a hyphenated
+        // word ("telecommunications-grade") stays.
+        Pattern(#"(?i)\bBearer(?:[ \t]*:[ \t]*|[ \t]+)((?-i:[a-z]{16,})(?:\.[A-Za-z0-9]+)*|[0-9]{4,})"#
+                + #"(?![A-Za-z0-9_~+/|%=-]|\.[A-Za-z0-9])"#,
                 hiding: 1, accept: ScreenPrivacy.isPlainBearerCredential),
         // GitHub, OpenAI-style `sk-`, AWS access key IDs and Slack tokens.
         Pattern(#"\b(?:gh[pousr]_[A-Za-z0-9_]{12,}|github_pat_[A-Za-z0-9_]{12,}|sk-[A-Za-z0-9_-]{12,}|(?:AKIA|ASIA)[A-Z0-9]{16}|xox[baprs]-[A-Za-z0-9-]{10,})\b"#),
@@ -187,8 +181,9 @@ public enum ScreenPrivacy {
         // label, or `:` and a path.
         Pattern(#"(?<![A-Za-z0-9._%+\-])(?<!://)(?<!\[)(?<!(?:ssh|scp|sftp|mosh|rsync) )(?!git@)[A-Za-z0-9_][A-Za-z0-9._%+\-]*[ \t]{0,2}@[ \t]{0,2}[A-Za-z0-9](?:[A-Za-z0-9\-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9\-]*[A-Za-z0-9])?)*\.[A-Za-z]{2,}(?![A-Za-z0-9_(]|:[\w.~\-]*/|\.[A-Za-z0-9])"#,
                 accept: ScreenPrivacy.isEmailAddress, skipOnExampleLines: true),
-        // The password in an `email:password` line.
-        Pattern(#"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}:([^\s/:@]{4,})(?=[\s,;]|$)"#,
+        // The password in an `email:password` line. Like the PEM rule, it starts only where the
+        // address characters start (12,000 of them took about 1.5 s); the leftmost match always did.
+        Pattern(#"(?<![A-Za-z0-9._%+\-])[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}:([^\s/:@]{4,})(?=[\s,;]|$)"#,
                 hiding: 1, accept: ScreenPrivacy.looksGenerated),
         // UPI IDs built from a mobile number (9876543210@upi) and WhatsApp links.
         Pattern(#"(?<![\w.\-])(\d{10})@[A-Za-z]{2,}(?![A-Za-z0-9])"#, hiding: 1),
@@ -334,25 +329,46 @@ public enum ScreenPrivacy {
         return NSRange(location: firstDash, length: NSMaxRange(range) - firstDash)
     }
 
-    /// One of the eight lines after the BEGIN line is key material: only base64 characters and
-    /// spaces OCR may add, with a run of 32 or more that has a digit or both cases. Key lines hold
-    /// 64 or 70. A hexadecimal run is a hash such as a commit ID, not key material.
+    /// One of the eight lines after the BEGIN line is key material. Lines end at any line break: Swift reads
+    /// `\r\n` as one character, so splitting at `\n` alone missed every line of a CRLF key block.
     private static func hasKeyBody(_ afterBegin: String) -> Bool {
-        let pieces = afterBegin.split(separator: "\n", maxSplits: 9, omittingEmptySubsequences: false)
-        let lines = pieces.dropFirst().prefix(8)
-        return lines.contains { line in
-            let isSpace: (Character) -> Bool = { $0 == " " || $0 == "\t" || $0 == "\r" }
-            let base64 = line.allSatisfy { character in
-                isSpace(character) || (character.isASCII && (character.isLetter || character.isNumber))
-                    || "+/=".contains(character)
-            }
-            guard base64, let run = line.split(whereSeparator: isSpace).max(by: { $0.count < $1.count }) else {
-                return false
-            }
-            let mixed = run.contains(where: \.isNumber)
-                || (run.contains(where: \.isLowercase) && run.contains(where: \.isUppercase))
-            return run.count >= 32 && mixed && !run.allSatisfy(\.isHexDigit)
+        let pieces = afterBegin.split(maxSplits: 9, omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+        return pieces.dropFirst().prefix(8).contains(where: isKeyMaterial)
+    }
+
+    /// A line of key material: only base64 characters and spaces OCR may add. Key lines hold 64 or 70 characters.
+    /// - Unbroken: a run of 32 or more that has a digit or both cases. A hexadecimal run is a hash such as a
+    ///   commit ID, not key material.
+    /// - Broken by OCR into at most four pieces: 40 or more characters in all, with a digit, and with at least a
+    ///   quarter of the letters in each case, as random base64 has; words and identifiers (`convertToPkcs8`)
+    ///   have far fewer capitals. Every piece of 12 or more has both cases, so a commit ID, a hexadecimal
+    ///   fingerprint or an upper-case name is not key material.
+    private static func isKeyMaterial(_ line: Substring) -> Bool {
+        let isSpace: (Character) -> Bool = { $0 == " " || $0 == "\t" || $0 == "\r" }
+        let base64 = line.allSatisfy { character in
+            isSpace(character) || (character.isASCII && (character.isLetter || character.isNumber))
+                || "+/=".contains(character)
         }
+        let pieces = line.split(whereSeparator: isSpace)
+        guard base64, let run = pieces.max(by: { $0.count < $1.count }) else {
+            return false
+        }
+        let mixed = run.contains(where: \.isNumber)
+            || (run.contains(where: \.isLowercase) && run.contains(where: \.isUppercase))
+        if run.count >= 32 && mixed && !run.allSatisfy(\.isHexDigit) {
+            return true
+        }
+        let joined = pieces.joined()
+        guard pieces.count <= 4, joined.count >= 40, joined.contains(where: \.isNumber) else {
+            return false
+        }
+        let letters = joined.filter(\.isLetter).count
+        let upper = joined.filter(\.isUppercase).count
+        let lower = joined.filter(\.isLowercase).count
+        let oneCasePiece = pieces.contains { piece in
+            piece.count >= 12 && !(piece.contains(where: \.isLowercase) && piece.contains(where: \.isUppercase))
+        }
+        return upper * 4 >= letters && lower * 4 >= letters && !oneCasePiece
     }
 
     private static func isExampleLine(containing range: NSRange, in text: NSString) -> Bool {
@@ -595,35 +611,165 @@ public enum ScreenPrivacy {
         pattern: #"(["'])(-{0,2}[A-Za-z_][A-Za-z0-9_.-]*)\1[ \t]*,[ \t]*(?:[A-Za-z_]+[ \t]*=[ \t]*)?(["'])([^"'\n]+)\3"#
     )
 
-    /// `Password=` or `Pwd=` in any case, then a value up to `;`, whitespace or a quote, or an
-    /// ODBC `{…}` value. Group 1 is the value.
+    /// `Password=` or `Pwd=` in any case, with optional spaces around `=`, then a value. Group 1 holds the spaces
+    /// before `=` and group 2 those after it. Group 3 is the value: an ODBC `{…}` value, or a token up to `;` or
+    /// whitespace whose first character is not a quote, `{`, `=` or `>`. Quotes and brackets inside the token are
+    /// kept in it, so that a value is never cut in the middle (`cfg["pw"]`); `trimmedValue` removes the code
+    /// around a string that ends there.
     private static let connectionPassword = try! NSRegularExpression(
-        pattern: #"(?i)(?<![A-Za-z0-9_.$-])(?:password|pwd)=(\{[^}\n]*\}|[^;\s"'`{][^;\s"'`]*)"#
+        pattern: #"(?i)(?<![A-Za-z0-9_.$-])(?:password|pwd)([ \t]*)=([ \t]*)(\{[^}\n]*\}|[^;\s"'`{=>][^;\s]*)"#
     )
 
-    /// Another connection-string keyword followed by `=`.
+    /// The connection-string keywords other than the password.
+    private static let connectionKeywords = #"(?:server|data source|host|database|initial catalog|user ?id|uid|"#
+        + #"user ?name|user|driver|dsn|provider|port|dbname)"#
+
+    /// Another connection-string keyword followed by `=`, with optional spaces before it, which group 1 holds.
+    /// `==` is a comparison, not a pair.
     private static let connectionKeyword = try! NSRegularExpression(
-        pattern: #"(?i)(?<![A-Za-z0-9_.$-])(?:server|data source|host|database|initial catalog|user ?id|uid|"#
-            + #"user ?name|user|driver|dsn|provider|port|dbname)="#
+        pattern: #"(?i)(?<![A-Za-z0-9_.$-])"# + connectionKeywords + #"([ \t]*)=(?!=)"#
     )
 
-    /// A password pair that may belong to a connection string: joined to the rest by `;`, and
-    /// holding a value rather than a reference, placeholder, path or call. Code such as
-    /// `connect(user=user, password=password)` joins pairs with commas instead. The caller also
-    /// requires another connection-string keyword on the line.
-    private static func isConnectionStringPassword(_ pair: NSRange, value: NSRange, line: NSRange,
-                                                   in text: NSString) -> Bool {
-        var previous = pair.location - 1
-        while previous >= line.location && [0x20, 0x09].contains(text.character(at: previous)) {
-            previous -= 1
+    /// A connection-string keyword pair on a neighbouring line: it starts its line (after spaces or a quote) or
+    /// follows a `;`, and a `;` ends it.
+    private static let neighbourConnectionKeyword = try! NSRegularExpression(
+        pattern: #"(?im)(?:^|;)[ \t"'`]*"# + connectionKeywords + #"([ \t]*)=(?!=)[^;\n]*;"#
+    )
+
+    /// How many lines above and below a password pair may hold the rest of its connection string.
+    private static let connectionNeighbourLines = 3
+
+    /// Connection-string password values (`Server=db;User Id=app;Password=value;`): only the value is hidden,
+    /// whatever its shape. The pair must be joined to the rest by `;` and hold a value rather than a reference,
+    /// and other connection-string keys must name the string:
+    /// - `Password=value`: one other keyword pair written without spaces on the same line, or two of any kind;
+    /// - `Password = value`: two other keyword pairs, and the pair must start its line or follow a `;` or quote;
+    /// - a string split over lines, written without spaces around `=`: one unspaced keyword pair on the
+    ///   password's line or on up to three lines on either side (not past a blank line), where a neighbour's pair
+    ///   must start its line or follow a `;`, and end with a `;`. The password pair must start its line or follow
+    ///   a `;`. Code such as `host = h;` over three lines then `password = pw;` is not a connection string.
+    private static func connectionPasswordRanges(in text: String, _ nsText: NSString, _ whole: NSRange) -> [NSRange] {
+        // Each line's own keyword pairs, and those of its neighbours, are counted once.
+        var lineCounts: [Int: KeywordCount] = [:]
+        var neighbourCounts: [Int: KeywordCount] = [:]
+        var aroundCounts: [Int: KeywordCount] = [:]
+        func count(_ expression: NSRegularExpression, in line: NSRange) -> KeywordCount {
+            var result = KeywordCount()
+            for match in expression.matches(in: text, range: line) {
+                result.add(spaced: match.range(at: 1).length > 0)
+            }
+            return result
         }
-        let followsSemicolon = previous >= line.location && text.character(at: previous) == 0x3B
-        let end = NSMaxRange(value)
-        let followedBySemicolon = end < NSMaxRange(line) && text.character(at: end) == 0x3B
-        guard followsSemicolon || followedBySemicolon else {
-            return false
+        func around(_ line: NSRange) -> KeywordCount {
+            if let known = aroundCounts[line.location] {
+                return known
+            }
+            var result = KeywordCount()
+            for neighbour in neighbourLines(of: line, in: nsText) {
+                let counted = neighbourCounts[neighbour.location] ?? count(neighbourConnectionKeyword, in: neighbour)
+                neighbourCounts[neighbour.location] = counted
+                result.add(counted)
+            }
+            aroundCounts[line.location] = result
+            return result
         }
-        let candidate = text.substring(with: value)
+        var ranges: [NSRange] = []
+        for match in connectionPassword.matches(in: text, range: whole) {
+            let line = lineRange(containing: match.range, in: nsText)
+            let raw = match.range(at: 3)
+            let value = trimmedValue(raw, in: nsText)
+            guard value.length > 0, isConnectionStringValue(nsText.substring(with: value)) else {
+                continue
+            }
+            let spaced = match.range(at: 1).length > 0 || match.range(at: 2).length > 0
+            let before = previousCharacter(before: match.range.location, from: line.location, in: nsText)
+            let after = nextCharacter(after: NSMaxRange(raw), upTo: NSMaxRange(line), in: nsText)
+            let startsPair = before == nil || before == ";" || before.map { "\"'`".contains($0) } == true
+            let joined = before == ";" || after == ";"
+            if spaced && !startsPair {
+                continue
+            }
+            var evidence = lineCounts[line.location] ?? count(connectionKeyword, in: line)
+            lineCounts[line.location] = evidence
+            if joined && evidence.names(passwordSpaced: spaced) {
+                ranges.append(value)
+                continue
+            }
+            // A string split over lines: the pair starts its line or follows a `;`, and is joined by a `;` on
+            // its line or, as the last pair, by the `;` that ends the line above.
+            guard !spaced, before == nil || before == ";" else {
+                continue
+            }
+            guard joined || lastCharacter(ofLineBefore: line, in: nsText) == ";" else {
+                continue
+            }
+            evidence.add(around(line))
+            if evidence.unspaced >= 1 {
+                ranges.append(value)
+            }
+        }
+        return ranges
+    }
+
+    /// Keyword pairs counted as evidence of a connection string.
+    private struct KeywordCount {
+        var unspaced = 0
+        var spaced = 0
+
+        mutating func add(spaced isSpaced: Bool) {
+            if isSpaced {
+                spaced += 1
+            } else {
+                unspaced += 1
+            }
+        }
+
+        mutating func add(_ other: KeywordCount) {
+            unspaced += other.unspaced
+            spaced += other.spaced
+        }
+
+        /// Enough pairs to call the text a connection string. An unspaced password pair needs one unspaced
+        /// keyword pair; otherwise two pairs of any kind are needed, because code writes `host = h;` too.
+        func names(passwordSpaced: Bool) -> Bool {
+            (!passwordSpaced && unspaced >= 1) || unspaced + spaced >= 2
+        }
+    }
+
+    private static let closingPartners: [Character: Character] = [")": "(", "]": "[", "}": "{"]
+
+    /// `raw` without the code that closes a string ending at the value: a quote, `)`, `]` or `}` that has no
+    /// partner inside the value, and a `,` after one of them. `Password=abc";` hides `abc`.
+    private static func trimmedValue(_ raw: NSRange, in text: NSString) -> NSRange {
+        var characters = Array(text.substring(with: raw))
+        var counts: [Character: Int] = [:]
+        for character in characters where "\"'`()[]{}".contains(character) {
+            counts[character, default: 0] += 1
+        }
+        while let last = characters.last {
+            let previous = characters.count >= 2 ? characters[characters.count - 2] : nil
+            let unpartnered: Bool
+            if last == "," {
+                unpartnered = previous.map { "\"'`)]}".contains($0) } ?? false
+            } else if "\"'`".contains(last) {
+                unpartnered = counts[last, default: 0] % 2 == 1
+            } else if let opener = closingPartners[last] {
+                unpartnered = counts[opener, default: 0] < counts[last, default: 0]
+            } else {
+                unpartnered = false
+            }
+            guard unpartnered else {
+                break
+            }
+            counts[last, default: 0] -= 1
+            characters.removeLast()
+        }
+        return NSRange(location: raw.location, length: (String(characters) as NSString).length)
+    }
+
+    /// A password value rather than a reference, placeholder, path or code. Code such as
+    /// `connect(user=user, password=password)` joins pairs with commas instead, so the caller also requires a `;`.
+    private static func isConnectionStringValue(_ candidate: String) -> Bool {
         if isPlaceholder(candidate) || isReference(candidate) || candidate.hasPrefix("<") {
             return false
         }
@@ -631,11 +777,74 @@ public enum ScreenPrivacy {
         if ["mypassword", "yourpassword"].contains(candidate.lowercased()) {
             return false
         }
-        // `user=u;password=getPassword();` is code: the value is a call.
-        if candidate.range(of: #"^[A-Za-z_$][A-Za-z0-9_$.]*\(.*\)$"#, options: .regularExpression) != nil {
+        // `config.password`, `settings.DbPassword`: a reference to where the password is kept.
+        if isDottedReference(candidate) {
+            return false
+        }
+        // Code: a call or a subscript, such as `getPassword()`, `os.environ["X"]` or `cfg["pw"]`.
+        if candidate.range(of: #"^[A-Za-z_$][A-Za-z0-9_$.]*[(\[]"#, options: .regularExpression) != nil {
             return false
         }
         return !["/", "~/", "./", "../"].contains(where: { candidate.hasPrefix($0) })
+    }
+
+    /// The last character before `location` on its line, skipping spaces and tabs; nil at the line's start.
+    private static func previousCharacter(before location: Int, from lineStart: Int, in text: NSString) -> Character? {
+        var index = location - 1
+        while index >= lineStart && [0x20, 0x09].contains(text.character(at: index)) {
+            index -= 1
+        }
+        return index >= lineStart ? Character(UnicodeScalar(text.character(at: index)) ?? " ") : nil
+    }
+
+    /// The first character at or after `location` before `end`, skipping spaces and tabs; nil at the end.
+    private static func nextCharacter(after location: Int, upTo end: Int, in text: NSString) -> Character? {
+        var index = location
+        while index < end && [0x20, 0x09].contains(text.character(at: index)) {
+            index += 1
+        }
+        return index < end ? Character(UnicodeScalar(text.character(at: index)) ?? " ") : nil
+    }
+
+    /// The last character of the line above `line` that is not a space or tab; nil for the first line.
+    private static func lastCharacter(ofLineBefore line: NSRange, in text: NSString) -> Character? {
+        guard line.location > 0 else {
+            return nil
+        }
+        let previous = lineRange(containing: NSRange(location: line.location - 1, length: 0), in: text)
+        return previousCharacter(before: NSMaxRange(previous), from: previous.location, in: text)
+    }
+
+    /// Up to `connectionNeighbourLines` lines above and below `line`, stopping at a blank line or the text's edge.
+    private static func neighbourLines(of line: NSRange, in text: NSString) -> [NSRange] {
+        var result: [NSRange] = []
+        var above = line
+        for _ in 0..<connectionNeighbourLines {
+            guard above.location > 0 else {
+                break
+            }
+            above = lineRange(containing: NSRange(location: above.location - 1, length: 0), in: text)
+            if text.substring(with: above).trimmingCharacters(in: .whitespaces).isEmpty {
+                break
+            }
+            result.append(above)
+        }
+        var below = line
+        for _ in 0..<connectionNeighbourLines {
+            var start = 0
+            var end = 0
+            var contentsEnd = 0
+            text.getLineStart(&start, end: &end, contentsEnd: &contentsEnd, for: below)
+            guard end < text.length, end > contentsEnd else {
+                break
+            }
+            below = lineRange(containing: NSRange(location: end, length: 0), in: text)
+            if text.substring(with: below).trimmingCharacters(in: .whitespaces).isEmpty {
+                break
+            }
+            result.append(below)
+        }
+        return result
     }
 
     /// Coding-problem examples quote their inputs; those are test data, not secrets.

@@ -593,4 +593,252 @@ final class RedactionTests: XCTestCase {
             XCTAssertEqual(ScreenPrivacy.redact(line), line, "Ordinary line was altered")
         }
     }
+
+    // MARK: Review fixes of the 2026-12-31 rules
+
+    /// Connection strings split over lines, or written with spaces around `=` (review finding F1). Only the
+    /// password value is hidden.
+    private var splitAndSpacedConnectionStrings: [(line: String, expected: String)] {
+        let value = "Tang3rine" + "_42"
+        return [
+            ("Server=h;\nDatabase=d;\nUser Id=u;\nPassword=" + value + ";",
+             "Server=h;\nDatabase=d;\nUser Id=u;\nPassword=[redacted];"),
+            ("User Id=u;\nPassword=" + value + ";\nServer=h;", "User Id=u;\nPassword=[redacted];\nServer=h;"),
+            // The last pair, without a `;` of its own.
+            ("Server=db;\nUser Id=app;\nPassword=" + value, "Server=db;\nUser Id=app;\nPassword=[redacted]"),
+            // An editor wrapped the string, so the keys are on the line above.
+            ("\"Default\": \"Server=tcp:db.example.test,1433;Initial Catalog=hr;User ID=hr_ro;\nPwd=" + value
+                + ";Encrypt=True;\"",
+             "\"Default\": \"Server=tcp:db.example.test,1433;Initial Catalog=hr;User ID=hr_ro;\n"
+                + "Pwd=[redacted];Encrypt=True;\""),
+            ("Server=h;Database=d;Password = " + value + ";", "Server=h;Database=d;Password = [redacted];"),
+            ("Server = db; Database = app; User Id = sa; Password = " + value + ";",
+             "Server = db; Database = app; User Id = sa; Password = [redacted];"),
+        ]
+    }
+
+    /// Code that sets credential-named variables over several lines or with spaces, and holds no connection
+    /// string (F1: closing the leaks must not damage code).
+    private let connectionLikeCode = [
+        "host = h;\nuser = u;\npassword = pw;",
+        "const host = h;\nconst user = u;\nconst password = pw;",
+        "host=h;\nif (reset) password=defaultPw;",
+        "host = h; password = pw;",
+        "String user = u; String host = h; String password = p;",
+        "user = getUser();\nhost = getHost();\npassword = getPassword();",
+        "if (password == expected) { host = h; }",
+        // A blank line ends the string, so keys above it do not count.
+        "Server=db;\nUser Id=app;\n\npassword=pw;",
+    ]
+
+    /// References and code as a connection string's password stay visible, and whole (F2).
+    private let connectionStringReferences = [
+        "Server=h;Database=d;Password=config.password;",
+        "Server=h;Database=d;Password=settings.DbPassword;",
+        "Server=h;Database=d;Password=os.environ[\"X\"];",
+        "Server=h;Database=d;Password=cfg[\"pw\"];",
+        "Server=h;Database=d;Password=cfg['pw'];",
+        "Server=h;Database=d;Pwd=secrets[0];",
+        "Server=h;Database=d;Pwd=os.getenv(\"DB_PWD\");",
+        "Server=h;Database=d;Password=this.dbPassword;",
+    ]
+
+    /// Passwords whose characters include quotes or brackets are hidden whole (F2: never cut mid-token), and a
+    /// quote that closes the surrounding string stays.
+    private var wholeConnectionStringValues: [(line: String, expected: String)] {
+        [
+            ("Server=db;Uid=etl;Pwd=" + "hunter\"s" + ";", "Server=db;Uid=etl;Pwd=[redacted];"),
+            ("Server=db;Uid=etl;Pwd=" + "P@ss(w0rd)" + ";", "Server=db;Uid=etl;Pwd=[redacted];"),
+            ("connect(\"Driver={x};Server=db;Uid=etl;Pwd=" + "hunter" + "\")",
+             "connect(\"Driver={x};Server=db;Uid=etl;Pwd=[redacted]\")"),
+        ]
+    }
+
+    func testConnectionStringsSplitOverLinesOrWithSpacesAreHidden() {
+        for (line, expected) in splitAndSpacedConnectionStrings {
+            XCTAssertEqual(ScreenPrivacy.redact(line), expected)
+        }
+    }
+
+    func testCodeLikeAConnectionStringOverLinesIsUnchanged() {
+        for line in connectionLikeCode {
+            XCTAssertEqual(ScreenPrivacy.redact(line), line, "Ordinary line was altered")
+        }
+    }
+
+    func testReferencesAsAConnectionStringPasswordStayWhole() {
+        for line in connectionStringReferences {
+            XCTAssertEqual(ScreenPrivacy.redact(line), line, "A reference was hidden or cut")
+        }
+    }
+
+    func testConnectionStringPasswordsAreHiddenWhole() {
+        for (line, expected) in wholeConnectionStringValues {
+            XCTAssertEqual(ScreenPrivacy.redact(line), expected)
+        }
+    }
+
+    /// A dashless key block whose only key line OCR broke with spaces into runs shorter than 32 (F3).
+    private var spacedKeyBlocks: [(block: String, pieces: [String])] {
+        let line = fakeKeyLine(4)
+        let twoPieces = [String(line.prefix(30)), String(line.dropFirst(30).prefix(21))]
+        let threePieces = [String(line.prefix(25)), String(line.dropFirst(25).prefix(20)), String(line.dropFirst(45))]
+        return [
+            (["BEGIN RSA PRIVATE KEY", twoPieces.joined(separator: " "), "END RSA PRIVATE KEY"]
+                .joined(separator: "\n"), twoPieces),
+            (["BEGIN PRIVATE KEY", threePieces.joined(separator: " "), "END PRIVATE KEY", "Done."]
+                .joined(separator: "\n"), threePieces),
+        ]
+    }
+
+    /// Lines after a dashless BEGIN line that OCR could have spaced but that are not key material (F3):
+    /// identifiers, words, a commit ID, a hexadecimal fingerprint and upper-case names.
+    private let spacedNonKeyLines = [
+        "BEGIN RSA PRIVATE KEY\nconvertToPkcs8FormatAndValidate theKeyMaterial",
+        "BEGIN PRIVATE KEY\nloadPkcs8Key fromPemString2024 andValidateIt",
+        "BEGIN PRIVATE KEY\nCommit 2FD4E1C67A2D28FCED849EE1BB76E7391B93EB12",
+        "BEGIN EC PRIVATE KEY\nSHA256 Fingerprint 9F86D081884C7D659A2FEAA0C55AD015",
+        "BEGIN PRIVATE KEY\nAWS4HMACSHA256 Credential AKIDEXAMPLE20150830",
+        "BEGIN PRIVATE KEY\nRun XCTest on macOS14 With Swift6 And Xcode16 Today",
+        "BEGIN RSA PRIVATE KEY\nThe Base64 Body Follows Here In Your File",
+    ]
+
+    func testKeyLinesThatOCRBrokeWithSpacesAreHidden() {
+        for (block, pieces) in spacedKeyBlocks {
+            let result = ScreenPrivacy.redact(block)
+            for piece in pieces {
+                XCTAssertFalse(result.contains(piece), "Key text survived: \(block) -> \(result)")
+            }
+        }
+        XCTAssertTrue(ScreenPrivacy.redact(spacedKeyBlocks[1].block).hasSuffix("\nDone."))
+    }
+
+    func testDashlessKeyBlocksWithCRLFLineBreaksAreHidden() {
+        // Swift reads "\r\n" as one character, so the key-body check once found no lines in CRLF text.
+        let spaced = spacedKeyBlocks[0].pieces.joined(separator: " ")
+        let blocks = [
+            ["BEGIN RSA PRIVATE KEY", fakeKeyLine(1), fakeKeyLine(2), "END RSA PRIVATE KEY"],
+            ["BEGIN PRIVATE KEY", spaced, "END PRIVATE KEY"],
+        ]
+        for lines in blocks {
+            let result = ScreenPrivacy.redact(lines.joined(separator: "\r\n"))
+            XCTAssertEqual(result, "[redacted]", "CRLF key block survived: \(result.debugDescription)")
+        }
+        let prose = ["The header reads", "BEGIN RSA PRIVATE KEY", "followed by the base64 body and the END line."]
+            .joined(separator: "\r\n")
+        XCTAssertEqual(ScreenPrivacy.redact(prose), prose, "CRLF prose was altered")
+    }
+
+    func testSpacedLinesThatAreNotKeyMaterialAreUnchanged() {
+        for text in spacedNonKeyLines {
+            XCTAssertEqual(ScreenPrivacy.redact(text), text, "Key-like text was altered")
+        }
+    }
+
+    /// Bearer values with dotted parts, and after `Bearer:` (F4).
+    private var dottedAndColonBearerValues: [(line: String, expected: String)] {
+        [
+            ("Bearer " + "abcdefghij" + "klmnop" + ".qrstuv", "Bearer [redacted]"),
+            ("the proxy logs Bearer " + "zxcvbnmlkj" + "hgfdsapoiu" + ".mnbvc.x9 today",
+             "the proxy logs Bearer [redacted] today"),
+            ("the proxy logs Bearer: " + "qwertyuiop" + "asdfghjklzxc", "the proxy logs Bearer: [redacted]"),
+            ("bearer:" + "Ab3dEf6hIj" + "9kLm2nOp", "bearer:[redacted]"),
+        ]
+    }
+
+    /// "Bearer:" in prose and configuration, and values that only look dotted, stay readable (F4).
+    private let bearerColonProse = [
+        "Bearer: a token type defined in RFC 6750",
+        "Bearer: see the scheme in section 2.1",
+        "Bearer: <token>",
+        "token_type: Bearer",
+        "    bearerAuth:\n      type: http\n      scheme: bearer\n      bearerFormat: JWT",
+        "Bearer authentication.md describes the scheme",
+        "Bearer 2024.1 release notes",
+        "the EPS bearer: telecommunications-grade QoS",
+    ]
+
+    func testDottedAndColonBearerValuesAreHidden() {
+        for (line, expected) in dottedAndColonBearerValues {
+            XCTAssertEqual(ScreenPrivacy.redact(line), expected)
+        }
+    }
+
+    func testBearerColonProseIsUnchanged() {
+        for line in bearerColonProse {
+            XCTAssertEqual(ScreenPrivacy.redact(line), line, "Ordinary line was altered")
+        }
+    }
+
+    // MARK: Long runs
+
+    /// Inputs of `characters` characters that once took time growing with the square of their length: the PEM
+    /// rule and the `email:password` rule tried a run from each of its characters and rescanned the rest of
+    /// it each time (12,000 hyphens took about 5.4 s, 12,000 underscores or letters about 1.5 s).
+    private var longRuns: [(label: String, make: (Int) -> String)] {
+        let key = fakeKeyLine(1)
+        return [
+            ("hyphens", { String(repeating: "-", count: $0) }),
+            ("underscores", { String(repeating: "_", count: $0) }),
+            ("letters without @", { String(repeating: "a", count: $0) }),
+            ("hyphens in an open key block", {
+                "-----BEGIN RSA PRIVATE KEY-----\n" + key + "\n" + String(repeating: "-", count: $0)
+            }),
+        ]
+    }
+
+    func testLongRunsTakeTimeInProportionToTheirLength() {
+        for (label, make) in longRuns {
+            let small = make(2_000)
+            let large = make(8_000)
+            if label == "hyphens in an open key block" {
+                XCTAssertEqual(ScreenPrivacy.redact(large), "[redacted]", "Control: the block is hidden")
+            } else {
+                XCTAssertEqual(ScreenPrivacy.redact(large), large, "Control: nothing in the run is hidden")
+            }
+            assertLinearGrowth("ScreenPrivacy.redact, \(label)", small: small, large: large)
+        }
+    }
+
+    /// Fails when `large`, 4 times the length of `small`, takes more than 8 times as long to redact: the rule of
+    /// GrowthGuard (NexusIntelligenceTests, HotPathSupport.swift), which that target does not share. Each attempt
+    /// keeps the best of 5 alternating timings of each input, repeating fast work to at least 2 ms a sample;
+    /// the check fails only when all 3 attempts are over the limit, so a burst of load does not fail it.
+    private func assertLinearGrowth(_ label: String, small: String, large: String,
+                                    file: StaticString = #filePath, line: UInt = #line) {
+        let clock = ContinuousClock()
+        func seconds(_ text: String, repeats: Int) -> Double {
+            let start = clock.now
+            for _ in 0..<repeats {
+                _ = ScreenPrivacy.redact(text)
+            }
+            let elapsed = (clock.now - start).components
+            return Double(elapsed.seconds) + Double(elapsed.attoseconds) / 1e18
+        }
+        _ = seconds(large, repeats: 1)
+        let once = seconds(small, repeats: 1)
+        let repeats = Int(min(10_000, max(1, (0.002 / max(once, 1e-9)).rounded(.up))))
+        var ratios: [Double] = []
+        for _ in 0..<3 {
+            var bestSmall = Double.infinity
+            var bestLarge = Double.infinity
+            for sample in 0..<5 {
+                if sample.isMultiple(of: 2) {
+                    bestSmall = min(bestSmall, seconds(small, repeats: repeats))
+                    bestLarge = min(bestLarge, seconds(large, repeats: repeats))
+                } else {
+                    bestLarge = min(bestLarge, seconds(large, repeats: repeats))
+                    bestSmall = min(bestSmall, seconds(small, repeats: repeats))
+                }
+            }
+            ratios.append(bestLarge / max(bestSmall, 1e-9))
+            if ratios.last! <= 8 {
+                break
+            }
+        }
+        let shown = ratios.map { String(format: "%.2f", $0) }.joined(separator: ", ")
+        print("NEXUS-GROWTH \(label): 4x input, best-time ratio \(shown) (limit 8.0, \(repeats) runs per sample)")
+        XCTAssertTrue(ratios.contains { $0 <= 8 }, "\(label): 4x the input took \(shown) times as long",
+                      file: file, line: line)
+    }
 }

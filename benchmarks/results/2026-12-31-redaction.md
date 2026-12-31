@@ -1,4 +1,4 @@
-# Redaction benchmark: development run after four screen-redaction rules, 2026-12-31
+# Redaction benchmark: development run after four screen-redaction rules and their review fixes, 2026-12-31
 
 Copyright (c) 2026 Vineet Bhatt.
 
@@ -11,15 +11,17 @@ docs/CAPTURE.md.
 
 This run scored the development split of corpus version 1 on the text path, both prompt-path functions and,
 descriptively, the screen-to-prompt path, before and after a change to `ScreenPrivacy.swift` that adds rules for
-four known-gap categories: GAP-PEM-PGP, GAP-PEM-NODASH, GAP-CONNSTRING-PASSWORD and GAP-BEARER-PLAIN. The OCR path
-and the held-out split were not run. `Prompt.redact` was not changed.
+four known-gap categories: GAP-PEM-PGP, GAP-PEM-NODASH, GAP-CONNSTRING-PASSWORD and GAP-BEARER-PLAIN. The rules
+were committed as `e956dcf`. Later the same day an adversarial review's findings were fixed in the same file, and
+two rules were made to run in linear time ("Review fixes, the same day" below); the run described in "Setup" is
+the run of that fix. The OCR path and the held-out split were not run. `Prompt.redact` was not changed.
 
 ## Setup
 
 | | |
 |---|---|
-| Commit | `b14a56a` plus this change, uncommitted, in a git worktree. "Before" is `b14a56a` unchanged; "after" is the change as delivered. No commit of the change exists yet, so a rerun at its commit has not been done. |
-| Generator | the code at `b14a56a`; corpus version 1 (benchmarks/redaction/CORPUS_VERSIONS.md) |
+| Commit | `f809e0a` plus the review fixes, uncommitted, in a git worktree. This run's reports, failure lists, privacy line and gate output are byte-identical, run times left out, to a run on `f809e0a` unchanged, so every "after" figure below is both `e956dcf`'s and this change's. "Before" is `b14a56a`, from the first builder's run of the same day, which was not repeated. No commit of the review fixes exists yet, so a rerun at their commit has not been done. |
+| Generator | the code at `f809e0a`; corpus version 1 (benchmarks/redaction/CORPUS_VERSIONS.md) |
 | Corpus hash asserted | `4ba386dc851cefe537566ff3e7f1ff4b9b0482e3fdcbd77fd0e50b79f1e5e8bb` (6069 items, fixture included) |
 | Protocol | version 2 (the gate baseline's `protocol 2` line) |
 | Mac | Mac16,8, Apple M4 Pro, 24 GB |
@@ -27,10 +29,12 @@ and the held-out split were not run. `Prompt.redact` was not changed.
 | Xcode, Swift | Xcode 27.3 (27C47); Apple Swift 6.4.4, through `scripts/swift.sh` |
 | Build | debug (`swift test`), test `BenchmarkRunTests` |
 | Vision request revision | not applicable: the OCR path was not run |
-| Run time (after, last compare run) | corpus generation 2.32 s; text redaction 1.73 s, scoring 4.08 s; screen-to-prompt redaction 1.82 s, scoring 4.29 s; test total 31.90 s |
+| Run time (`f809e0a` plus the review fixes, last compare run) | corpus generation 2.18 s; text redaction 1.36 s, scoring 4.02 s; screen-to-prompt redaction 1.48 s, scoring 3.96 s; test total 29.63 s |
 
 The run before the change printed text redaction 6.97 s; it was the first test run after a fresh build. Later runs
-of the changed code printed 1.70 to 1.78 s. The runs were not controlled for timing, so no speed comparison is made.
+of the changed code printed 1.70 to 1.78 s. For the review fixes, a run on `f809e0a` unchanged printed 1.74 s, one
+with only the linear-time part 1.43 s, and the last compare run 1.36 s. The runs were not controlled for timing, so
+no speed comparison is made.
 
 ## The change
 
@@ -47,6 +51,62 @@ of the changed code printed 1.70 to 1.78 s. The runs were not controlled for tim
 - **Plain Bearer values (GAP-BEARER-PLAIN).** A Bearer value of 16 or more lower-case letters, or of 4 or more
   digits, is hidden, unless it is a placeholder such as `xxxx…`. Shorter lower-case values stay visible, because
   prose puts words such as "scheme", "tokens" or "authentication" after "Bearer".
+
+## Review fixes, the same day
+
+An adversarial review of the four rules (findings F1 to F5) found leaks, damaged code and coverage stated too
+broadly. The fixes change only `ScreenPrivacy.swift`. What they hide now:
+
+- **Connection strings (F1, F2).**
+  - A password pair with spaces around `=` (`Password = value`) is hidden when two other connection-string keys
+    are on its line and the pair starts the line or follows a `;` or a quote.
+  - A string split over lines, written without spaces around `=`, counts an unspaced key pair up to three lines
+    above or below the password, but not past a blank line. The password pair must start its line or follow a
+    `;`, and be joined by a `;` on its line or, as the last pair, by the `;` that ends the line above. A
+    neighbour's key pair must start its line or follow a `;`, and end with one.
+  - The value runs to `;` or a space, quotes and brackets included, so it is never cut in the middle. A quote or
+    bracket that closes the surrounding string, and a comma after it, stay visible.
+  - Dotted names (`config.password`, `settings.DbPassword`), calls and subscripts (`os.environ["X"]`,
+    `cfg["pw"]`) stay visible, whole.
+- **Key lines broken by OCR (F3).** A line after a dashless BEGIN line also counts as key material when OCR broke
+  it with spaces into at most four pieces. The pieces must hold 40 or more characters in all, with a digit, at
+  least a quarter of the letters in each case, and both cases in every piece of 12 or more.
+- **CRLF key blocks (found while probing the fixes).** Swift reads `\r\n` as one character, so the key-body check,
+  which split the text at `\n`, found no key line in CRLF text: every dashless key block with CRLF line breaks
+  leaked. Lines now end at any line break.
+- **Bearer (F4).** Both Bearer rules also read a value after `Bearer:`. The plain rule also hides a run of 16 or
+  more lower-case letters followed by `.xxx` parts, whole. A hyphenated value stays visible: in the probe, hiding
+  it also hid prose ("bearer: telecommunications-grade").
+- **Linear time.** The PEM rule (`-{2,}\s*BEGIN…`, and its END search inside a block) and the `email:password`
+  rule tried a run of dashes, or of address characters, from every character and rescanned the rest of the run
+  each time. In an optimized build of `ScreenPrivacy.redact`, 12,000 hyphens took 5.26 s on `f809e0a` and
+  12,000 underscores or letters about 1.46 s; with the fix each takes about 0.01 s. Both rules now start only at a
+  run's first character. The leftmost match always started there, so they match exactly what they matched before:
+  300,000 random strings per rule gave the same match ranges from the old and new patterns, and the gate's reports
+  were byte-identical before and after this part on its own.
+
+What is still not covered, or still damaged:
+
+- **Leaks.**
+  - libpq connection strings, which separate pairs with spaces instead of `;`;
+  - a connection-string password with no other key on its line or, split over lines, none within three lines (a
+    blank line ends the search); a split string written with spaces around `=`; a spaced password with fewer than
+    two other keys on its line (`Server=h;Password = x;`);
+  - a password that contains a space (only its first word is hidden), and one shaped like a dotted name
+    (`Password=hunter.two;`), which is kept as a reference;
+  - Bearer dictionary words of fewer than 16 letters (the development template
+    `GAP-BEARER-PLAIN/repro-steps-word-1` stays exposed), hyphenated lower-case values and all-capitals values;
+  - a dashless key block whose key lines OCR broke into five or more pieces, or into pieces of fewer than 40
+    characters in all, when no line has an unbroken run of 32.
+- **Over-redactions.** An English word of 16 or more letters after "bearer" or "bearer:" ("ring bearer
+  responsibilities"), and code that looks like a connection string's password pair: `user=u;password=pw;` on one
+  line, `host=h;` then `password=pw;` on the next, or `host = h; user = u; password = pw;`.
+- **Time that still grows with the square of the length** (on `f809e0a` too; not changed here). The assignment,
+  spaced-assignment and URL-password rules start again inside a run of name characters joined by `.` or `-`, and
+  the assignment loop does work in proportion to the whole line for every pair on it. In an optimized build,
+  12,000 characters of `a-a-a-…` take about 4.5 s and 12,000 characters of `pwd=pwd=…` about 11.4 s. A start
+  inside such a run can be a real match (`1.y-z=`), so a lookbehind would change what the rules match; this was left
+  for a separate change.
 
 ## Text path: the four categories
 
@@ -128,6 +188,12 @@ shows.
 - **Compare, after the write:** "failing 0, … improvements 0, … errors 0. The gate passes." Writing again from the
   final code gave a byte-identical baseline.
 - The privacy check printed "findings 0" in every run.
+- **Review fixes, compare on the final code:** "failing 0, approved regressions 0, approved removals 0, improvements
+  0, changes not gated 0, new records 0, removed records listed 0, unused approvals 0, errors 0. The gate passes."
+  Every report, failure list, the privacy line and the gate output are byte-identical, run times left out, to the
+  run on `f809e0a` unchanged. No development item changed outcome: its connection strings are on one line without
+  spaces, its key lines are unbroken, and its Bearer values follow `Bearer` and a space. The baseline was not
+  rewritten.
 
 ## Other checks on this change (not benchmark figures)
 
@@ -145,3 +211,22 @@ These are not part of the protocol's figures; they are listed so that the result
   BEGIN line in prose with no key material after it was matched up to the next END line, and that whole span was
   then rejected, so a real key block inside that span was never checked. A regression test
   (`testABeginLineInProseDoesNotHideALaterKeyBlockFromTheRule`) failed on that version and passes now.
+- **Review fixes, unit tests** (`RedactionTests`, real redaction, nothing mocked): 29 tests pass, 10 of them new.
+  On `f809e0a`'s `ScreenPrivacy.swift`, 7 of the 10 new tests fail (29 assertions): the five that must hide text,
+  the one that keeps references whole, and the growth test, with 4x-input ratios of 15.6 to 17.2 against a limit
+  of 8 (about 4 on the fixed code). The other 3, which keep ordinary text unchanged, pass, as guards should.
+- **Review fixes, mutation check:** 23 mutants, each run against `RedactionTests`; all 23 killed. They include one
+  revert of each fix (the linear-time anchors, the split-string path, spaces around `=`, the dotted-name check, the
+  call and subscript check, the value cut at a quote, the broken key lines, the CRLF split, the colon in either
+  Bearer rule, the dotted Bearer parts) and changes to each threshold and guard.
+- **Review fixes, adversarial probe:** 98 invented strings, outside the corpus and the unit tests. Round 1, 70
+  strings (35 hide, 35 keep), ran against an earlier version of the fixes and found two over-redactions, both fixed
+  before round 2: a hyphenated Bearer part ("bearer: telecommunications-grade") and an upper-case line after a
+  dashless BEGIN line (`AWS4HMACSHA256 Credential AKIDEXAMPLE20150830`). Round 2, 28 strings (10 hide, 18 keep),
+  was written after the final change. On the final code, 8 of the 98 behave otherwise than intended, all of them
+  hide-direction strings listed above as not covered: a connection-string key five lines above the password, a
+  libpq string,
+  hyphenated, all-capitals and dictionary-word Bearer values, a key line in five pieces, and two key lines of fewer
+  than 40 characters. No keep-direction string is altered. On `f809e0a`, 42 of the 98 behave otherwise, 7 of them
+  keep-direction strings whose references were hidden or cut (`Password=os.environ['DB_PW']` became
+  `Password=[redacted]'DB_PW'];`).

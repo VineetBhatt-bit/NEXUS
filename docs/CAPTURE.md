@@ -36,9 +36,14 @@ The preview includes OCR text and inferred indicators for programming languages,
 
 Before the preview reaches the app, the text is redacted (`Sources/NexusCapture/ScreenPrivacy.swift`). Five kinds of content are hidden:
 
-- **Known token formats:** GitHub, OpenAI, Stripe, Groq, Hugging Face, GitLab, Google, AWS, Slack, npm, PyPI, SendGrid, Vault, JWTs, Bearer tokens that look generated, Bearer values of 16 or more lower-case letters or of 4 or more digits, and webhook URLs.
-- **Private-key blocks:** PEM private-key blocks, including blocks cut off at the end of the region; PGP private-key blocks (`BEGIN PGP PRIVATE KEY BLOCK`); and private-key blocks whose BEGIN line has lost or changed its dashes (`BEGIN RSA PRIVATE KEY`, em dashes, underscores), when only dashes and at most three stray symbols follow the label on that line and key material follows within eight lines.
-- **Credential values in place:** URL passwords, credential command-line flags, query-string keys, `IDENTIFIED BY` clauses, `email:password` lines, and `Password=` or `Pwd=` values in a connection string joined by `;` that also names a key such as `Server=`, `Host=`, `Database=` or `User Id=`.
+- **Known token formats:** GitHub, OpenAI, Stripe, Groq, Hugging Face, GitLab, Google, AWS, Slack, npm, PyPI, SendGrid, Vault, JWTs, Bearer tokens that look generated, Bearer values of 16 or more lower-case letters (with any `.xxx` parts after them) or of 4 or more digits, and webhook URLs. A Bearer value is found after `Bearer` and spaces or after `Bearer:`.
+- **Private-key blocks:** PEM private-key blocks, including blocks cut off at the end of the region; PGP private-key blocks (`BEGIN PGP PRIVATE KEY BLOCK`); and private-key blocks whose BEGIN line has lost or changed its dashes (`BEGIN RSA PRIVATE KEY`, em dashes, underscores), when only dashes and at most three stray symbols follow the label on that line and key material follows within eight lines. Key material is a line of base64 characters with an unbroken run of 32 or more, or a line that OCR broke with spaces into at most four pieces holding 40 or more characters in all, with a digit, at least a quarter of the letters in each case, and both cases in every piece of 12 or more.
+- **Credential values in place:** URL passwords, credential command-line flags, query-string keys, `IDENTIFIED BY` clauses, `email:password` lines, and `Password=` or `Pwd=` values in connection strings:
+  - the pair is joined to the rest by `;`, and another key such as `Server=`, `Host=`, `Database=` or `User Id=` is on the same line;
+  - a string split over lines and written without spaces around `=` counts a key up to three lines above or below the password, but not past a blank line; there the password pair must start its line or follow a `;`, and a neighbour's key pair must start its line or follow a `;` and end with one;
+  - with spaces around the password's `=` (`Password = …`), two other keys must be on its line, and the pair must start the line or follow a `;` or a quote;
+  - the value is hidden whole, up to `;` or a space, quotes and brackets included; a quote or bracket that closes the surrounding string stays visible;
+  - references, placeholders, `<…>`, paths, calls, subscripts and dotted names (`$(DB_PASS)`, `getPassword()`, `os.environ["X"]`, `config.password`) stay visible, whole.
 - **Whole lines that assign a credential:** `.env`, YAML, JSON and code forms such as `DB_PASSWORD=…`, `"apiKey": "…"` and `let apiKey: String = "…"`.
 - **Personal data:**
   - email addresses ending in a real domain
@@ -59,9 +64,12 @@ The frozen image covers the corresponding OCR boxes.
 - Indian numbers split 5-5 without a label or prefix
 - PAN, SSN and passport numbers
 - obfuscated emails ("name at domain dot com")
-- all-lowercase or all-digit Bearer values: lower-case values shorter than 16 letters (such as a dictionary word) and numbers shorter than 4 digits stay visible; longer ones are hidden by a rule added on 2026-12-31, not yet shown closed on a held-out split
-- PGP private-key blocks, private-key blocks with non-dash headers, and connection-string `Password=…;` values: hidden by rules added on 2026-12-31, but listed here until a held-out split shows them closed
-- connection strings written without `;` (libpq's `host=… password=…`), or whose password pair has no other connection-string key on its line
+- all-lowercase or all-digit Bearer values: lower-case values shorter than 16 letters (such as a dictionary word), hyphenated lower-case values (`Bearer abcdefghijklmnop-qrstuv`), all-capitals values and numbers shorter than 4 digits stay visible; longer ones are hidden by a rule added on 2026-12-31, not yet shown closed on a held-out split
+- PGP private-key blocks, private-key blocks with non-dash headers, and connection-string `Password=…;` values: hidden by rules added on 2026-12-31 and extended the same day after a review, but listed here until a held-out split shows them closed
+- a dashless key block whose key lines OCR broke into five or more pieces, or into pieces of fewer than 40 characters in all (a short last line, for example), when no line has an unbroken run of 32
+- connection strings written without `;` (libpq's `host=… password=…`)
+- a connection-string password with no other key on its line or, for a string split over lines, none within three lines (a blank line ends the search); a split string written with spaces around `=`; and a spaced password with fewer than two other keys on its line (`Server=h;Password = x;`)
+- a connection-string password that contains a space (only its first word is hidden), and one shaped like a dotted name (`Password=hunter.two;`), which is kept as a reference
 - faces and graphical codes
 
 The rules of 2026-12-31 were scored only on the redaction benchmark's development split (benchmarks/results/2026-12-31-redaction.md), which is regression evidence only. Under the benchmark's protocol, a gap counts as closed only on a held-out split written after the fix.
@@ -92,7 +100,9 @@ Further gaps were found on 2026-12-12 by reading and running the code for the re
 
 One over-redaction was found the same way: a Swift declaration of a credential-named optional property, such as `var password: String?` (or `String!`), is hidden although it holds no value.
 
-Two more were found by an adversarial probe of the 2026-12-31 rules: an English word of 16 or more letters after "bearer" ("ring bearer responsibilities") is hidden, and so is a value in code that joins statements with `;` on a line that also names a connection-string key (`user=u;password=pw;`).
+Two more were found by an adversarial probe of the 2026-12-31 rules, and remain after the review fixes of the same day: an English word of 16 or more letters after "bearer" or "bearer:" ("ring bearer responsibilities") is hidden, and so is a value in code that looks like a connection string's password pair. That is code that joins statements with `;` on a line that also names a connection-string key (`user=u;password=pw;`), the same written one statement a line without spaces (`host=h;` then `password=pw;`), or written with spaces on a line with two such keys (`host = h; user = u; password = pw;`).
+
+Recognized text is untrusted, so redaction time matters too. Until 2026-12-31 a long run of dashes or of address characters took time growing with the square of its length (12,000 hyphens about 5 s in an optimized build); such runs now take time in proportion to their length, and a unit test guards it. Two shapes still grow that way: a long line of names joined by `.` or `-` (12,000 characters of `a-a-a-…` take about 4.5 s) and a long line of many credential-named pairs (12,000 characters of `pwd=pwd=…` take about 11 s).
 
 About 3% of rows of four 4-digit numbers form a valid card number and are hidden. Review every image and avoid sharing sensitive documents. The capture module opens no network connections, writes no recordings, and cannot execute instructions from recognized text. Stopping or changing the selection discards the frozen image.
 
