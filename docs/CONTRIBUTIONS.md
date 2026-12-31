@@ -142,3 +142,4 @@ Copyright (c) 2026 Vineet Bhatt.
 | 2026-12-31 | Owner's request to continue | Fixed six engine and capture bugs (INFE-7, INT-17, CAP-6, INT-15, INT-13, S8-8) with regression tests | `3957ca1` |
 | 2026-12-31 | Owner's request to continue | Fixed six desktop bugs (VER-12, STO-7, ROUTE-WORDING, MOCK-FOCUS, STO-10, STO-9) with regression tests | `582ba4a` |
 | 2026-12-31 | Owner's request to continue | Froze the screen text each request carries (OCR-NOT-FROZEN), with mocked regression tests | `e9f00ce` |
+| 2026-12-31 | Owner's request to continue | Added screen-redaction rules for four high-severity gaps, measured on the development split | `e956dcf` |
