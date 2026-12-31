@@ -143,3 +143,4 @@ Copyright (c) 2026 Vineet Bhatt.
 | 2026-12-31 | Owner's request to continue | Fixed six desktop bugs (VER-12, STO-7, ROUTE-WORDING, MOCK-FOCUS, STO-10, STO-9) with regression tests | `582ba4a` |
 | 2026-12-31 | Owner's request to continue | Froze the screen text each request carries (OCR-NOT-FROZEN), with mocked regression tests | `e9f00ce` |
 | 2026-12-31 | Owner's request to continue | Added screen-redaction rules for four high-severity gaps, measured on the development split | `e956dcf` |
+| 2026-12-31 | Owner's request to continue | Fixed the five redaction review findings, a CRLF leak and a long-run slowdown, with regression tests | `ad828cf` |
