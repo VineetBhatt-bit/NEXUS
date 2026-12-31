@@ -350,7 +350,7 @@ The owner approved these criteria on 2026-12-12 ("Approve them"). Each criterion
      - for each named commit, `git log --oneline <that commit>..<release commit> -- Sources packaging Package.swift scripts/build-app.sh scripts/make-icon.swift scripts/swift.sh assets LICENSE COPYRIGHT NOTICE THIRD_PARTY_LICENSES.md PRIVACY.md` prints nothing.
      - These are the files `scripts/build-app.sh` builds the bundle from. Add any new input to the list.
    - *Now:* not met.
-     - 41 of the 48 checks are blank (`grep -c` prints 41 on 2026-12-30): 19 from before 2026-12-12, the 10 added that day (milestone M1), and the 12 of Parts 9 to 12 added on 2026-12-30 (`dabb8e7`: STO-8.1–3, RUBRIC.1–3, A11Y.1–4, CONTRAST.1–2).
+     - 44 of the 51 checks are blank (`grep -c` prints 44 on 2026-12-31): 19 from before 2026-12-12, the 10 added that day (milestone M1), the 12 of Parts 9 to 12 added on 2026-12-30 (`dabb8e7`: STO-8.1–3, RUBRIC.1–3, A11Y.1–4, CONTRAST.1–2), and the 3 of Part 13 added on 2026-12-31 (`31f1a55`: FROZEN.1–3).
      - The 7 ticked passes (DESK-24.1–5 and 7, and DESK-R1.1, 2026-12-04 to 2026-12-08) do not count either. App code has changed since, including the redesign, so they must be repeated on the release bundle.
      - No check names DESK-25, the model names on the Dashboard and sidebar, the experimental-cloud notice or About's version yet; an agent writes them.
      - Left: the owner runs every check on the release bundle, or records a deferral for each; an agent then re-runs the two commands.
@@ -368,7 +368,7 @@ The owner approved these criteria on 2026-12-12 ("Approve them"). Each criterion
      - or, for an unconfirmed report, investigated and then closed or fixed.
    - No open defect may let capture start without consent, lose saved data or make it unreadable, or send data to a cloud provider without session consent or outside the per-source scope the user allowed.
    - *Checked by:* reading the table against those sources and the fix commits.
-   - *Now:* partly met. Since 2026-12-27 the HANDOVER.md table holds every defect from these sources (98 rows: 57 open, 22 partly fixed, 19 unconfirmed), each with a severity and a proposed decision. The owner has not confirmed the decisions, and no regression test has been checked against its parent commit.
+   - *Now:* partly met. Since 2026-12-27 the HANDOVER.md table holds every defect from these sources (104 rows on 2026-12-31: 41 open, 30 partly fixed, 20 unconfirmed, 13 fixed; 98 rows on 2026-12-27), each with a severity and a proposed decision. The owner has not confirmed the decisions, and no regression test has been checked against its parent commit.
 3. **It has run beyond the development Mac.**
    - The declared minimum macOS (`LSMinimumSystemVersion`, now 14.0), and at least one Mac other than the development Mac, each have a recorded pass of milestone M6's stranger's path, in a fresh standard account:
      - the image downloaded, so that macOS quarantines it, and its checksum verified;
