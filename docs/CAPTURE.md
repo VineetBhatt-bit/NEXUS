@@ -34,10 +34,11 @@ The pacing is tested only on generated frames. Its thresholds, the OCR runs it s
 
 The preview includes OCR text and inferred indicators for programming languages, compiler diagnostics, problem statements, and aligned table rows. `ScreenTextClassifier` names the likely language from weighted markers and recognizes compiler and linker errors and stack traces in the formats of Swift, Python, Java, JavaScript and TypeScript, Rust, Go, C and C++, such as "Python stack trace" or "Rust compiler error". It reads the redacted text, and at most the first 1,000 characters of each line, with each run of blanks read as one space: several of its patterns backtracked in cubic time over a long run of blanks (about 4.5 s for one line of 1,000 spaces), so recognized text cannot stall it. Language, diagnostic and table labels are heuristic. For a graph or diagram, a user can freeze the region, review the image and attach it to a model with vision support. A still is cropped to the selected region, scaled to a maximum edge of 1,280 pixels and encoded as a JPEG of at most 512,000 bytes.
 
-Before the preview reaches the app, the text is redacted (`Sources/NexusCapture/ScreenPrivacy.swift`). Four kinds of content are hidden:
+Before the preview reaches the app, the text is redacted (`Sources/NexusCapture/ScreenPrivacy.swift`). Five kinds of content are hidden:
 
-- **Known token formats:** GitHub, OpenAI, Stripe, Groq, Hugging Face, GitLab, Google, AWS, Slack, npm, PyPI, SendGrid, Vault, JWTs, Bearer tokens that look generated, and webhook URLs.
-- **Credential values in place:** URL passwords, credential command-line flags, query-string keys, `IDENTIFIED BY` clauses and `email:password` lines.
+- **Known token formats:** GitHub, OpenAI, Stripe, Groq, Hugging Face, GitLab, Google, AWS, Slack, npm, PyPI, SendGrid, Vault, JWTs, Bearer tokens that look generated, Bearer values of 16 or more lower-case letters or of 4 or more digits, and webhook URLs.
+- **Private-key blocks:** PEM private-key blocks, including blocks cut off at the end of the region; PGP private-key blocks (`BEGIN PGP PRIVATE KEY BLOCK`); and private-key blocks whose BEGIN line has lost or changed its dashes (`BEGIN RSA PRIVATE KEY`, em dashes, underscores), when only dashes and at most three stray symbols follow the label on that line and key material follows within eight lines.
+- **Credential values in place:** URL passwords, credential command-line flags, query-string keys, `IDENTIFIED BY` clauses, `email:password` lines, and `Password=` or `Pwd=` values in a connection string joined by `;` that also names a key such as `Server=`, `Host=`, `Database=` or `User Id=`.
 - **Whole lines that assign a credential:** `.env`, YAML, JSON and code forms such as `DB_PASSWORD=…`, `"apiKey": "…"` and `let apiKey: String = "…"`.
 - **Personal data:**
   - email addresses ending in a real domain
@@ -58,8 +59,12 @@ The frozen image covers the corresponding OCR boxes.
 - Indian numbers split 5-5 without a label or prefix
 - PAN, SSN and passport numbers
 - obfuscated emails ("name at domain dot com")
-- all-lowercase or all-digit Bearer values
+- all-lowercase or all-digit Bearer values: lower-case values shorter than 16 letters (such as a dictionary word) and numbers shorter than 4 digits stay visible; longer ones are hidden by a rule added on 2026-12-31, not yet shown closed on a held-out split
+- PGP private-key blocks, private-key blocks with non-dash headers, and connection-string `Password=…;` values: hidden by rules added on 2026-12-31, but listed here until a held-out split shows them closed
+- connection strings written without `;` (libpq's `host=… password=…`), or whose password pair has no other connection-string key on its line
 - faces and graphical codes
+
+The rules of 2026-12-31 were scored only on the redaction benchmark's development split (benchmarks/results/2026-12-31-redaction.md), which is regression evidence only. Under the benchmark's protocol, a gap counts as closed only on a held-out split written after the fix.
 
 Further gaps were found on 2026-12-12 by reading and running the code for the redaction benchmark (benchmarks/redaction/PROTOCOL.md, Appendix A). They are not yet measured. Each was confirmed on one example run through the redaction:
 
@@ -86,6 +91,8 @@ Further gaps were found on 2026-12-12 by reading and running the code for the re
   - 19-digit cards grouped 4-4-4-4-3, whose last 3 digits stay visible.
 
 One over-redaction was found the same way: a Swift declaration of a credential-named optional property, such as `var password: String?` (or `String!`), is hidden although it holds no value.
+
+Two more were found by an adversarial probe of the 2026-12-31 rules: an English word of 16 or more letters after "bearer" ("ring bearer responsibilities") is hidden, and so is a value in code that joins statements with `;` on a line that also names a connection-string key (`user=u;password=pw;`).
 
 About 3% of rows of four 4-digit numbers form a valid card number and are hidden. Review every image and avoid sharing sensitive documents. The capture module opens no network connections, writes no recordings, and cannot execute instructions from recognized text. Stopping or changing the selection discards the frozen image.
 

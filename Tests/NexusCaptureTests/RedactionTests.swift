@@ -387,4 +387,210 @@ final class RedactionTests: XCTestCase {
         let masked = ScreenPrivacy.sensitiveBounds(in: lines).map(\.origin.y)
         XCTAssertEqual(masked, [1, 3])
     }
+
+    // MARK: PGP and dashless key blocks, connection strings, plain Bearer values
+
+    /// A fake 65-character line of key material, assembled so that secret scanners do not flag it.
+    private func fakeKeyLine(_ number: Int) -> String {
+        "Fak3" + "Line\(number)" + String(repeating: "Xy9+", count: 14)
+    }
+
+    private func armour(_ label: String, _ edge: String = "-----") -> (begin: String, end: String) {
+        (edge + "BEGIN " + label + edge, edge + "END " + label + edge)
+    }
+
+    /// PGP private-key blocks (GAP-PEM-PGP) and private-key blocks whose dashes OCR dropped or
+    /// changed (GAP-PEM-NODASH). Each must hide every key line.
+    private var keyBlocks: [String] {
+        let pgp = armour("PGP PRIVATE KEY BLOCK")
+        let body = [fakeKeyLine(1), fakeKeyLine(2), "=Fk9Q"]
+        return [
+            ([pgp.begin, "Comment: offline backup", ""] + body + [pgp.end]).joined(separator: "\n"),
+            // Cut off at the end of the region.
+            ([pgp.begin, ""] + body.prefix(2)).joined(separator: "\n"),
+            // One line with `\n` escapes, as in JSON.
+            "{\"gpg\": \"" + ([pgp.begin, ""] + body + [pgp.end, ""]).joined(separator: "\\n") + "\"}",
+            (["BEGIN RSA PRIVATE KEY"] + body.prefix(2) + ["END RSA PRIVATE KEY"]).joined(separator: "\n"),
+            ([armour("PRIVATE KEY", "—————").begin] + body.prefix(2) + [armour("PRIVATE KEY", "—————").end])
+                .joined(separator: "\n"),
+            ([armour("OPENSSH PRIVATE KEY", "_____").begin] + body.prefix(2)).joined(separator: "\n"),
+            (["–––––BEGIN PGP PRIVATE KEY BLOCK–––––", ""] + body).joined(separator: "\n"),
+            // OCR added a stray symbol after the BEGIN line.
+            (["BEGIN EC PRIVATE KEY |"] + body.prefix(2) + ["END EC PRIVATE KEY"]).joined(separator: "\n"),
+        ]
+    }
+
+    /// Text that names key armour or holds public material, and must stay unchanged.
+    private var keyLikeText: [String] {
+        let pgp = armour("PGP PRIVATE KEY BLOCK")
+        let public1 = armour("PGP PUBLIC KEY BLOCK")
+        let signature = armour("PGP SIGNATURE")
+        let certificate = armour("CERTIFICATE")
+        let body = [fakeKeyLine(1), fakeKeyLine(2)]
+        return [
+            "// The importer expects \"" + pgp.begin + "\" as the first line.",
+            ["if line == \"" + pgp.begin + "\":", "    inside = True", "elif line == \"" + pgp.end + "\":",
+             "    inside = False"].joined(separator: "\n"),
+            ([public1.begin, ""] + body + [public1.end]).joined(separator: "\n"),
+            ([signature.begin, ""] + body + [signature.end]).joined(separator: "\n"),
+            ([certificate.begin] + body + [certificate.end]).joined(separator: "\n"),
+            "A PEM file starts with a BEGIN RSA PRIVATE KEY line and ends with an END line.",
+            "The header reads\nBEGIN RSA PRIVATE KEY\nfollowed by the base64 body and the END line.",
+            "BEGIN TRANSACTION;\nUPDATE accounts SET balance = balance - 100 WHERE id = 1;\nCOMMIT;",
+            "# begin private key handling\nkey_bytes = load_key(path)",
+            "// BEGIN RSA PRIVATE KEY\nlet header = pemHeader(for: .rsa)",
+            "BEGIN PRIVATE KEY\nconvertToPkcs8Format",
+            "if line == \"BEGIN RSA PRIVATE KEY\":\n    in_key = True\n    continue",
+            // A commit ID is hexadecimal, not key material.
+            ["commit 2fd4e1c67a2d28fced849ee1bb76e7391b93eb12", "    Detect BEGIN RSA PRIVATE KEY",
+             "commit 9c1185a5c5e9fc54612808977ee8f548b2258d31", "    Add the linter"].joined(separator: "\n"),
+            // The BEGIN words sit inside a sentence, so the base64 data after it is not a key.
+            "The fixture names BEGIN RSA PRIVATE KEY only in this sentence.\n" + fakeKeyLine(3),
+        ]
+    }
+
+    func testPgpAndDashlessPrivateKeyBlocksAreHidden() {
+        for block in keyBlocks {
+            let result = ScreenPrivacy.redact(block)
+            for number in 1...2 {
+                XCTAssertFalse(result.contains(fakeKeyLine(number)), "Key line survived: \(block) -> \(result)")
+            }
+            XCTAssertFalse(result.contains("Fk9Q"), "Checksum survived: \(block) -> \(result)")
+        }
+    }
+
+    func testABeginLineInProseDoesNotHideALaterKeyBlockFromTheRule() {
+        // The first BEGIN line has no key material after it. Checking it must not use up the
+        // text up to the real block's END line, or the real block would never be checked.
+        let source = (["Checklist", "BEGIN RSA PRIVATE KEY", "must be the first line of the file."]
+            + (1...7).map { "(\($0)) see the guide" }
+            + ["BEGIN RSA PRIVATE KEY", fakeKeyLine(1), fakeKeyLine(2), "END RSA PRIVATE KEY", "Done."])
+            .joined(separator: "\n")
+        let result = ScreenPrivacy.redact(source)
+        XCTAssertFalse(result.contains(fakeKeyLine(1)), "Key line survived: \(result)")
+        XCTAssertTrue(result.hasPrefix("Checklist\nBEGIN RSA PRIVATE KEY\nmust be the first line"), result)
+        XCTAssertTrue(result.hasSuffix("\nDone."), result)
+    }
+
+    func testCompletePgpArmourIsHiddenWhenOCRDamagedTheKeyLines() {
+        let pgp = armour("PGP PRIVATE KEY BLOCK")
+        // OCR read every `+` as `,`, so no line looks like key material; only the armour marks the block.
+        let damaged = [fakeKeyLine(1), fakeKeyLine(2)].map { $0.replacingOccurrences(of: "+", with: ",") }
+        let result = ScreenPrivacy.redact(([pgp.begin, ""] + damaged + [pgp.end]).joined(separator: "\n"))
+        for line in damaged {
+            XCTAssertFalse(result.contains(line), "Key line survived: \(result)")
+        }
+    }
+
+    func testTextAfterAPgpBlockIsKept() {
+        let pgp = armour("PGP PRIVATE KEY BLOCK")
+        let source = ["Import this, then delete it.", pgp.begin, "", fakeKeyLine(1), pgp.end, "Thanks!"]
+            .joined(separator: "\n")
+        XCTAssertEqual(ScreenPrivacy.redact(source), "Import this, then delete it.\n[redacted]\nThanks!")
+    }
+
+    func testKeyArmourInProseCodeAndPublicBlocksIsUnchanged() {
+        for text in keyLikeText {
+            XCTAssertEqual(ScreenPrivacy.redact(text), text, "Key-like text was altered")
+        }
+    }
+
+    func testFrozenImageMaskCoversADashlessKeyBlock() {
+        let texts = ["Recognised from a photo", "BEGIN RSA PRIVATE KEY", fakeKeyLine(1), fakeKeyLine(2),
+                     "END RSA PRIVATE KEY", "Next slide"]
+        let lines = texts.enumerated().map { index, text in
+            ScreenLine(text: text, bounds: CGRect(x: 0, y: index, width: 1, height: 1))
+        }
+        XCTAssertEqual(ScreenPrivacy.sensitiveBounds(in: lines).map(\.origin.y), [1, 2, 3, 4])
+    }
+
+    /// Connection strings (GAP-CONNSTRING-PASSWORD): only the password value is hidden.
+    private var connectionStrings: [(line: String, expected: String)] {
+        let value = "Tang3rine" + "_42"
+        return [
+            ("Data Source=sqlprod01;Initial Catalog=Ledger;User ID=ledger_svc;Password=" + value + ";",
+             "Data Source=sqlprod01;Initial Catalog=Ledger;User ID=ledger_svc;Password=[redacted];"),
+            ("Server=tcp:db.example.test,1433;Database=hr;Uid=hr_ro;Pwd=" + value + ";Encrypt=True;",
+             "Server=tcp:db.example.test,1433;Database=hr;Uid=hr_ro;Pwd=[redacted];Encrypt=True;"),
+            ("Host=pg;Port=5432;Username=svc;Password=" + "lowercase" + "only",
+             "Host=pg;Port=5432;Username=svc;Password=[redacted]"),
+            ("Server=db; Database=app; User Id=app; Password=" + value + "; Pooling=true",
+             "Server=db; Database=app; User Id=app; Password=[redacted]; Pooling=true"),
+            ("jdbc:sqlserver://db.example.test:1433;databaseName=sales;user=sa;password=" + value + ";",
+             "jdbc:sqlserver://db.example.test:1433;databaseName=sales;user=sa;password=[redacted];"),
+            ("Driver={ODBC Driver 18 for SQL Server};Server=db;Uid=etl;Pwd={" + "p@ss;" + "w0rd};",
+             "Driver={ODBC Driver 18 for SQL Server};Server=db;Uid=etl;Pwd=[redacted];"),
+        ]
+    }
+
+    /// Code and documentation that mention a connection-string password but hold none.
+    private let connectionStringCode = [
+        "conn = pyodbc.connect(server=srv, database=db, uid=user, pwd=password)",
+        "var cs = $\"Server={host};Database={db};User Id={user};Password={pwd};\";",
+        "var cs = \"Server=db;Database=app;User Id=app;Password=\" + password + \";\";",
+        "Server=db;Database=app;Integrated Security=SSPI;",
+        "Server=db;Database=app;Password=;",
+        "Server=myServerAddress;Database=myDataBase;User Id=myUsername;Password=myPassword;",
+        "Server=db;User Id=app;Password=$(DB_PASS);",
+        "Server=db;User Id=app;Password=%DB_PASSWORD%;",
+        "Server=db;Database=app;User Id=app;Password=********;",
+        "Server=db;Database=app;User Id=app;Password=<your password>;",
+        "Server=db;Database=app;User Id=app;Password=/run/secrets/db;",
+        "user=u;password=getPassword();",
+        "String password=getPassword();",
+        "if (reset) password=defaultPw;",
+        "The Password field must be set in the connection string.",
+    ]
+
+    func testConnectionStringPasswordsAreHidden() {
+        for (line, expected) in connectionStrings {
+            XCTAssertEqual(ScreenPrivacy.redact(line), expected)
+        }
+    }
+
+    func testConnectionStringCodeIsUnchanged() {
+        for line in connectionStringCode {
+            XCTAssertEqual(ScreenPrivacy.redact(line), line, "Ordinary line was altered")
+        }
+    }
+
+    /// Bearer values of only lower-case letters or only digits (GAP-BEARER-PLAIN).
+    private var plainBearerValues: [(line: String, expected: String)] {
+        [
+            ("the proxy forwards Bearer " + "qwertyuiop" + "asdfghjklz" + " to upstream",
+             "the proxy forwards Bearer [redacted] to upstream"),
+            ("The kiosk sends Bearer " + "4821" + "3977" + " on each sync.",
+             "The kiosk sends Bearer [redacted] on each sync."),
+            ("BEARER " + "zxcvbnmlkj" + "hgfdsapoiu" + ".", "BEARER [redacted]."),
+            ("Bearer\t" + "7319", "Bearer\t[redacted]"),
+        ]
+    }
+
+    /// Prose and code with a short lower-case word, a short number or no value after "Bearer".
+    private let bearerProse = [
+        "Bearer tokens are short-lived; rotate them hourly.",
+        "the Bearer authentication scheme (RFC 6750)",
+        "send the bearer credentials with every request",
+        "request.setValue(\"Bearer \\(token)\", forHTTPHeaderField: \"Authorization\")",
+        "Authorization: Bearer token",
+        "Authorization: Bearer \\(token)",
+        "WWW-Authenticate: Bearer realm=\"payments\", error=\"invalid_token\"",
+        "the default EPS bearer 5 carries QCI 9 traffic",
+        "Bearer 401 errors mean the token expired",
+        "Use Bearer xxxxxxxxxxxxxxxxxxxx in the examples",
+        "bearer bonds were abolished in 1982",
+        "token = \"Bearer \" + accessToken",
+    ]
+
+    func testLowerCaseAndDigitBearerValuesAreHidden() {
+        for (line, expected) in plainBearerValues {
+            XCTAssertEqual(ScreenPrivacy.redact(line), expected)
+        }
+    }
+
+    func testBearerProseWithShortWordsIsUnchanged() {
+        for line in bearerProse {
+            XCTAssertEqual(ScreenPrivacy.redact(line), line, "Ordinary line was altered")
+        }
+    }
 }

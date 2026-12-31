@@ -56,6 +56,7 @@ public enum ScreenPrivacy {
                 ranges.append(range)
             }
         }
+        ranges += keyBlockRanges(in: text, nsText, whole)
 
         for match in assignment.matches(in: text, range: whole) {
             let line = lineRange(containing: match.range, in: nsText)
@@ -98,6 +99,23 @@ public enum ScreenPrivacy {
                 ranges.append(valueRange)
             }
         }
+
+        // `Server=db;User Id=app;Password=value;`: hide only the value, whatever its shape, when
+        // the line also names another connection-string key. Each line is searched once.
+        var linesWithKeyword: [Int: Bool] = [:]
+        for match in connectionPassword.matches(in: text, range: whole) {
+            let valueRange = match.range(at: 1)
+            let line = lineRange(containing: match.range, in: nsText)
+            guard isConnectionStringPassword(match.range, value: valueRange, line: line, in: nsText) else {
+                continue
+            }
+            let hasKeyword = linesWithKeyword[line.location]
+                ?? (connectionKeyword.firstMatch(in: text, range: line) != nil)
+            linesWithKeyword[line.location] = hasKeyword
+            if hasKeyword {
+                ranges.append(valueRange)
+            }
+        }
         return merged(ranges)
     }
 
@@ -133,6 +151,10 @@ public enum ScreenPrivacy {
         // HTTP bearer credentials. Only a value that looks generated is hidden, so prose such
         // as "Bearer tokens are…" stays readable (CAP-18). Never crosses a line break.
         Pattern(#"(?i)\bBearer[ \t]+([A-Za-z0-9._~+/|%-]+=*)"#, hiding: 1, accept: ScreenPrivacy.isBearerCredential),
+        // Bearer values of 16 or more lower-case letters, or of 4 or more digits. A shorter
+        // lower-case value stays, because prose puts words such as "scheme" after "Bearer".
+        Pattern(#"(?i)\bBearer[ \t]+((?-i:[a-z]{16,})|[0-9]{4,})(?![A-Za-z0-9_~+/|%=-]|\.[A-Za-z0-9])"#,
+                hiding: 1, accept: ScreenPrivacy.isPlainBearerCredential),
         // GitHub, OpenAI-style `sk-`, AWS access key IDs and Slack tokens.
         Pattern(#"\b(?:gh[pousr]_[A-Za-z0-9_]{12,}|github_pat_[A-Za-z0-9_]{12,}|sk-[A-Za-z0-9_-]{12,}|(?:AKIA|ASIA)[A-Z0-9]{16}|xox[baprs]-[A-Za-z0-9-]{10,})\b"#),
         // Stripe, Groq, Hugging Face, GitLab, Google, npm and PyPI tokens.
@@ -222,6 +244,116 @@ public enum ScreenPrivacy {
         Pattern(#"(?i)(?<![a-z])uan(?![a-z])[^\n\d]{0,10}(\d{12})(?!\d)"#, hiding: 1),
         Pattern(#"(?i)(?<![a-z])(?:a/c|acct|account)[ ._\-]*(?:no\.?|num(?:ber)?|#|:)[^\n\d]{0,10}(\d{9,18})(?!\d)"#, hiding: 1),
     ]
+
+    /// A character that OCR or an editor may show in place of an armour line's `-`: a dash,
+    /// a minus sign or `_`.
+    private static let armourDash = #"[\-\x{2010}-\x{2015}\x{2212}_\x{FE58}\x{FE63}\x{FF0D}]"#
+
+    /// The UTF-16 code units of `armourDash`.
+    private static let armourDashUnits: Set<unichar> = [
+        0x2D, 0x2010, 0x2011, 0x2012, 0x2013, 0x2014, 0x2015, 0x2212, 0x5F, 0xFE58, 0xFE63, 0xFF0D,
+    ]
+
+    /// The BEGIN line of standard PGP private-key armour, followed by a line break or, on one
+    /// line, a `\n` escape. The line must end there, so code that compares a line with it is kept.
+    private static let pgpArmourBegin = try! NSRegularExpression(
+        pattern: #"(?i)(?<=-{2}[ \t]{0,2})BEGIN[ \t]+PGP[ \t]+(?:PRIVATE|SECRET)[ \t]+KEY[ \t]+BLOCK[ \t]*-{2,}"#
+            + #"[ \t]*(?:\r?\n|\\n)"#
+    )
+
+    /// The label of a private-key armour line: `RSA PRIVATE KEY`, `PGP PRIVATE KEY BLOCK`.
+    private static let keyLabel = #"(?:[A-Z0-9]+[ \t]+){0,3}(?:PRIVATE|SECRET)[ \t]+KEY(?:[ \t]+BLOCK)?"#
+
+    /// A private-key BEGIN line, from `BEGIN` to the end of its line: any dashes or none after
+    /// the label, and up to three stray symbols that OCR may add (`|`).
+    private static let keyBlockBegin = try! NSRegularExpression(
+        pattern: #"(?im)(?<![A-Za-z0-9])BEGIN[ \t]+"# + keyLabel + #"[ \t]*(?:"# + armourDash + #"[ \t]*)*"#
+            + #"[^A-Za-z0-9\s]{0,3}[ \t]*$"#
+    )
+
+    /// The END line that closes a block found by `keyBlockBegin`, with its trailing dashes.
+    private static let keyBlockEnd = try! NSRegularExpression(
+        pattern: #"(?i)(?<![A-Za-z0-9])END[ \t]+"# + keyLabel + #"(?:[ \t]*"# + armourDash + #")*"#
+    )
+
+    /// Complete PGP armour, and private-key blocks whose armour dashes are missing or changed
+    /// (`BEGIN RSA PRIVATE KEY`, `—————BEGIN …`, `_____BEGIN …`) or that are cut off at the end
+    /// of the region: from the BEGIN line to the next END line, or to the end of the text. A
+    /// BEGIN line without key material after it hides nothing and leaves the rest of the text to
+    /// be checked; complete PGP armour needs its END line instead. Matches start at BEGIN, so a
+    /// long run of dashes is not scanned again from each dash; the dashes before BEGIN are added
+    /// afterwards. The END lines are found once, so many BEGIN lines do not rescan the text.
+    private static func keyBlockRanges(in text: String, _ nsText: NSString, _ whole: NSRange) -> [NSRange] {
+        let ends = keyBlockEnd.matches(in: text, range: whole).map(\.range)
+        // The end of the first END line that starts at or after `location`.
+        func endOfFirstEnd(from location: Int) -> Int? {
+            var low = 0
+            var high = ends.count
+            while low < high {
+                let middle = (low + high) / 2
+                if ends[middle].location < location {
+                    low = middle + 1
+                } else {
+                    high = middle
+                }
+            }
+            return low < ends.count ? NSMaxRange(ends[low]) : nil
+        }
+        let blocks = keyBlockBegin.matches(in: text, range: whole).compactMap { match -> NSRange? in
+            let afterBegin = NSMaxRange(match.range)
+            // Eight lines of key material fit in far fewer characters.
+            let window = NSRange(location: afterBegin, length: min(whole.length - afterBegin, 4096))
+            guard hasKeyBody(nsText.substring(with: window)) else {
+                return nil
+            }
+            let end = endOfFirstEnd(from: afterBegin) ?? whole.length
+            return NSRange(location: match.range.location, length: end - match.range.location)
+        }
+        let armours = pgpArmourBegin.matches(in: text, range: whole).compactMap { match -> NSRange? in
+            endOfFirstEnd(from: NSMaxRange(match.range)).map {
+                NSRange(location: match.range.location, length: $0 - match.range.location)
+            }
+        }
+        return (blocks + armours).map { withLeadingDashes($0, in: nsText) }
+    }
+
+    /// `range` widened to the start of the armour dashes just before it on its line. Spaces
+    /// before the first dash, such as indentation, are kept.
+    private static func withLeadingDashes(_ range: NSRange, in text: NSString) -> NSRange {
+        var start = range.location
+        var firstDash = start
+        while start > 0 {
+            let unit = text.character(at: start - 1)
+            if armourDashUnits.contains(unit) {
+                firstDash = start - 1
+            } else if unit != 0x20 && unit != 0x09 {
+                break
+            }
+            start -= 1
+        }
+        return NSRange(location: firstDash, length: NSMaxRange(range) - firstDash)
+    }
+
+    /// One of the eight lines after the BEGIN line is key material: only base64 characters and
+    /// spaces OCR may add, with a run of 32 or more that has a digit or both cases. Key lines hold
+    /// 64 or 70. A hexadecimal run is a hash such as a commit ID, not key material.
+    private static func hasKeyBody(_ afterBegin: String) -> Bool {
+        let pieces = afterBegin.split(separator: "\n", maxSplits: 9, omittingEmptySubsequences: false)
+        let lines = pieces.dropFirst().prefix(8)
+        return lines.contains { line in
+            let isSpace: (Character) -> Bool = { $0 == " " || $0 == "\t" || $0 == "\r" }
+            let base64 = line.allSatisfy { character in
+                isSpace(character) || (character.isASCII && (character.isLetter || character.isNumber))
+                    || "+/=".contains(character)
+            }
+            guard base64, let run = line.split(whereSeparator: isSpace).max(by: { $0.count < $1.count }) else {
+                return false
+            }
+            let mixed = run.contains(where: \.isNumber)
+                || (run.contains(where: \.isLowercase) && run.contains(where: \.isUppercase))
+            return run.count >= 32 && mixed && !run.allSatisfy(\.isHexDigit)
+        }
+    }
 
     private static func isExampleLine(containing range: NSRange, in text: NSString) -> Bool {
         let line = lineRange(containing: range, in: text)
@@ -428,6 +560,11 @@ public enum ScreenPrivacy {
         return !isCamelCaseName(text)
     }
 
+    /// A lower-case or all-digit Bearer value that is not a placeholder such as `xxxx…`.
+    private static func isPlainBearerCredential(_ text: String) -> Bool {
+        !isPlaceholder(text)
+    }
+
     /// `AuthenticationScheme`, `OAuth2AccessToken`: words that each start with a capital.
     private static func isCamelCaseName(_ text: String) -> Bool {
         guard !text.contains(where: { "._~+/=|%-".contains($0) }) else { return false }
@@ -457,6 +594,49 @@ public enum ScreenPrivacy {
     private static let pairedArguments = try! NSRegularExpression(
         pattern: #"(["'])(-{0,2}[A-Za-z_][A-Za-z0-9_.-]*)\1[ \t]*,[ \t]*(?:[A-Za-z_]+[ \t]*=[ \t]*)?(["'])([^"'\n]+)\3"#
     )
+
+    /// `Password=` or `Pwd=` in any case, then a value up to `;`, whitespace or a quote, or an
+    /// ODBC `{…}` value. Group 1 is the value.
+    private static let connectionPassword = try! NSRegularExpression(
+        pattern: #"(?i)(?<![A-Za-z0-9_.$-])(?:password|pwd)=(\{[^}\n]*\}|[^;\s"'`{][^;\s"'`]*)"#
+    )
+
+    /// Another connection-string keyword followed by `=`.
+    private static let connectionKeyword = try! NSRegularExpression(
+        pattern: #"(?i)(?<![A-Za-z0-9_.$-])(?:server|data source|host|database|initial catalog|user ?id|uid|"#
+            + #"user ?name|user|driver|dsn|provider|port|dbname)="#
+    )
+
+    /// A password pair that may belong to a connection string: joined to the rest by `;`, and
+    /// holding a value rather than a reference, placeholder, path or call. Code such as
+    /// `connect(user=user, password=password)` joins pairs with commas instead. The caller also
+    /// requires another connection-string keyword on the line.
+    private static func isConnectionStringPassword(_ pair: NSRange, value: NSRange, line: NSRange,
+                                                   in text: NSString) -> Bool {
+        var previous = pair.location - 1
+        while previous >= line.location && [0x20, 0x09].contains(text.character(at: previous)) {
+            previous -= 1
+        }
+        let followsSemicolon = previous >= line.location && text.character(at: previous) == 0x3B
+        let end = NSMaxRange(value)
+        let followedBySemicolon = end < NSMaxRange(line) && text.character(at: end) == 0x3B
+        guard followsSemicolon || followedBySemicolon else {
+            return false
+        }
+        let candidate = text.substring(with: value)
+        if isPlaceholder(candidate) || isReference(candidate) || candidate.hasPrefix("<") {
+            return false
+        }
+        // `Password=myPassword;` is the documentation's stand-in.
+        if ["mypassword", "yourpassword"].contains(candidate.lowercased()) {
+            return false
+        }
+        // `user=u;password=getPassword();` is code: the value is a call.
+        if candidate.range(of: #"^[A-Za-z_$][A-Za-z0-9_$.]*\(.*\)$"#, options: .regularExpression) != nil {
+            return false
+        }
+        return !["/", "~/", "./", "../"].contains(where: { candidate.hasPrefix($0) })
+    }
 
     /// Coding-problem examples quote their inputs; those are test data, not secrets.
     private static let exampleLinePrefixes = ["input:", "output:", "example", "explanation:"]
