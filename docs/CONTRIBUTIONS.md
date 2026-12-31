@@ -139,3 +139,4 @@ Copyright (c) 2026 Vineet Bhatt.
 | 2026-12-30 | Owner asked to complete the project; the chevron contrast and the 8,192-token cap await the owner's decision | Claude Code (Opus fix, Sonnet verification): 21 batch-3 review findings fixed, 18 with regression tests | `0496f83` |
 | 2026-12-30 | Owner asked to complete the project; the M5 credit for the injection guard is open for the owner | Claude Code (Opus update, Sonnet fact-check): status re-audit after batch 3, about 46 % | `b268ab5` |
 | 2026-12-31 | Owner's request to continue | Reran the live model, connection-check and verifier tests on the batch-3 code and recorded them | `7e20786` |
+| 2026-12-31 | Owner's request to continue | Fixed six engine and capture bugs (INFE-7, INT-17, CAP-6, INT-15, INT-13, S8-8) with regression tests | `3957ca1` |
