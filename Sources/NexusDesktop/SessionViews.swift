@@ -18,6 +18,8 @@ struct PromptEditor<Accessory: View>: View {
     /// What assistive apps read for the box when the page shows the same label more than once.
     var accessibleName: String?
     let accessory: Accessory
+    /// The box has keyboard focus, so it draws the focus ring other wells draw (MOCK-FOCUS).
+    @FocusState private var focused: Bool
 
     init(label: String, text: Binding<String>, mono: Bool = false, height: CGFloat = 88,
          accessibleName: String? = nil, @ViewBuilder accessory: () -> Accessory) {
@@ -45,10 +47,12 @@ struct PromptEditor<Accessory: View>: View {
             TextEditor(text: $text)
                 .font(mono ? .system(.body, design: .monospaced) : .body)
                 .scrollContentBackground(.hidden)
+                .focused($focused)
                 .padding(8)
                 .frame(minHeight: height, maxHeight: max(height, 260))
                 .frame(height: height)
                 .wellBackground(cornerRadius: 10)
+                .wellFocusRing(focused, cornerRadius: 10)
                 .accessibilityLabel(accessibleName ?? label)
         }
     }
@@ -82,7 +86,7 @@ struct ResponsePanel: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Thinking through your request…")
                             .font(.callout.weight(.medium))
-                        Text("Streaming tokens from \(studio.route.isEmpty ? "selected model" : studio.route)")
+                        Text(AnswerSession.streamingLine(route: studio.route))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -1190,10 +1194,9 @@ struct CodingPanel: View {
 
         Card("Isolated verification") {
             if studio.runKind == .coding {
-                let sections = studio.answer.components(separatedBy: "\u{60}\u{60}\u{60}")
-                if sections.count >= 3, let code = sections[1].split(separator: "\n", maxSplits: 1).last {
+                if let code = CodingSession.generatedCode(in: studio.answer) {
                     Button {
-                        studio.draftCode = String(code)
+                        studio.draftCode = code
                         studio.report = nil
                     } label: {
                         Label("Copy generated code to editor", systemImage: "arrow.down.doc")

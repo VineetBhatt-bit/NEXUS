@@ -361,7 +361,10 @@ public actor Vault {
         try put(JSONEncoder().encode(entry), id: entry.id.uuidString, date: entry.date)
     }
 
-    /// Up to 500 saved answers, newest first. Records that cannot be decrypted or decoded
+    /// The most saved answers `sessions()` returns. The History page says so when it shows this many (STO-10).
+    public static let historyLimit = 500
+
+    /// Up to `historyLimit` (500) saved answers, newest first. Records that cannot be decrypted or decoded
     /// are skipped and counted in `unreadableCount`. The limit applies to readable entries,
     /// so unreadable records cannot crowd them out; retention bounds the table's size.
     public func sessions() throws -> SessionHistory {
@@ -371,7 +374,7 @@ public actor Vault {
         var undecodable = 0
         for body in bodies {
             if let entry = try? JSONDecoder().decode(SessionEntry.self, from: body) {
-                if entries.count < 500 {
+                if entries.count < Self.historyLimit {
                     entries.append(entry)
                 }
             } else {

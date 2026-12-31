@@ -114,6 +114,16 @@ struct LibraryPanel: View {
             : "Saved answers appear here when encrypted history is enabled in Privacy."
     }
 
+    /// What the history card says above its list once it shows as many saved answers as the vault returns
+    /// (`Vault.historyLimit`), or nil below that (STO-10). Older answers stay saved until retention deletes
+    /// them, but the list and its search do not reach them.
+    static func historyLimitText(shown: Int) -> String? {
+        guard shown >= Vault.historyLimit else {
+            return nil
+        }
+        return "Showing the latest \(Vault.historyLimit) sessions. Older ones are not listed or searched."
+    }
+
     private var historyPage: some View {
         Card("Saved sessions") {
             let unreadable = studio.vaultKeyMissing || studio.eraseIncomplete
@@ -128,6 +138,14 @@ struct LibraryPanel: View {
                 }
             } else {
                 searchField
+                // Above the list, where it is seen without scrolling past 500 rows, and beside the search
+                // it also limits.
+                if let limit = Self.historyLimitText(shown: studio.history.count) {
+                    Text(limit)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
 
                 let filtered = studio.history.filter {
                     search.isEmpty || ($0.question + $0.answer).localizedCaseInsensitiveContains(search)

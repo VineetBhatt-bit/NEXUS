@@ -43,6 +43,29 @@ final class CodingSession: ObservableObject {
         checkTask
     }
 
+    /// The code "Copy generated code to editor" copies from `answer`: the body of its first closed
+    /// fence, as it came, or nil when there is none or it holds only blank lines (VER-12).
+    ///
+    /// The opening fence's own line names the language, or is empty, and the code starts on the next
+    /// line. An untagged fence's code therefore keeps its first line. A fence on one line, such as
+    /// three backticks, `print(1)`, three backticks, holds only code. An unclosed fence, as while an
+    /// answer streams, gives nil.
+    nonisolated static func generatedCode(in answer: String) -> String? {
+        let sections = answer.components(separatedBy: "\u{60}\u{60}\u{60}")
+        guard sections.count >= 3 else {
+            return nil
+        }
+        let block = sections[1]
+        var code = block
+        if let lineEnd = block.firstIndex(where: \.isNewline) {
+            code = String(block[block.index(after: lineEnd)...])
+        }
+        guard !code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return nil
+        }
+        return code
+    }
+
     /// Run the editor's code against the test cases. Does nothing while a check runs.
     func verify() {
         guard !checking else { return }

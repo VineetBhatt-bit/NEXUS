@@ -190,7 +190,7 @@ final class SavedData: ObservableObject {
         let generation = storageGeneration
         var problems: [String] = []
         do {
-            try await store.expire(before: Date().addingTimeInterval(-Double(retention) * 86400))
+            try await store.expire(before: retentionCutoff())
             let loaded = try await store.sessions()
             guard unchanged(since: generation) else { return }
             history = loaded.entries
@@ -260,9 +260,19 @@ final class SavedData: ObservableObject {
         report("Confirmed profile saved in the encrypted vault.")
     }
 
+    /// The date before which saved answers are deleted: now, less the retention setting's days. Every
+    /// expiry uses it, so none deletes more than the setting says.
+    private func retentionCutoff() -> Date {
+        Date().addingTimeInterval(-Double(retention) * 86400)
+    }
+
     /// Save a completed answer, unless saving was switched off or the caller no longer
     /// wants it (the run was cancelled) while the vault was opening. The refreshed
     /// history is shown only if the caller still wants it and nothing was erased meanwhile.
+    ///
+    /// Retention is applied first, as on a reload, so answers older than the setting are deleted
+    /// while the app stays open, not only at launch or when the setting changes (STO-9). The new
+    /// answer is written after it, so it is never among them.
     func saveAnswer(_ entry: SessionEntry, stillWanted: @MainActor () -> Bool) async throws {
         guard consentToSave else { return }
         let store = try await database()
@@ -270,6 +280,7 @@ final class SavedData: ObservableObject {
         let generation = storageGeneration
         let entries: [SessionEntry]
         do {
+            try await store.expire(before: retentionCutoff())
             try await store.save(entry)
             entries = try await store.sessions().entries
         } catch {

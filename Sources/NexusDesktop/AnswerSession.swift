@@ -122,7 +122,7 @@ final class AnswerSession: ObservableObject {
         let settings = input.configuration
         cloudBound = settings.mode != .local && settings.cloudConsent ? settings : nil
         answer = ""
-        route = "Selecting model"
+        route = Self.selectingRoute
         report("")
         requests += 1
         // Saved only if saving was on when asked and is still on when the answer completes.
@@ -145,7 +145,11 @@ final class AnswerSession: ObservableObject {
         do {
             var settings = input.configuration
             if settings.mode != .local && settings.cloudConsent {
-                let endpoint = settings.cloudEndpoint
+                // Save provider stores the key under the trimmed endpoint, so the key is read with that
+                // endpoint, and the request goes to the same one: a key reaches only the endpoint it was
+                // saved for (STO-7, DESK-11).
+                let endpoint = settings.cloudEndpoint.trimmingCharacters(in: .whitespacesAndNewlines)
+                settings.cloudEndpoint = endpoint
                 let apiKey = self.apiKey
                 settings.cloudAPIKey = try await Task.detached { try apiKey(endpoint) }.value
             }
@@ -255,6 +259,18 @@ final class AnswerSession: ObservableObject {
         question == nil
             ? "No new question: the model's reply had no line of text"
             : "New practice question generated. It is not checked"
+    }
+
+    /// What `route` reads from the moment a question is asked until the engine names the model it chose.
+    nonisolated static let selectingRoute = "Selecting model"
+
+    /// The line under "Thinking through your request…" on the Response card: the model the answer streams
+    /// from, or, while a model is still being chosen, only that (ROUTE-WORDING).
+    nonisolated static func streamingLine(route: String) -> String {
+        if route.isEmpty || route == selectingRoute {
+            return selectingRoute
+        }
+        return "Streaming tokens from " + route
     }
 
     private func receive(_ event: InferenceEvent, run: UUID, progress: RunProgress, start: Double) {
