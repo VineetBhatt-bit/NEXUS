@@ -381,7 +381,12 @@ public enum InferenceFailure: Error, LocalizedError {
             return "The answer reached its length limit before finishing. Any displayed text is partial. Choose a "
                 + "longer answer length or a larger context window in Models, or shorten the question."
         case .noLocalModel: return "Ollama has no eligible local chat model. Install a compatible model in Ollama and refresh."
-        case .noVisionModel: return "Choose an installed vision model or use the OCR text without the image."
+        case .noVisionModel:
+            // INT-15: an older Ollama lists no capabilities, so none of its models can take an image.
+            return "This request has an image, but no model it may use is known to read images. NEXUS counts "
+                + "a model as a vision model only when Ollama's model list reports its vision capability, and "
+                + "older Ollama versions report no capabilities. Choose an installed vision model, update Ollama "
+                + "if it reports none, or use the OCR text without the image."
         case .cloudDisabled: return "Cloud processing requires explicit opt-in."
         case .invalidEndpoint:
             return "Enter a full HTTPS provider endpoint and model name. Credentials belong in the separate API "

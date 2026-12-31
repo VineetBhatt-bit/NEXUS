@@ -116,7 +116,6 @@ final class ProviderSettingsTests: WorkspaceTestCase {
             "https://user:" + "pass@api.example.com/v1/chat/completions",
             // A key pasted as the URL's user name, with no password.
             "https://" + "token@api.example.com/v1/chat/completions",
-            "https://api.example.com/v1/chat/completions?key=abc",
             "https://api.example.com/v1/chat/completions#top",
             "https:///v1/chat/completions",
         ]
@@ -126,6 +125,27 @@ final class ProviderSettingsTests: WorkspaceTestCase {
             await workspace.saveProvider(key: "fake-key", changeKey: true)
             XCTAssertEqual(workspace.message, "Enter the full HTTPS chat completions endpoint.", endpoint)
         }
+        XCTAssertNil(defaults.object(forKey: endpointKey))
+        XCTAssertNil(defaults.object(forKey: cloudModelKey))
+        XCTAssertTrue(keyStore.saved.isEmpty, "A key was stored for a rejected endpoint")
+    }
+
+    func testSaveProviderSaysWhyAnEndpointWithAQueryStringIsRefused() async {
+        // INT-13: refused on purpose, since a query string can carry a credential; the message says so.
+        let workspace = makeWorkspace()
+        let rejected = [
+            "https://api.example.com/v1/chat/completions?key=" + "abc",
+            "https://api.example.com/v1/chat/completions?api-version=2024-10-21",
+            "https://api.example.com/v1/chat/completions?",
+        ]
+        for endpoint in rejected {
+            workspace.config.cloudEndpoint = endpoint
+            workspace.message = ""
+            await workspace.saveProvider(key: "fake-key", changeKey: true)
+            XCTAssertEqual(workspace.message, ProviderSettings.queryRefusal, endpoint)
+        }
+        XCTAssertTrue(ProviderSettings.queryRefusal.contains("because one can carry a credential"))
+        XCTAssertTrue(ProviderSettings.queryRefusal.contains("API key field"))
         XCTAssertNil(defaults.object(forKey: endpointKey))
         XCTAssertNil(defaults.object(forKey: cloudModelKey))
         XCTAssertTrue(keyStore.saved.isEmpty, "A key was stored for a rejected endpoint")

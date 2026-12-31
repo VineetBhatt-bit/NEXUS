@@ -4,11 +4,35 @@ import XCTest
 @testable import NexusIntelligence
 
 private final class FixtureProtocol: URLProtocol {
+    /// One request the fixture received, with the body as sent (INFE-7).
+    struct Sent {
+        let host: String
+        let body: Data
+    }
+
+    private static let lock = NSLock()
+    private static var log: [Sent] = []
+
+    /// Forgets the requests received so far.
+    static func resetLog() {
+        lock.lock()
+        log = []
+        lock.unlock()
+    }
+
+    /// The requests received since the last reset, in order.
+    static var sent: [Sent] {
+        lock.lock()
+        defer { lock.unlock() }
+        return log
+    }
+
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
     override func startLoading() {
         let url = request.url!
+        Self.record(request)
         let content: String
         let type: String
         switch url.path {
@@ -27,6 +51,12 @@ private final class FixtureProtocol: URLProtocol {
         case "/incomplete":
             content = "data: {\"choices\":[{\"delta\":{\"content\":\"first\"}}]}\r\n\r\n"
             type = "text/event-stream"
+        case "/bare-cr":
+            // Every line ends in a bare CR, which the server-sent events format allows (INT-17).
+            content = ": comment\r\rdata: {\"choices\":[{\"delta\":{\"content\":\"Cloud \"}}]}\r\r"
+                + "data: {\"choices\":[{\"delta\":{\"content\":\"answer.\"},\"finish_reason\":\"stop\"}]}\r\r"
+                + "data: [DONE]\r\r"
+            type = "text/event-stream"
         default:
             content = ": comment\r\n\r\ndata: {\"choices\":[{\"delta\":{\"content\":\"Cloud \"}}]}\r\n\r\ndata: {\"choices\":[{\"delta\":{\"content\":\"answer.\"},\"finish_reason\":\"stop\"}]}\r\n\r\ndata: [DONE]\r\n\r\n"
             type = "text/event-stream"
@@ -37,6 +67,25 @@ private final class FixtureProtocol: URLProtocol {
         client?.urlProtocolDidFinishLoading(self)
     }
     override func stopLoading() {}
+
+    private static func record(_ request: URLRequest) {
+        var body = request.httpBody ?? Data()
+        if let stream = request.httpBodyStream {
+            stream.open()
+            var buffer = [UInt8](repeating: 0, count: 4096)
+            while stream.hasBytesAvailable {
+                let count = stream.read(&buffer, maxLength: buffer.count)
+                guard count > 0 else {
+                    break
+                }
+                body.append(buffer, count: count)
+            }
+            stream.close()
+        }
+        lock.lock()
+        log.append(Sent(host: request.url?.host ?? "", body: body))
+        lock.unlock()
+    }
 }
 
 private final class OfflineLocalProtocol: URLProtocol {
@@ -286,8 +335,42 @@ final class InferenceTests: XCTestCase {
             XCTAssertTrue(message.contains("image"))
         }
         config.cloudContext = [.image]
+        FixtureProtocol.resetLog()
         let result = Transcript()
         try await engine(offline: true).answer(request, configuration: config) { await result.append($0) }
+        let values = await result.values()
+        XCTAssertEqual(values, ["fixture.invalid · fixture", "Cloud answer."])
+        // Mocked: the fixture stands in for the provider. The image is in the body sent to the
+        // fallback, not only allowed by the sharing check (INFE-7).
+        let fallback = FixtureProtocol.sent.filter { $0.host == "fixture.invalid" }
+        XCTAssertEqual(fallback.count, 1, "One request went to the fallback")
+        let images = fallback.first.map { Self.imageURLs(in: $0.body) } ?? []
+        XCTAssertEqual(images, ["data:image/jpeg;base64," + image.base64EncodedString()])
+    }
+
+    /// The `image_url` values of a Chat Completions body's last message.
+    private static func imageURLs(in body: Data) -> [String] {
+        guard let object = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
+              let messages = object["messages"] as? [[String: Any]],
+              let parts = messages.last?["content"] as? [[String: Any]] else {
+            return []
+        }
+        return parts.compactMap { part in
+            (part["image_url"] as? [String: Any])?["url"] as? String
+        }
+    }
+
+    func testABareCarriageReturnEndsAnEventStreamLine() async throws {
+        // Mocked: the fixture stands in for a cloud provider whose lines end in a bare CR (INT-17).
+        var config = InferenceConfiguration()
+        config.mode = .cloud
+        config.cloudConsent = true
+        config.cloudModel = "fixture"
+        config.cloudEndpoint = "https://fixture.invalid/bare-cr"
+        let result = Transcript()
+        try await engine().answer(InterviewRequest(question: "What is FIFO?"), configuration: config) {
+            await result.append($0)
+        }
         let values = await result.values()
         XCTAssertEqual(values, ["fixture.invalid · fixture", "Cloud answer."])
     }

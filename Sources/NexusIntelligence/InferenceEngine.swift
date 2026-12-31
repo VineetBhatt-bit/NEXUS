@@ -346,7 +346,8 @@ public actor InferenceEngine {
                     }
                     return record.finished
                 }
-                var finished = try await receiveLines(bytes, limit: 8_000_000, consume: dispatch)
+                var finished = try await receiveLines(bytes, limit: 8_000_000, eventStream: format.isEventStream,
+                                                      consume: dispatch)
                 if !finished && format.isEventStream { finished = try await dispatch("") }
                 guard finished else { throw InferenceFailure.incomplete }
                 guard !collected.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw InferenceFailure.noAnswer }

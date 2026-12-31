@@ -16,7 +16,7 @@ To create a local installer, run `./scripts/package-dmg.sh`. Verify the adjacent
 
 ## First session
 
-1. Start Ollama with an installed chat model. In **Models**, refresh the inventory. NEXUS only queries the loopback service, 127.0.0.1, on port 11434, or on the port chosen under **Models** › **Ollama connection** when Ollama listens on another one. There is no setting for a host.
+1. Start Ollama with an installed chat model. In **Models**, refresh the inventory. NEXUS only queries the loopback service, 127.0.0.1, on port 11434, or on the port chosen under **Models** › **Ollama connection** when Ollama listens on another one. There is no setting for a host. To attach a reviewed image you need a vision model and an Ollama version that reports model capabilities in its model list. By Ollama's source code that is 0.30.0 or later; this is unverified, since Ollama's release notes and API reference do not say, and only 0.34.2 has been tried. With an older Ollama, text questions work but an image is refused ([INFERENCE.md](INFERENCE.md), "Local models").
 2. Open **Live session**, type a question and choose **Generate answer**. Typed practice works with capture off.
 3. For capture, obtain participant consent, enable the consent switch, then select the microphone or a window. Review the speech and screen context before including it. macOS manages permissions.
 4. For coding, prepare the optional Linux verifier using the instructions in [VERIFICATION.md](VERIFICATION.md). Enter a problem, review the source and expected outputs, then choose **Run isolated tests**.

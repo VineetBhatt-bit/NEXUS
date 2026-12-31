@@ -103,14 +103,28 @@ struct StreamDecoder {
 }
 
 /// Consume one bounded line at a time. The caller's awaited token handler provides backpressure.
-func receiveLines(_ bytes: URLSession.AsyncBytes, limit: Int,
-                  consume: (String) async throws -> Bool) async throws -> Bool {
+///
+/// A line ends at LF or CRLF. In an event stream (`eventStream`) a bare CR ends one too, as the
+/// server-sent events specification allows (INT-17): the line is passed on at the CR, without
+/// waiting for the next byte, and an LF straight after that CR only completes the same line end,
+/// even when it arrives in a later chunk. Ollama's NDJSON lines end at LF, so there a CR ends
+/// nothing, and one just before the LF is dropped.
+func receiveLines<Bytes: AsyncSequence>(_ bytes: Bytes, limit: Int, eventStream: Bool,
+                                        consume: (String) async throws -> Bool) async throws -> Bool
+where Bytes.Element == UInt8 {
     var line = Data()
     var total = 0
+    var afterCarriageReturn = false
     for try await byte in bytes {
         total += 1
         guard total <= limit else { throw InferenceFailure.oversized }
-        if byte == 10 {
+        let completesLineEnd = afterCarriageReturn && byte == 10
+        afterCarriageReturn = false
+        if completesLineEnd {
+            continue
+        }
+        if byte == 10 || (eventStream && byte == 13) {
+            afterCarriageReturn = byte == 13
             if line.last == 13 { line.removeLast() }
             guard let text = String(data: line, encoding: .utf8) else { throw InferenceFailure.invalidStream }
             if try await consume(text) { return true }

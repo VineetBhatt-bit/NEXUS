@@ -4,6 +4,7 @@ import AVFoundation
 import CoreMedia
 import Foundation
 import NaturalLanguage
+import os
 import Speech
 
 public enum CaptureLanguage: String, CaseIterable, Sendable, Identifiable {
@@ -86,6 +87,52 @@ struct TranscriptUpdate: Sendable {
     let text: String
     let language: String
     let final: Bool
+    /// The decoder numbers its updates in the order it sends them. They reach the capture controller
+    /// through separate tasks, which may run out of order, so it never lets an update replace a
+    /// newer one of the same segment (CAP-6). Updates made without a number all carry 0.
+    var sequence: UInt64 = 0
+}
+
+/// Numbers one segment's recognition callbacks in the order the recognizers deliver them. Each
+/// callback reaches the decoder through its own task, and those tasks may run out of order (CAP-6).
+/// Every callback of the segment shares one instance. The lock makes the numbering safe from any
+/// thread, and the lock is `Sendable`, so no unchecked conformance is needed.
+final class SegmentSequence: Sendable {
+    private let counter = OSAllocatedUnfairLock(initialState: UInt64(0))
+
+    /// The next number, starting at 1.
+    func next() -> UInt64 {
+        counter.withLock { value in
+            value += 1
+            return value
+        }
+    }
+}
+
+/// One recognizer's newest result for a segment. A result older than one already applied, by its
+/// `SegmentSequence` number, changes nothing, so a stale partial never replaces a newer text, nor
+/// reopens a finished candidate (CAP-6).
+struct CandidateResult {
+    private(set) var text = ""
+    private(set) var score: Double = -1
+    private(set) var finished = false
+    private(set) var sequence: UInt64 = 0
+
+    /// Applies one callback's result. Returns false, changing nothing, for an older one.
+    mutating func apply(sequence: UInt64, text: String, score: Double, completed: Bool) -> Bool {
+        guard sequence > self.sequence else {
+            return false
+        }
+        self.sequence = sequence
+        if !text.isEmpty {
+            self.text = text
+            // Final segment confidence helps choose between installed language decoders.
+            // Partial segments often report zero; prefer useful coverage until finalization.
+            self.score = score + min(Double(text.count), 80) * 0.0002
+        }
+        finished = completed
+        return true
+    }
 }
 
 enum SpeechEvent: Sendable {
@@ -179,9 +226,10 @@ private actor Decoder {
         let recognizer: SFSpeechRecognizer
         let request = SFSpeechAudioBufferRecognitionRequest()
         var task: SFSpeechRecognitionTask?
-        var text = ""
-        var score: Double = -1
-        var finished = false
+        var result = CandidateResult()
+        var text: String { result.text }
+        var score: Double { result.score }
+        var finished: Bool { result.finished }
         init(_ recognizer: SFSpeechRecognizer) { self.recognizer = recognizer }
     }
 
@@ -199,6 +247,8 @@ private actor Decoder {
     private var closing: [UUID: Segment] = [:]
     private var lastMeter: Double = 0
     private var lastFailure: Double = -.infinity
+    /// The number of the last transcript update sent (`TranscriptUpdate.sequence`).
+    private var emitted: UInt64 = 0
 
     init(recognizers: [SFSpeechRecognizer], event: @escaping @Sendable (SpeechEvent) -> Void) {
         self.recognizers = recognizers
@@ -235,6 +285,7 @@ private actor Decoder {
     private func begin() {
         let segmentID = UUID()
         let candidates = recognizers.map(Candidate.init)
+        let sequence = SegmentSequence()
         active = Segment(id: segmentID, candidates: candidates)
         for (index, candidate) in candidates.enumerated() {
             candidate.request.requiresOnDeviceRecognition = true
@@ -249,7 +300,12 @@ private actor Decoder {
                 let score = confidences.isEmpty ? 0 : confidences.reduce(0, +) / Double(confidences.count)
                 let done = result?.isFinal == true || error != nil
                 let message = error?.localizedDescription
-                Task { await self?.result(segmentID, index: index, text: text, score: score, completed: done, error: message) }
+                // Numbered here, in delivery order, before the unordered hop to the decoder (CAP-6).
+                let number = sequence.next()
+                Task {
+                    await self?.result(segmentID, index: index, sequence: number, text: text, score: score,
+                                       completed: done, error: message)
+                }
             }
         }
     }
@@ -267,16 +323,14 @@ private actor Decoder {
         closing[id] = segment
     }
 
-    private func result(_ id: UUID, index: Int, text: String, score: Double, completed: Bool, error: String?) {
+    private func result(_ id: UUID, index: Int, sequence: UInt64, text: String, score: Double, completed: Bool,
+                        error: String?) {
         guard let segment = active?.id == id ? active : closing[id] else { return }
         let candidate = segment.candidates[index]
-        if !text.isEmpty {
-            candidate.text = text
-            // Final segment confidence helps choose between installed language decoders.
-            // Partial segments often report zero; prefer useful coverage until finalization.
-            candidate.score = score + min(Double(text.count), 80) * 0.0002
+        // A callback that arrives after a newer one of the same segment changes nothing (CAP-6).
+        guard candidate.result.apply(sequence: sequence, text: text, score: score, completed: completed) else {
+            return
         }
-        candidate.finished = completed
         let allDone = segment.candidates.allSatisfy(\.finished)
         if allDone {
             if let error, segment.candidates.allSatisfy({ $0.text.isEmpty }), ProcessInfo.processInfo.systemUptime - lastFailure > 8 {
@@ -296,7 +350,10 @@ private actor Decoder {
         let inferred = NLLanguageRecognizer.dominantLanguage(for: best.text)?.rawValue
         let locale = inferred ?? best.recognizer.locale.language.languageCode?.identifier ?? "und"
         let language = Locale.current.localizedString(forLanguageCode: locale) ?? locale
-        event(.text(TranscriptUpdate(segment: segment.id, text: best.text, language: language, final: final)))
+        emitted += 1
+        let update = TranscriptUpdate(segment: segment.id, text: best.text, language: language, final: final,
+                                      sequence: emitted)
+        event(.text(update))
     }
 
     private func complete(_ id: UUID) {

@@ -223,6 +223,8 @@ public final class CaptureController: ObservableObject {
     private var revision = 0
     private var freezeID = UUID()
     private var clearedSegments: Set<UUID> = []
+    /// The number of the newest update applied to each line still being transcribed (CAP-6).
+    private var newestUpdates: [UUID: UInt64] = [:]
     private var levels: [String: Double] = [:]
 
     /// How often the chosen source is read. A change applies to a running stream at once.
@@ -459,6 +461,11 @@ public final class CaptureController: ObservableObject {
             }
             return
         }
+        // Updates reach the main actor through separate tasks, which may run out of order. An older
+        // one never replaces the newer text of its segment (CAP-6).
+        if let newest = newestUpdates[update.segment], update.sequence < newest {
+            return
+        }
         // Work on a copy and publish once, so observers never see 65 lines or a half-updated line.
         var updated = lines
         if let index = updated.firstIndex(where: { $0.id == update.segment }) {
@@ -472,6 +479,15 @@ public final class CaptureController: ObservableObject {
         }
         if updated.count > 64 {
             updated.removeFirst(updated.count - 64)
+        }
+        if update.final {
+            newestUpdates.removeValue(forKey: update.segment)
+        } else {
+            newestUpdates[update.segment] = update.sequence
+        }
+        if newestUpdates.count > 64 {
+            let open = Set(updated.filter { !$0.isFinal }.map(\.id))
+            newestUpdates = newestUpdates.filter { open.contains($0.key) }
         }
         lines = updated
         transcript = String(updated.map(\.rendered).joined(separator: "\n").suffix(16_000))
@@ -514,6 +530,7 @@ public final class CaptureController: ObservableObject {
 
     public func clearTranscript() {
         clearedSegments.formUnion(lines.filter { !$0.isFinal }.map(\.id))
+        newestUpdates.removeAll()
         lines.removeAll()
         transcript = ""; detectedLanguage = ""; questionCount = 0
     }
