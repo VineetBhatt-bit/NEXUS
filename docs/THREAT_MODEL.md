@@ -97,7 +97,7 @@ Risks: lost keys, copied files, or corrupt records.
   - a missing key is never replaced while records exist; a record that cannot be decrypted is skipped and counted; erasing destroys the key before deleting the database files, and deletes only files, never a folder
   - saving over a profile that cannot be decrypted asks first (DESK-22)
 - **Gaps:**
-  - **Metadata is not encrypted (STO-6).** Each record's ID and exact save time are stored unencrypted, the save time is not authenticated, and its size reveals the length of its text. The profile's record has the fixed ID "profile", so whether a profile is saved is visible.
+  - **Metadata is not encrypted (STO-6).** Each record's ID and exact save time are stored unencrypted, the save time is not authenticated, and its size reveals the length of its text. The profile's record has the fixed ID "profile" and a saved job description's the fixed ID "jobDescription", so whether either is saved is visible.
   - Integrity covers single records, not the table: rows can be deleted, or an older copy of a record restored, without detection (VAULT-INTEGRITY).
   - The key is in the login keychain, which Time Machine backs up, so backups hold the key. Backups made before the exclusion or before an erase can also hold the database (STO-2).
 

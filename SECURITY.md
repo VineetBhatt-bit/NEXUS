@@ -1,10 +1,19 @@
 # Reporting a security issue
 
-Use the repository's **Security → Report a vulnerability** if private vulnerability reporting is enabled. If it is unavailable, contact the repository owner through their GitHub profile and request a private reporting channel. Keep sensitive details, actual session data and credentials out of public issues.
+Checked sentence by sentence, the withdrawal draft included, against the code at `7cdd6e3` (the commit before this check) and the project's records on 2027-01-01. The repository's GitHub settings and GitHub's own pages were not checked online.
 
-Provide the version or commit, macOS version, affected workflow, observed impact and a minimal synthetic example. The maintainer will coordinate investigation and disclosure. This is a development build with no published support or response-time guarantee.
+Use the repository's **Security → Report a vulnerability** if private vulnerability reporting is enabled. Whether it is enabled has not been confirmed, and the repository names no other private channel. If the button is missing, ask the repository owner for a private channel through a contact on their GitHub profile, if it lists one. In that first message, say only that you have a security report, not its details. Keep sensitive details, actual session data and credentials out of public issues.
 
-The project uses local user-authorized capture, per-source cloud scope, Keychain-held encryption keys, authenticated encryption and restricted Linux containers. The maintainer must review untrusted inputs, changes to data flows and packaging provenance. Consult [the threat model](docs/THREAT_MODEL.md) and [privacy behavior](PRIVACY.md).
+Provide the commit, macOS version, affected workflow, observed impact and a minimal synthetic example. Every build so far reports version 1.0.0 (1), so the version does not tell builds apart. A built app names its commit in `Contents/Resources/SOURCE.txt`, and a disk image in its own `SOURCE.txt`. The maintainer will coordinate investigation and disclosure. No build has been tagged or published, so no version is supported: every build is a development build. No support period or response time is promised.
+
+What the code does, in short (the threat model lists the known gaps):
+- Capture starts only when the user starts it, while the session's consent switch is on. Turning the switch off stops all capture.
+- A cloud request is sent only with the session's cloud consent and a sharing switch on for each source it attaches. Both are read when the request starts. Cloud inference is tested with mocks only: no real provider has been called.
+- Saved answers, the profile and a saved job description are encrypted with AES-GCM, under a 256-bit key kept in the login keychain. API keys are stored only in the Keychain.
+- The app runs generated or typed code only through the verifier, in Linux containers with no network, a read-only root file system, no capabilities, an unprivileged user, and CPU, memory, process and file-size limits. Before a run in the dedicated Colima VM, the verifier checks that the VM shares no host folder, and stops if it does or cannot tell. For a fallback Docker daemon that a developer names, shared folders are reported but do not stop a run.
+- Builds are signed ad hoc with the hardened runtime. They are not sandboxed, and their only entitlement is microphone input. There is no Developer ID, so no build is notarised.
+
+The maintainer must review untrusted inputs, changes to data flows and packaging. There is no build provenance yet. Consult [the threat model](docs/THREAT_MODEL.md) and [privacy behavior](PRIVACY.md).
 
 ## Withdrawing a release
 
