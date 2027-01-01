@@ -2,6 +2,7 @@
 import SwiftUI
 import UniformTypeIdentifiers
 import PDFKit
+import NexusCapture
 import NexusStorage
 
 struct LibraryPanel: View {
@@ -360,12 +361,7 @@ struct LibraryPanel: View {
                         label: "Completed",
                         value: "\(times.count)"
                     )
-                    MetricTile(
-                        label: "Last OCR pass",
-                        value: studio.capture.lastOCRMilliseconds > 0
-                            ? String(format: "%.1f ms", studio.capture.lastOCRMilliseconds)
-                            : Self.noSamples
-                    )
+                    LastOCRPassTile(capture: studio.capture)
                 }
             }
         }
@@ -480,6 +476,22 @@ private struct MetricRow<Content: View>: View {
                 content
             }
         }
+    }
+}
+
+/// The time of the latest screen reading. It observes the capture controller itself: `Workspace` does
+/// not pass on the controller's changes, so a tile that read the time through it kept an old one
+/// until something else redrew the page (DESK-12).
+private struct LastOCRPassTile: View {
+    @ObservedObject var capture: CaptureController
+
+    var body: some View {
+        MetricTile(
+            label: "Last OCR pass",
+            value: capture.lastOCRMilliseconds > 0
+                ? String(format: "%.1f ms", capture.lastOCRMilliseconds)
+                : LibraryPanel.noSamples
+        )
     }
 }
 

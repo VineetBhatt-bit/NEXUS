@@ -1,8 +1,8 @@
 # On-screen checks
 
-These are the checks that only a person at the Mac can do in the running app. Automated tests cannot cover them fully: they need real clicks, menus, macOS permission prompts, speech and VoiceOver. Part 4 says which of its expectations tests cover. They cover DESK-24 (closing and quitting ask first), DESK-23 (closing the studio ends the session), DESK-R1 (the spoken-question review card), INFE-1 (the local context window), PANEL (the floating answer panel), MOCK (the Mock studio), FIRST (a first launch in a new account), CODE (isolated tests from the Coding page), STO-8 ("Delete everything"), RUBRIC (the Mock page's rubric estimate), A11Y (the privacy controls with the keyboard and VoiceOver), CONTRAST (measured contrast), FROZEN (which screen text a request attaches, OCR-NOT-FROZEN), FOCUS (the text boxes' focus ring, MOCK-FOCUS), HIST (the Session history notice, STO-10) and SAVE (the status line after a saved answer, SAVE-REFRESH-STATUS).
+These are the checks that only a person at the Mac can do in the running app. Automated tests cannot cover them fully: they need real clicks, menus, macOS permission prompts, speech and VoiceOver. Part 4 says which of its expectations tests cover. They cover DESK-24 (closing and quitting ask first), DESK-23 (closing the studio ends the session), DESK-R1 (the spoken-question review card), INFE-1 (the local context window), PANEL (the floating answer panel), MOCK (the Mock studio), FIRST (a first launch in a new account), CODE (isolated tests from the Coding page), STO-8 ("Delete everything"), RUBRIC (the Mock page's rubric estimate), A11Y (the privacy controls with the keyboard and VoiceOver), CONTRAST (measured contrast), FROZEN (which screen text a request attaches, OCR-NOT-FROZEN), FOCUS (the text boxes' focus ring, MOCK-FOCUS), HIST (the Session history notice, STO-10), SAVE (the status line after a saved answer, SAVE-REFRESH-STATUS), CAP-13 (the screen recording message), DESK-12 (the Last OCR pass tile) and DESK-9 (removing test cases).
 
-Parts 1 to 3 and 5 were written on 2026-12-04 against commit `236420a`, Part 4 on 2026-12-08 against `5103782` and extended on 2026-12-09 against `5d93d96`, Part 6 on 2026-12-12 against `e54156e`, Part 7 on 2026-12-12 against `9ce793c`, Part 8 on 2026-12-12 against `874d6f8`, Parts 9 to 12 on 2026-12-30 against `e275f92`, Part 13 on 2026-12-31 against `f809e0a` with the uncommitted fix-app patch applied (its quoted strings were checked against that code), and Part 14 on 2027-01-01 against `47b1355` with the uncommitted app5 patch applied (likewise). Every button title, menu item, alert and message they quote was checked against the code at its commit. The studio and the answer panel were restyled on 2026-12-09; the descriptions of colours and shapes below were updated for that, and no quoted text changed. On 2026-12-10, `ec3ddfc` turned the review card's "Will be sent as" line into a warning box (DESK-R1.2) and `ae5fe67` changed the answer panel's transcript (PANEL.3); those two checks were updated, and their quoted text checked against those commits. On 2026-12-12 every quoted string was checked again against the code at `6dd88c8`. Of 221 distinct strings, 159 appear in the code as quoted. The other 62 are text the app builds from templates, text you type or play, macOS's own text, or the checklist's own words. None was stale. For Parts 9 to 12, a script found 142 of their 178 distinct quoted strings in the code at `e275f92` as quoted; the other 36 are built from templates (such as "Allow … in cloud requests" and "Up to … tokens"), text you type, macOS's own words, paths, or the checklist's own words. macOS's own prompts and system menu items (Quit, Hide, Log Out, the sharing picker, permission dialogs) are not part of the code, so their wording is macOS's. Record each result in the line under the check, and copy the results into HANDOVER.md.
+Parts 1 to 3 and 5 were written on 2026-12-04 against commit `236420a`, Part 4 on 2026-12-08 against `5103782` and extended on 2026-12-09 against `5d93d96`, Part 6 on 2026-12-12 against `e54156e`, Part 7 on 2026-12-12 against `9ce793c`, Part 8 on 2026-12-12 against `874d6f8`, Parts 9 to 12 on 2026-12-30 against `e275f92`, Part 13 on 2026-12-31 against `f809e0a` with the uncommitted fix-app patch applied (its quoted strings were checked against that code), Part 14 on 2027-01-01 against `47b1355` with the uncommitted app5 patch applied (likewise), and Part 15 on 2027-01-01 against `5178fef` with the uncommitted app6 patch applied (likewise). Every button title, menu item, alert and message they quote was checked against the code at its commit. The studio and the answer panel were restyled on 2026-12-09; the descriptions of colours and shapes below were updated for that, and no quoted text changed. On 2026-12-10, `ec3ddfc` turned the review card's "Will be sent as" line into a warning box (DESK-R1.2) and `ae5fe67` changed the answer panel's transcript (PANEL.3); those two checks were updated, and their quoted text checked against those commits. On 2026-12-12 every quoted string was checked again against the code at `6dd88c8`. Of 221 distinct strings, 159 appear in the code as quoted. The other 62 are text the app builds from templates, text you type or play, macOS's own text, or the checklist's own words. None was stale. For Parts 9 to 12, a script found 142 of their 178 distinct quoted strings in the code at `e275f92` as quoted; the other 36 are built from templates (such as "Allow … in cloud requests" and "Up to … tokens"), text you type, macOS's own words, paths, or the checklist's own words. macOS's own prompts and system menu items (Quit, Hide, Log Out, the sharing picker, permission dialogs) are not part of the code, so their wording is macOS's. Record each result in the line under the check, and copy the results into HANDOVER.md.
 
 ## Before you start
 
@@ -16,7 +16,7 @@ Parts 1 to 3 and 5 were written on 2026-12-04 against commit `236420a`, Part 4 o
 - **Ollama.** Parts 2 and 3, check 4 of Part 4, checks 1 to 4 of Part 6, Part 10, Part 13 and SAVE.1 in Part 14 need Ollama running on 127.0.0.1:11434. On this Mac the only local model is `qwen3-coder:30b` (about 18 GB), which swaps heavily on 24 GB. Close other heavy apps, and keep the Colima VM stopped. Part 1 needs no model: do not click "Generate answer" there.
 - **Playing an interviewer.** NEXUS AI never captures its own audio and is not offered in the sharing picker, so play the question from another app, for example `say "How would you design a URL shortener?"` in Terminal. Pause between sentences: each pause starts a new transcript line. Use headphones while the microphone is on.
 - **No real cloud provider.** No provider key is configured, and none is needed. DESK-R1 check 5 uses the dummy endpoint `https://example.invalid/v1/chat/completions` with an empty Model ID. Do not click "Save provider", do not tick "Update Keychain credential", and do not enter a key. The one exception is Part 9, which saves a made-up key for that dummy endpoint in a temporary account; saving makes no connection.
-- **Order.** Within a part, do the checks in order. Part 4 can be done before the rest of Parts 2 and 3, and Part 6 in the same sitting as them. Part 7 needs a temporary account and no model, and can be done any time. Part 8 needs the `nexus` VM and no model: never run it with the model loaded. Part 9 needs a temporary account and no model. Part 10 needs Ollama and can be done in the same sitting as Part 6. Parts 11 and 12 need no model. Part 13 needs Ollama and a shared window, and can be done in the same sitting as Part 2. Part 14 needs no model except SAVE.1, which can be done in the same sitting as Part 2. Part 5 logs you out of macOS, so save your work in every app first and do it last.
+- **Order.** Within a part, do the checks in order. Part 4 can be done before the rest of Parts 2 and 3, and Part 6 in the same sitting as them. Part 7 needs a temporary account and no model, and can be done any time. Part 8 needs the `nexus` VM and no model: never run it with the model loaded. Part 9 needs a temporary account and no model. Part 10 needs Ollama and can be done in the same sitting as Part 6. Parts 11 and 12 need no model. Part 13 needs Ollama and a shared window, and can be done in the same sitting as Part 2. Part 14 needs no model except SAVE.1, which can be done in the same sitting as Part 2. Part 15 needs no model; CAP-13.1 turns off NEXUS AI's screen recording permission for a while, so do it before DESK-12.1, which needs the permission back. Part 5 logs you out of macOS, so save your work in every app first and do it last.
 
 ## Part 1: closing and quitting (DESK-24, DESK-23)
 
@@ -1719,6 +1719,69 @@ Expected:
 
 - Step 3: the message reads "Generated response", and "What is a binary heap?" is first in the "Saved sessions" list.
 - The SAVE-REFRESH-STATUS messages cannot be brought up on screen: "Answer saved, but the Session history list could not be refreshed." followed by the vault's error text, and, when deleting older answers failed too, "Answer saved, but answers older than the retention setting could not be deleted, and the Session history list could not be refreshed." followed by the error text. Each needs the encrypted vault to fail to read just after a successful save. Nothing in the app does that on purpose, and damaging the vault file to cause it would put your saved data at risk. They are covered only by SaveRefreshStatusTests, a mocked test. The same holds for the status lines "Answer saved, but answers older than the retention setting could not be deleted." and "Answer shown but not saved." If any of these four appears during testing, record it with what you were doing.
+
+Result: ☐ pass ☐ fail. What you saw:
+
+## Part 15: the screen recording message, the OCR time and removing test cases (CAP-13, DESK-12, DESK-9)
+
+The uncommitted app6 patch changed three things. A screen capture that macOS refuses for the screen recording permission now shows a plain message instead of ScreenCaptureKit's own words (CAP-13). The Performance page's "Last OCR pass" tile now follows each new screen reading (DESK-12). The Coding page's test case boxes are now bound to their row, not its position, so text that reaches a removed row's box no longer crashes the app or replaces another row's text (DESK-9). This part was written on 2027-01-01 against `5178fef` with the uncommitted app6 patch applied, and every string it quotes from the app was checked against that code. Not yet run. Use a bundle built from the commit that contains that patch, or later. None of its checks needs a model.
+
+Tests cover only part of this, and all of them are mocked:
+- ScreenCaptureErrorTextTests build ScreenCaptureKit's own error values and check the wording. ScreenPermissionMessageTests (a temporary vault, a fake engine and a fake capture service) give the real capture controller a refused-permission error through its failure path and read the Live page offscreen. No picker, stream or screen is used, and which error macOS really gives when the permission is off has not been seen.
+- PerformanceOCRTimeTests set the capture controller's OCR time directly and read the Performance page offscreen. Nothing is captured.
+- CaseRowsRemovalTests host the real Coding page offscreen, add and remove rows with its own buttons and through the model, and give text to a removed row's text view directly. Before the fix, three of those tests crashed the test process ("Index out of range") and one found another row's text replaced. They do not show that real clicks and key presses can ever reach a removed row's box.
+
+### CAP-13.1: The message when screen recording is not allowed
+
+Steps:
+
+1. Before opening NEXUS AI, open System Settings → Privacy & Security → Screen & System Audio Recording. Note whether NEXUS AI is listed and on. If it is on, turn it off. If macOS offers to quit NEXUS AI, it is not running yet, so decline.
+2. Open NEXUS AI and click "Live session". Open a harmless window in another app, for example a new TextEdit document with a line of text.
+3. Click "Choose window or display…" and choose the TextEdit window in the macOS sharing picker.
+4. Read the line next to the info icon inside "Capture controls".
+5. Click "Privacy", then "Show permissions guide". In the guide's "Screen recording" row, click "Open System Settings", and check which System Settings pane opens. Close the guide.
+6. Put the setting back as you found it in step 1.
+
+Expected:
+
+- If macOS refuses the capture, the line in step 4 reads "Screen recording is not allowed for NEXUS AI. To allow it, choose Show permissions guide in Privacy, then Open System Settings in its Screen recording row." If the capture started and then stopped for that reason, it reads "Screen capture ended. Screen recording is not allowed for NEXUS AI. To allow it, choose Show permissions guide in Privacy, then Open System Settings in its Screen recording row." Either way, no sharing is shown as running.
+- The line does not show ScreenCaptureKit's own description of the refusal.
+- Step 5 opens the Screen & System Audio Recording pane.
+- macOS may let the picker share the chosen window without the permission, or may show a different error. If the capture starts, or the line shows other words, record exactly what it shows: that would mean the mapping to the plain message (ScreenCaptureKit's user-declined error, code -3801) is not the error macOS gives.
+
+Result: ☐ pass ☐ fail. What you saw:
+
+### DESK-12.1: The Last OCR pass tile follows a screen share
+
+Steps:
+
+1. Click "Performance" and look at "Last OCR pass" in the "Current session latency" card. Before any screen reading this run, it reads "No samples".
+2. With screen recording allowed, click "Live session", click "Choose window or display…" and share the TextEdit window from CAP-13.1.
+3. Click "Performance" and leave the page open. Arrange the windows so that you can see both the tile and the TextEdit window. Type a few words into TextEdit, wait five seconds, and type a few more. Do not click in NEXUS AI meanwhile.
+4. Click "Stop sharing" on the Live session page when you are done.
+
+Expected:
+
+- After step 2, the tile shows a time such as "48.1 ms": a number with one decimal place, then " ms".
+- In step 3, the tile's time changes while you type in TextEdit, without any click in NEXUS AI. It may repeat a number by chance; record whether it changed at least once in 30 seconds. Before the fix it kept its old time until something else redrew the page.
+
+Result: ☐ pass ☐ fail. What you saw:
+
+### DESK-9.1: Adding and removing test cases quickly
+
+Steps:
+
+1. Click "Coding workspace". Click "Add test case" four times, so there are five rows. Type "1", "2", "3", "4" and "5" into the five "Standard input" boxes, in order.
+2. Click in the last row's "Standard input" box, so that the insertion point blinks after "5". Click that row's remove button (the minus in a circle at the end of the row), and at once type "x".
+3. Click in the second row's "Standard input" box, after "2". Click that row's remove button and at once type "y".
+4. Click "Add test case" and a row's remove button in quick succession about ten times, in any order, then read every row.
+
+Expected:
+
+- The app never quits or freezes. Before the fix, text that reached a removed row's box could crash the app or replace the next row's text.
+- After step 2, the rows read "1", "2", "3", "4", and the "x" appears nowhere. After step 3, they read "1", "3", "4", and the "y" appears nowhere.
+- After step 4, every row keeps the text it had, the rows are numbered from 1 in order (VoiceOver reads the boxes as, for example, "Standard input, test case 2" and the buttons as "Remove test case 2"), and the remove buttons disappear when one row is left.
+- If a typed letter does reach a remaining row, record which row and what it shows.
 
 Result: ☐ pass ☐ fail. What you saw:
 

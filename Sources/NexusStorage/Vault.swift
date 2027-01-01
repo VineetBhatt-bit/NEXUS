@@ -84,9 +84,15 @@ public actor Vault {
         return directory.appendingPathComponent("sessions.sqlite")
     }
 
-    /// Create the vault folder if needed, and exclude it from Time Machine so that future
-    /// backups do not copy the database. The exclusion is best effort: a folder that cannot
-    /// be marked must not block opening or erasing the vault.
+    /// Create the vault folder if needed, make it private to its owner, and exclude it from
+    /// Time Machine so that future backups do not copy the database.
+    ///
+    /// A new folder is created with mode 0700. An existing folder loses any group and other
+    /// access, so one made with wider modes, as by an older version, becomes 0700 (STO-12).
+    /// Owner access is never added: a folder its owner made read-only stays read-only. Both
+    /// the mode change and the exclusion are best effort: a folder that cannot be changed
+    /// must not block opening or erasing the vault. The database is encrypted either way;
+    /// the modes are defence in depth. A folder path that is a symlink is left as it is.
     ///
     /// Backups and snapshots made before the exclusion still hold the database, and the
     /// key lives in the login keychain, which is backed up too. Erasing therefore does not
@@ -95,10 +101,49 @@ public actor Vault {
     static func prepareDirectory(at directory: URL) throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
                                                attributes: [.posixPermissions: 0o700])
+        restrictToOwner(directory.path, type: S_IFDIR)
         var values = URLResourceValues()
         values.isExcludedFromBackup = true
         var folder = directory
         try? folder.setResourceValues(values)
+    }
+
+    /// Remove group and other access from the database file at `url` and from SQLite's
+    /// journal files next to it (STO-12), found as `removeStore(at:)` finds them: at the
+    /// path and, when it is a symlink, beside the file it points to. Only regular files are
+    /// changed, and owner access is never added, so a write-protected vault stays
+    /// write-protected. Best effort, as in `prepareDirectory(at:)`.
+    ///
+    /// SQLite creates its journal files with the mode of the database file, so journals made
+    /// after this are private too. The files are changed by path and never opened: closing a
+    /// descriptor of the database file would drop every POSIX lock this process holds on it,
+    /// including the locks of a vault already open.
+    static func restrictStoreToOwner(at url: URL) {
+        var seen: Set<String> = []
+        for base in [url.path, url.resolvingSymlinksInPath().path] {
+            for suffix in ["", "-journal", "-wal", "-shm"] {
+                let path = base + suffix
+                guard seen.insert(path).inserted else {
+                    continue
+                }
+                restrictToOwner(path, type: S_IFREG)
+            }
+        }
+    }
+
+    /// Clear the group and other permission bits, and any set-ID or sticky bit, of the item at
+    /// `path` when it is of `type` (`S_IFREG` or `S_IFDIR`), without following a symlink.
+    /// Anything else, a missing item, or a failure leaves it unchanged.
+    private static func restrictToOwner(_ path: String, type: mode_t) {
+        var info = stat()
+        guard lstat(path, &info) == 0, info.st_mode & S_IFMT == type else {
+            return
+        }
+        let ownerOnly = info.st_mode & 0o700
+        guard info.st_mode & 0o7777 != ownerOnly else {
+            return
+        }
+        _ = fchmodat(AT_FDCWD, path, ownerOnly, AT_SYMLINK_NOFOLLOW)
     }
 
     /// Erase the vault at `url` from this Mac. The key is destroyed first, then the database
@@ -231,6 +276,9 @@ public actor Vault {
         }
         db = handle
         self.key = key
+        // SQLite has created a new file by now, with its default mode (0644 less the umask), and
+        // has written nothing to it yet (STO-12).
+        Self.restrictStoreToOwner(at: url)
         sqlite3_busy_timeout(handle, 3500)
         // A setting of this connection: it writes nothing to the file.
         try Self.execute("PRAGMA secure_delete=ON", on: handle)

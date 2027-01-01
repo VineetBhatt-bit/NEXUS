@@ -12,6 +12,8 @@ enum PermissionsGuideText {
     static let cardTitle = "macOS permissions"
     static let cardDetail = "What NEXUS AI asks macOS for, why, and whether each permission is allowed now."
     static let cardButton = "Show permissions guide"
+    /// Each row's link to its System Settings pane. The screen recording error names it (CAP-13).
+    static let openSettings = "Open System Settings"
 }
 
 /// The permissions guide's sheet: one row per permission, with its state and a link to System
@@ -101,7 +103,7 @@ private struct PermissionsGuideRow: View {
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                Link("Open System Settings", destination: row.settingsURL)
+                Link(PermissionsGuideText.openSettings, destination: row.settingsURL)
                     .font(.callout)
                     .accessibilityLabel("Open " + row.item.rawValue + " in System Settings")
             }

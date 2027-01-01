@@ -1217,23 +1217,26 @@ struct CodingPanel: View {
 
             PromptEditor(label: "Source code", text: $studio.draftCode, mono: true, height: 155)
 
-            ForEach($studio.caseRows) { $row in
+            // The rows' boxes are bound by each row's id, not its position (`caseField`, DESK-9).
+            ForEach(studio.caseRows) { row in
                 // Every test case has the same boxes, so assistive apps also hear its number.
                 let number = (studio.caseRows.firstIndex { $0.id == row.id } ?? 0) + 1
                 let input = AccessibilityNames.testCaseField("Standard input", number: number)
                 let expected = AccessibilityNames.testCaseField("Expected output", number: number)
+                let inputText = caseField(row.id, \.input)
+                let expectedText = caseField(row.id, \.expected)
                 ViewThatFits(in: .horizontal) {
                     HStack(alignment: .bottom, spacing: 12) {
-                        PromptEditor(label: "Standard input", text: $row.input, mono: true, height: 42,
+                        PromptEditor(label: "Standard input", text: inputText, mono: true, height: 42,
                                      accessibleName: input)
-                        PromptEditor(label: "Expected output", text: $row.expected, mono: true, height: 42,
+                        PromptEditor(label: "Expected output", text: expectedText, mono: true, height: 42,
                                      accessibleName: expected)
                         removeCaseButton(id: row.id, number: number)
                     }
                     VStack(alignment: .trailing, spacing: 8) {
-                        PromptEditor(label: "Standard input", text: $row.input, mono: true, height: 42,
+                        PromptEditor(label: "Standard input", text: inputText, mono: true, height: 42,
                                      accessibleName: input)
-                        PromptEditor(label: "Expected output", text: $row.expected, mono: true, height: 42,
+                        PromptEditor(label: "Expected output", text: expectedText, mono: true, height: 42,
                                      accessibleName: expected)
                         removeCaseButton(id: row.id, number: number)
                     }
@@ -1338,6 +1341,24 @@ struct CodingPanel: View {
             }
         }
         .fixedSize()
+    }
+
+    /// A binding to one box of the test case `id` that finds the row by its id at every read and write.
+    ///
+    /// `ForEach($studio.caseRows)` bound each row by its position. Text that reached a row's box after that
+    /// row was removed, or after a row above it was, went to a position that no longer existed, a crash
+    /// (index out of range), or that held another row, whose text it replaced (DESK-9). Now a write for a
+    /// removed row is dropped, and a write for a moved row reaches that row.
+    private func caseField(_ id: CaseRow.ID, _ field: WritableKeyPath<CaseRow, String>) -> Binding<String> {
+        let workspace = studio
+        return Binding {
+            workspace.caseRows.first { $0.id == id }?[keyPath: field] ?? ""
+        } set: { text in
+            guard let index = workspace.caseRows.firstIndex(where: { $0.id == id }) else {
+                return
+            }
+            workspace.caseRows[index][keyPath: field] = text
+        }
     }
 
     @ViewBuilder

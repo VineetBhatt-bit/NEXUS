@@ -70,13 +70,22 @@ private final class MicrophoneInput: @unchecked Sendable {
 private final class SelectionObserver: NSObject, SCContentSharingPickerObserver, @unchecked Sendable {
     let select: @Sendable (SCContentFilter, SCStream?) -> Void
     let cancel: @Sendable () -> Void
-    let fail: @Sendable (String) -> Void
-    init(select: @escaping @Sendable (SCContentFilter, SCStream?) -> Void, cancel: @escaping @Sendable () -> Void, fail: @escaping @Sendable (String) -> Void) {
-        self.select = select; self.cancel = cancel; self.fail = fail
+    /// Gets the picker's error itself, so the status line can word it (`ScreenCaptureErrorText`, CAP-13).
+    let fail: @Sendable (Error) -> Void
+    init(
+        select: @escaping @Sendable (SCContentFilter, SCStream?) -> Void,
+        cancel: @escaping @Sendable () -> Void,
+        fail: @escaping @Sendable (Error) -> Void
+    ) {
+        self.select = select
+        self.cancel = cancel
+        self.fail = fail
     }
     func contentSharingPicker(_ picker: SCContentSharingPicker, didCancelFor stream: SCStream?) { cancel() }
     func contentSharingPicker(_ picker: SCContentSharingPicker, didUpdateWith filter: SCContentFilter, for stream: SCStream?) { select(filter, stream) }
-    func contentSharingPickerStartDidFailWithError(_ error: Error) { fail(error.localizedDescription) }
+    func contentSharingPickerStartDidFailWithError(_ error: Error) {
+        fail(error)
+    }
 }
 
 private final class ScreenChannel: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
@@ -89,16 +98,28 @@ private final class ScreenChannel: NSObject, SCStreamOutput, SCStreamDelegate, @
     private var revision: Int
     private let reading: @Sendable (ScreenReading, Int) -> Void
     private let warning: @Sendable (String, Int) -> Void
-    private let ended: @Sendable (String) -> Void
+    /// Gets the stream's error itself, so the status line can word it (`ScreenCaptureErrorText`, CAP-13).
+    private let ended: @Sendable (Error) -> Void
     private var lastFailure: Double = -.infinity
     private var latestBuffer: CVPixelBuffer?
     private var isClosed = false
     /// The check of `latestBuffer` for a change the pacing held back. Used only on `screenQueue`.
     private let recheck = FrameRecheck()
 
-    init(audio: SpeechStream?, region: CGRect, revision: Int, reading: @escaping @Sendable (ScreenReading, Int) -> Void, warning: @escaping @Sendable (String, Int) -> Void, ended: @escaping @Sendable (String) -> Void) {
-        self.audio = audio; self.region = region; self.revision = revision
-        self.reading = reading; self.warning = warning; self.ended = ended
+    init(
+        audio: SpeechStream?,
+        region: CGRect,
+        revision: Int,
+        reading: @escaping @Sendable (ScreenReading, Int) -> Void,
+        warning: @escaping @Sendable (String, Int) -> Void,
+        ended: @escaping @Sendable (Error) -> Void
+    ) {
+        self.audio = audio
+        self.region = region
+        self.revision = revision
+        self.reading = reading
+        self.warning = warning
+        self.ended = ended
     }
 
     func setRegion(_ rect: CGRect, revision: Int) {
@@ -174,7 +195,9 @@ private final class ScreenChannel: NSObject, SCStreamOutput, SCStreamDelegate, @
             self.analyze(frame)
         }
     }
-    func stream(_ stream: SCStream, didStopWithError error: Error) { ended(error.localizedDescription) }
+    func stream(_ stream: SCStream, didStopWithError error: Error) {
+        ended(error)
+    }
 }
 
 @MainActor
@@ -202,7 +225,8 @@ public final class CaptureController: ObservableObject {
     @Published public private(set) var audioLevel: Double = 0
     @Published public private(set) var detectedLanguage = ""
     @Published public private(set) var questionCount = 0
-    @Published public private(set) var lastOCRMilliseconds: Double = 0
+    /// How long the latest screen reading took. Tests set it through `@testable import`.
+    @Published public internal(set) var lastOCRMilliseconds: Double = 0
 
     @Published private var micID: UUID?
     @Published private var screenID: UUID?
@@ -345,8 +369,7 @@ public final class CaptureController: ObservableObject {
         }, fail: { [weak self] error in
             Task { @MainActor in
                 guard let self, self.screenID == id else { return }
-                self.stopScreen()
-                self.status = error
+                self.failScreen(error)
             }
         })
         self.observer = observer
@@ -412,7 +435,7 @@ public final class CaptureController: ObservableObject {
         }, ended: { [weak self] error in
             Task { @MainActor in
                 guard let self, self.screenID == id else { return }
-                self.stopScreen(); self.status = "Screen capture ended: " + error
+                self.failScreen(error, ended: true)
             }
         })
         // OCR keeps to the chosen rate even while the stream runs at another (`StreamRateUpdates`).
@@ -434,8 +457,19 @@ public final class CaptureController: ObservableObject {
             // A rate chosen while the stream was starting is applied now.
             updates.request(screenAnalysisRate)
         } catch {
-            if screenID == id { stopScreen(); status = error.localizedDescription }
+            if screenID == id {
+                failScreen(error)
+            }
         }
+    }
+
+    /// Stops the screen start, or the stream when `ended` is true, and says why on the status line:
+    /// in plain words for a refused screen recording permission, and in the error's own words
+    /// otherwise (`ScreenCaptureErrorText`, CAP-13). Internal so tests can show a failure without
+    /// ScreenCaptureKit.
+    func failScreen(_ error: Error, ended: Bool = false) {
+        stopScreen()
+        status = ScreenCaptureErrorText.status(for: error, ended: ended)
     }
 
     private func speechStream(_ language: CaptureLanguage, source: String, id: UUID) throws -> SpeechStream {
