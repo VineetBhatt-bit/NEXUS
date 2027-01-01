@@ -147,3 +147,4 @@ Copyright (c) 2026 Vineet Bhatt.
 | 2026-12-31 | Owner's request to continue | Fixed nine app and engine review findings with regression tests and added on-screen checks for frozen screen text | `31f1a55` |
 | 2026-12-31 | Owner's request to continue | Re-audited the project status after batch 4: test totals, bug counts and completion, fact-checked | `dc86c20` |
 | 2027-01-01 | Owner's request to continue | Reran the live local-inference tests on the batch-4 code (3 passed) and recorded the run | `194406b` |
+| 2027-01-01 | Owner's request to continue | Batch-5 app fixes: focus rings on the profile and job description boxes, the saved-but-not-refreshed status, first-word fence labels, SQL error wording, FENCE-CR confirmed as VER-12's rule, on-screen checks Part 14 | `f92d989` |
