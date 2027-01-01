@@ -1,12 +1,18 @@
 // Copyright (c) 2026 Vineet Bhatt
 //
-// MOCK-FOCUS: the Mock studio's "Your response" box (a PromptEditor) draws the wells' focus ring while it
-// has keyboard focus. The real MockPanel is hosted in an offscreen window that is never shown, its text
-// view is made the window's first responder, and the box's surroundings are drawn into a bitmap
-// (cacheDisplay). The ring's colour is read from a reference drawing of `wellFocusRing`, in the same
-// process and appearance. Mocked: `WorkspaceTestCase` supplies a temporary vault, fake engine, runner, key
-// store and capture service. This is not an on-screen check: how the ring looks in a shown, active window
-// stays one (docs/ON_SCREEN_CHECKS.md, Part 6).
+// MOCK-FOCUS: the Mock studio's "Your response" box (a PromptEditor), and the Knowledge page's profile and job
+// description editors (a HintedWellEditor each), draw the wells' focus ring while they have keyboard focus,
+// and only then. The real MockPanel and LibraryPanel are hosted in an offscreen window that is never shown, a
+// box's text view is made the window's first responder, and the box's surroundings are drawn into a bitmap
+// (cacheDisplay). The ring's colour is read from a reference drawing of `wellFocusRing`, in the same process
+// and appearance, and counted in square points. Mocked: `WorkspaceTestCase` supplies a temporary vault, fake
+// engine, runner, key store and capture service.
+//
+// What this shows: SwiftUI draws a border in the ring's colour round the focused box, of a ring's area, and
+// none round it (or round the page's other box) otherwise. What it cannot show: how the ring looks in a shown,
+// active window, in Light and Dark, or with Increase Contrast; that Tab or a click gives the box focus (the test
+// sets the first responder directly); or the ring's contrast. Those stay on-screen checks
+// (docs/ON_SCREEN_CHECKS.md, Part 14).
 import AppKit
 import SwiftUI
 import XCTest
@@ -104,6 +110,36 @@ final class PromptEditorFocusTests: WorkspaceTestCase {
         return nil
     }
 
+    /// The box round `box` with a margin, where its well and ring are drawn.
+    private func area(round box: NSTextView, in host: NSView) -> NSRect {
+        let field: NSView = box.enclosingScrollView ?? box
+        return field.convert(field.bounds, to: host).insetBy(dx: -16, dy: -16).intersection(host.bounds)
+    }
+
+    /// The ring's area round a box before it has keyboard focus, while it has it, and after it gave it up, and
+    /// round another box on the page while the first has it.
+    private struct Rings {
+        var before: CGFloat
+        var focused: CGFloat
+        var after: CGFloat
+        var otherWhileFocused: CGFloat
+    }
+
+    private func rings(focusing box: NSTextView, other: NSRect?, in window: NSWindow, host: NSView,
+                       colour: NSColor) async throws -> Rings {
+        let area = area(round: box, in: host)
+        XCTAssertGreaterThan(area.width, 300, "Control: the box is as wide as the card")
+        let before = try ringPoints(of: host, in: area, colour: colour)
+        XCTAssertTrue(window.makeFirstResponder(box), "Control: the box took keyboard focus")
+        try await Task.sleep(nanoseconds: 300_000_000)
+        let focused = try ringPoints(of: host, in: area, colour: colour)
+        let otherWhileFocused = try other.map { try ringPoints(of: host, in: $0, colour: colour) } ?? 0
+        XCTAssertTrue(window.makeFirstResponder(nil), "Control: the box gave up keyboard focus")
+        try await Task.sleep(nanoseconds: 300_000_000)
+        let after = try ringPoints(of: host, in: area, colour: colour)
+        return Rings(before: before, focused: focused, after: after, otherWhileFocused: otherWhileFocused)
+    }
+
     /// Regression (MOCK-FOCUS): PromptEditor had no focus state, so the box drew no ring when focused.
     func testTheMockResponseBoxDrawsTheFocusRingOnlyWhileFocused() async throws {
         let ring = try await ringColour()
@@ -115,21 +151,45 @@ final class PromptEditorFocusTests: WorkspaceTestCase {
         try await Task.sleep(nanoseconds: 200_000_000)
         host.layoutSubtreeIfNeeded()
         let box = try XCTUnwrap(textView(in: host, holding: response), "No text view holds the response")
-        let field: NSView = box.enclosingScrollView ?? box
-        // The box with a margin round it, where its well and ring are drawn.
-        let area = field.convert(field.bounds, to: host).insetBy(dx: -16, dy: -16).intersection(host.bounds)
-        XCTAssertGreaterThan(area.width, 300, "Control: the box is as wide as the card")
 
-        let unfocused = try ringPoints(of: host, in: area, colour: ring)
-        XCTAssertTrue(window.makeFirstResponder(box), "Control: the box took keyboard focus")
-        try await Task.sleep(nanoseconds: 300_000_000)
-        let focused = try ringPoints(of: host, in: area, colour: ring)
-        XCTAssertTrue(window.makeFirstResponder(nil), "Control: the box gave up keyboard focus")
-        try await Task.sleep(nanoseconds: 300_000_000)
-        let left = try ringPoints(of: host, in: area, colour: ring)
+        let found = try await rings(focusing: box, other: nil, in: window, host: host, colour: ring)
 
-        XCTAssertLessThan(unfocused, ringArea, "A ring before the box had focus")
-        XCTAssertGreaterThan(focused, ringArea, "No focus ring round the focused box")
-        XCTAssertLessThan(left, ringArea, "The ring stayed after focus left the box")
+        XCTAssertLessThan(found.before, ringArea, "A ring before the box had focus")
+        XCTAssertGreaterThan(found.focused, ringArea, "No focus ring round the focused box")
+        XCTAssertLessThan(found.after, ringArea, "The ring stayed after focus left the box")
+    }
+
+    /// Regression (MOCK-FOCUS, the rest): the Knowledge page's profile and job description editors drew no focus
+    /// ring. Each draws it while it has focus, and only round itself.
+    func testTheProfileAndJobDescriptionEditorsDrawTheFocusRingOnlyWhileFocused() async throws {
+        let ring = try await ringColour()
+        let workspace = makeWorkspace()
+        let profile = "Profile facts only this box holds"
+        let job = "A job description only this box holds"
+        workspace.profile = profile
+        workspace.jobDescription = job
+        let page = VStack(spacing: 16) {
+            LibraryPanel(page: .knowledge)
+        }
+        .environmentObject(workspace)
+        .frame(width: 720)
+        let (window, host) = offscreenWindow(for: page, size: NSSize(width: 760, height: 1_600))
+        try await Task.sleep(nanoseconds: 200_000_000)
+        host.layoutSubtreeIfNeeded()
+        let profileBox = try XCTUnwrap(textView(in: host, holding: profile), "No text view holds the profile")
+        let jobBox = try XCTUnwrap(textView(in: host, holding: job), "No text view holds the job description")
+        let boxes = [("profile", profileBox, jobBox), ("job description", jobBox, profileBox)]
+
+        for (name, box, other) in boxes {
+            let otherArea = area(round: other, in: host)
+            XCTAssertFalse(otherArea.intersects(area(round: box, in: host)), "Control: the boxes are apart")
+            let found = try await rings(focusing: box, other: otherArea, in: window, host: host, colour: ring)
+
+            XCTAssertLessThan(found.before, ringArea, "A ring round the \(name) box before it had focus")
+            XCTAssertGreaterThan(found.focused, ringArea, "No focus ring round the focused \(name) box")
+            XCTAssertLessThan(found.otherWhileFocused, ringArea, "A ring round the other box while the \(name) box "
+                              + "had focus")
+            XCTAssertLessThan(found.after, ringArea, "The ring stayed after focus left the \(name) box")
+        }
     }
 }

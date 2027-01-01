@@ -733,9 +733,10 @@ class WorkspaceTestCase: XCTestCase {
     }
 
     /// The default `confirmExit` and `confirmDeleteEverything` fail the test, so no test can show
-    /// a real alert and wait.
+    /// a real alert and wait. `vaultService` replaces `service`, for a test whose store fails on purpose.
     func makeWorkspace(
         engine: any AnswerEngine = FakeEngine(),
+        vaultService: (any VaultService)? = nil,
         confirmExit: @escaping @MainActor (SessionExit) -> Bool = { exit in
             XCTFail("Unexpected end-of-session question: \(exit)")
             return false
@@ -746,7 +747,7 @@ class WorkspaceTestCase: XCTestCase {
         }
     ) -> Workspace {
         // "Check connections" gets a fixture verifier, so no test reaches the real VM.
-        Workspace(engine: engine, vaultService: service, codeRunner: runner, keyStore: keyStore,
+        Workspace(engine: engine, vaultService: vaultService ?? service, codeRunner: runner, keyStore: keyStore,
                   captureService: captureService, defaults: defaults, confirmExit: confirmExit,
                   confirmDeleteEverything: confirmDeleteEverything, verifierCheck: {
                       VerifierAvailability.Status(state: .ready, reason: "Fixture verifier ready.")

@@ -134,6 +134,23 @@ final class VerificationTests: XCTestCase {
         XCTAssertNotEqual(CodeVerifier.normalize(" x"), CodeVerifier.normalize("x"))
     }
 
+    /// Regression (VER-11): the runner exits with 31 for an SQLite error (`sqlite3.Error`, runner.py) as for a
+    /// program's runtime error, and the summary called both a runtime error. Mocked: StubRuntime returns the exit
+    /// status and diagnostic the runner gives; nothing is launched.
+    func testAnSQLErrorIsReportedAsAnSQLError() async {
+        let diagnostic = "near \"FROM\": syntax error"
+        let setup = VerificationCase(input: "CREATE TABLE t(x);", expectedOutput: "1")
+        let stub = StubRuntime([.init(status: 31, stdout: Data(), stderr: Data(diagnostic.utf8))])
+        let sql = await verifier.verify(language: .sql, source: "SELECT FROM t", cases: [setup], runtime: stub)
+        XCTAssertEqual(sql.summary, "Case 1 of 1 stopped with an SQL error, in the query or in its standard input.")
+        XCTAssertEqual(sql.status, .runtimeFailed, "The outcome's kind, and so its symbol, is unchanged")
+        XCTAssertTrue(sql.details.hasPrefix(diagnostic), sql.details)
+
+        let crash = StubRuntime([.init(status: 31, stdout: Data(), stderr: Data("ZeroDivisionError".utf8))])
+        let python = await verifier.verify(language: .python, source: "1/0", cases: [sample], runtime: crash)
+        XCTAssertEqual(python.summary, "Case 1 of 1 exited with a runtime error.", "Control: other languages")
+    }
+
     func testSandboxArgumentsAndCapabilityGate() {
         let args = DockerRuntime.runArguments(name: "nexus-case-id", image: "sha256:local")
         for flag in ["--pull=never", "--network=none", "--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges=true",

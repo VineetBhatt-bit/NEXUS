@@ -214,7 +214,8 @@ final class AnswerSession: ObservableObject {
         input.onAnswer?(answer)
 
         // The answer itself succeeded, so a storage error is reported on its own and is
-        // not counted as a failed request. A saved answer whose retention failed is reported as saved.
+        // not counted as a failed request. A saved answer whose retention failed, or whose list could not be
+        // refreshed, is reported as saved (SAVE-REFRESH-STATUS).
         var saveProblem: String?
         if keepRecord {
             do {

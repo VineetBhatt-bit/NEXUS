@@ -35,6 +35,7 @@ The app mark (`Insignia`) uses the colours and shape of the owner's `assets/mark
 - `GeneratingIndicator`: the thinking dots and "Generating" (or other words, such as the Response card's route) in the accent colour, the shared indicator for an answer being generated. In a pill in the toolbar, the answer panel and the Response card, plain beside the Dashboard's Stop button. Assistive apps hear "Generating" before other words. Two other cues stay: the sidebar's small spinner beside the model's status, and the word "Generating" in the Live page's state pill.
 - `WarningCallout`: warnings in a faintly orange box, each with a triangle and its words in primary text, and an optional action under them. Warnings shown together share one box. Assistive apps hear "Warning:" before each.
 - `WellFieldStyle`: a text field in a well, as wide as its container. `wellFocusRing(_:)` draws the system focus ring colour around it, or around any other field drawn in a well, while it has keyboard focus.
+- `HintedWellEditor`: a multi-line text box in a well, with a hint behind the text while it is empty and the same focus ring: the Knowledge base page's profile and job description. The other pages' labelled boxes are `PromptEditor` (SessionViews.swift), which draws the same ring.
 - `surfaceCard()`, `wellBackground()`, `pillBackground(tint:)`, `HairlineDivider`.
 
 ## Rules

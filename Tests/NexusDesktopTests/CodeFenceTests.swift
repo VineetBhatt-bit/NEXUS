@@ -2,9 +2,10 @@
 //
 // One rule for reading a code fence (desktopfixes review F4): the answer card's code blocks and the Coding
 // page's "Copy generated code to editor" both use `CodeFence.parts(of:)`. A fence opened and closed on one
-// line is a CommonMark inline code span: no language, all code. The pure tests are real. The card tests host
-// `FormattedAnswer` offscreen and read SwiftUI's accessibility tree in process, as HistoryLimitTests does;
-// how the card looks is not checked, and nothing reaches a model.
+// line is a CommonMark inline code span: no language, all code. A line break that ends the text makes a block
+// (FENCE-CR, kept), and a block's language is the first word of its opening line (CARD-LABEL). The pure tests
+// are real. The card tests host `FormattedAnswer` offscreen and read SwiftUI's accessibility tree in process, as
+// HistoryLimitTests does; how the card looks is not checked, and nothing reaches a model.
 import AppKit
 import SwiftUI
 import XCTest
@@ -46,9 +47,41 @@ final class CodeFenceTests: XCTestCase {
         XCTAssertEqual(CodeFence.parts(of: "   ").code, "   ", "Only spaces are kept as they are")
     }
 
+    /// FENCE-CR, confirmed and kept: a fence whose only line break ends its text is a block with no code, whether
+    /// the break is an LF, a CR or a CRLF, as CommonMark reads an opening line followed by the closing marker. So a
+    /// line of code before a final CR is the block's info string, as "python" is: the card shows an empty block
+    /// and "Copy generated code to editor" offers nothing. Reading a final break as part of a one-line fence
+    /// instead would copy "python" from a tagged empty fence, the bug VER-12 fixed (GeneratedCodeTests).
+    func testAFinalLineBreakMakesABlockWhateverItsKind() {
+        for ending in ["\n", "\r", "\r\n"] {
+            let tagged = CodeFence.parts(of: "python" + ending)
+            XCTAssertEqual(tagged.language, "python", ending.debugDescription)
+            XCTAssertEqual(tagged.code, "", ending.debugDescription)
+            XCTAssertNil(CodingSession.generatedCode(in: fence + "python" + ending + fence), ending.debugDescription)
+            let code = CodeFence.parts(of: "print(1)" + ending)
+            XCTAssertEqual(code.language, "print(1)", "The line is the info string: \(ending.debugDescription)")
+            XCTAssertEqual(code.code, "", ending.debugDescription)
+        }
+        let span = CodeFence.parts(of: "print(1)")
+        XCTAssertNil(span.language, "Control: with no line break it is a code span")
+        XCTAssertEqual(span.code, "print(1)")
+    }
+
+    /// Regression (CARD-LABEL): the language was the whole opening line, so an info string with more than the
+    /// language, such as "python title=x", was the card's label and its Copy button's name. As in CommonMark, the
+    /// first word of the info string is the language. The code is unchanged.
+    func testTheFirstWordOfTheInfoStringIsTheLanguage() {
+        let titled = CodeFence.parts(of: "python title=x\nprint(1)\n")
+        XCTAssertEqual(titled.language, "python")
+        XCTAssertEqual(titled.code, "print(1)\n")
+        XCTAssertEqual(CodeFence.parts(of: " js\t{.numberLines}\nx\n").language, "js", "A tab ends the word too")
+        XCTAssertEqual(CodeFence.parts(of: "swift\nx\n").language, "swift", "Control: one word is kept whole")
+    }
+
     /// The Coding page copies what the card shows for the same fence.
     func testTheCodingPageCopiesWhatTheCardShows() {
-        for body in ["python print(1)", " print(1) ", "python\nprint(1)\n", "\nfirst()\nsecond()\n"] {
+        for body in ["python print(1)", " print(1) ", "python\nprint(1)\n", "\nfirst()\nsecond()\n",
+                     "python title=x\nprint(1)\n"] {
             XCTAssertEqual(CodingSession.generatedCode(in: "Try " + fence + body + fence),
                            CodeFence.parts(of: body).code, body.debugDescription)
         }
@@ -94,5 +127,15 @@ final class CodeFenceTests: XCTestCase {
 
         let tagged = texts(of: fence + "python\nprint(1)\n" + fence)
         XCTAssertTrue(tagged.contains("Copy python code"), "Control: a tagged block names its language: \(tagged)")
+    }
+
+    /// Regression (CARD-LABEL): the card's label and its Copy button named the whole opening line, "python
+    /// title=x". They name the first word only, and the card shows the code the Coding page copies.
+    func testTheCardNamesOnlyTheFirstWordOfTheInfoString() {
+        let card = texts(of: fence + "python title=x\nprint(1)\n" + fence)
+        XCTAssertTrue(card.contains("Copy python code"), "\(card)")
+        XCTAssertTrue(card.contains("python"), "The label names the language: \(card)")
+        XCTAssertFalse(card.contains { $0.contains("title=x") }, "\(card)")
+        XCTAssertTrue(card.contains("print(1)"), "Control: the code shows: \(card)")
     }
 }

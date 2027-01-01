@@ -49,7 +49,9 @@ struct LibraryPanel: View {
                         .secondaryActionButton()
                         .controlSize(.small)
                 }
-                ProfileEditor(text: $studio.profile)
+                HintedWellEditor(text: $studio.profile,
+                                 hint: "Paste resume and project facts here, or import a text file or PDF.",
+                                 height: 232, name: "Profile")
             }
 
             HairlineDivider()
@@ -415,35 +417,6 @@ struct LibraryPanel: View {
 }
 
 // MARK: - Components
-
-/// The profile text in a well, with a hint while it is empty. The hint is drawn behind the text, so
-/// clicks reach the editor, and assistive apps read only the editor's "Profile" label.
-private struct ProfileEditor: View {
-    @Binding var text: String
-
-    var body: some View {
-        TextEditor(text: $text)
-            .font(.body)
-            .scrollContentBackground(.hidden)
-            .padding(8)
-            .frame(height: 232)
-            .background(alignment: .topLeading) {
-                if text.isEmpty {
-                    // The editor's text starts 5 points in from its own edge.
-                    Text("Paste resume and project facts here, or import a text file or PDF.")
-                        .font(.body)
-                        .foregroundStyle(.secondary)
-                        .padding(.leading, 13)
-                        .padding(.top, 8)
-                        .padding(.trailing, 16)
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
-                }
-            }
-            .wellBackground(cornerRadius: 10)
-            .accessibilityLabel("Profile")
-    }
-}
 
 /// A calm message for a list with nothing in it: a symbol, the words, and an optional action.
 private struct EmptyState<Action: View>: View {

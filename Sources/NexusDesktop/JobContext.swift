@@ -113,7 +113,8 @@ struct JobDescriptionCard: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
-            JobDescriptionEditor(text: $studio.jobDescription)
+            HintedWellEditor(text: $studio.jobDescription, hint: "Paste a job description here.", height: 160,
+                             name: "Job description")
 
             if JobDescription.isShortened(studio.jobDescription) {
                 Text(JobDescriptionText.shortened)
@@ -139,33 +140,6 @@ struct JobDescriptionCard: View {
                 }
             }
         }
-    }
-}
-
-/// The job description text in a well, with a hint while it is empty, as the profile's editor has.
-private struct JobDescriptionEditor: View {
-    @Binding var text: String
-
-    var body: some View {
-        TextEditor(text: $text)
-            .font(.body)
-            .scrollContentBackground(.hidden)
-            .padding(8)
-            .frame(height: 160)
-            .background(alignment: .topLeading) {
-                if text.isEmpty {
-                    Text("Paste a job description here.")
-                        .font(.body)
-                        .foregroundStyle(.secondary)
-                        .padding(.leading, 13)
-                        .padding(.top, 8)
-                        .padding(.trailing, 16)
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
-                }
-            }
-            .wellBackground(cornerRadius: 10)
-            .accessibilityLabel("Job description")
     }
 }
 

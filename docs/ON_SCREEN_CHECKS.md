@@ -1,8 +1,8 @@
 # On-screen checks
 
-These are the checks that only a person at the Mac can do in the running app. Automated tests cannot cover them fully: they need real clicks, menus, macOS permission prompts, speech and VoiceOver. Part 4 says which of its expectations tests cover. They cover DESK-24 (closing and quitting ask first), DESK-23 (closing the studio ends the session), DESK-R1 (the spoken-question review card), INFE-1 (the local context window), PANEL (the floating answer panel), MOCK (the Mock studio), FIRST (a first launch in a new account), CODE (isolated tests from the Coding page), STO-8 ("Delete everything"), RUBRIC (the Mock page's rubric estimate), A11Y (the privacy controls with the keyboard and VoiceOver), CONTRAST (measured contrast) and FROZEN (which screen text a request attaches, OCR-NOT-FROZEN).
+These are the checks that only a person at the Mac can do in the running app. Automated tests cannot cover them fully: they need real clicks, menus, macOS permission prompts, speech and VoiceOver. Part 4 says which of its expectations tests cover. They cover DESK-24 (closing and quitting ask first), DESK-23 (closing the studio ends the session), DESK-R1 (the spoken-question review card), INFE-1 (the local context window), PANEL (the floating answer panel), MOCK (the Mock studio), FIRST (a first launch in a new account), CODE (isolated tests from the Coding page), STO-8 ("Delete everything"), RUBRIC (the Mock page's rubric estimate), A11Y (the privacy controls with the keyboard and VoiceOver), CONTRAST (measured contrast), FROZEN (which screen text a request attaches, OCR-NOT-FROZEN), FOCUS (the text boxes' focus ring, MOCK-FOCUS), HIST (the Session history notice, STO-10) and SAVE (the status line after a saved answer, SAVE-REFRESH-STATUS).
 
-Parts 1 to 3 and 5 were written on 2026-12-04 against commit `236420a`, Part 4 on 2026-12-08 against `5103782` and extended on 2026-12-09 against `5d93d96`, Part 6 on 2026-12-12 against `e54156e`, Part 7 on 2026-12-12 against `9ce793c`, Part 8 on 2026-12-12 against `874d6f8`, Parts 9 to 12 on 2026-12-30 against `e275f92`, and Part 13 on 2026-12-31 against `f809e0a` with the uncommitted fix-app patch applied (its quoted strings were checked against that code). Every button title, menu item, alert and message they quote was checked against the code at its commit. The studio and the answer panel were restyled on 2026-12-09; the descriptions of colours and shapes below were updated for that, and no quoted text changed. On 2026-12-10, `ec3ddfc` turned the review card's "Will be sent as" line into a warning box (DESK-R1.2) and `ae5fe67` changed the answer panel's transcript (PANEL.3); those two checks were updated, and their quoted text checked against those commits. On 2026-12-12 every quoted string was checked again against the code at `6dd88c8`. Of 221 distinct strings, 159 appear in the code as quoted. The other 62 are text the app builds from templates, text you type or play, macOS's own text, or the checklist's own words. None was stale. For Parts 9 to 12, a script found 142 of their 178 distinct quoted strings in the code at `e275f92` as quoted; the other 36 are built from templates (such as "Allow … in cloud requests" and "Up to … tokens"), text you type, macOS's own words, paths, or the checklist's own words. macOS's own prompts and system menu items (Quit, Hide, Log Out, the sharing picker, permission dialogs) are not part of the code, so their wording is macOS's. Record each result in the line under the check, and copy the results into HANDOVER.md.
+Parts 1 to 3 and 5 were written on 2026-12-04 against commit `236420a`, Part 4 on 2026-12-08 against `5103782` and extended on 2026-12-09 against `5d93d96`, Part 6 on 2026-12-12 against `e54156e`, Part 7 on 2026-12-12 against `9ce793c`, Part 8 on 2026-12-12 against `874d6f8`, Parts 9 to 12 on 2026-12-30 against `e275f92`, Part 13 on 2026-12-31 against `f809e0a` with the uncommitted fix-app patch applied (its quoted strings were checked against that code), and Part 14 on 2027-01-01 against `47b1355` with the uncommitted app5 patch applied (likewise). Every button title, menu item, alert and message they quote was checked against the code at its commit. The studio and the answer panel were restyled on 2026-12-09; the descriptions of colours and shapes below were updated for that, and no quoted text changed. On 2026-12-10, `ec3ddfc` turned the review card's "Will be sent as" line into a warning box (DESK-R1.2) and `ae5fe67` changed the answer panel's transcript (PANEL.3); those two checks were updated, and their quoted text checked against those commits. On 2026-12-12 every quoted string was checked again against the code at `6dd88c8`. Of 221 distinct strings, 159 appear in the code as quoted. The other 62 are text the app builds from templates, text you type or play, macOS's own text, or the checklist's own words. None was stale. For Parts 9 to 12, a script found 142 of their 178 distinct quoted strings in the code at `e275f92` as quoted; the other 36 are built from templates (such as "Allow … in cloud requests" and "Up to … tokens"), text you type, macOS's own words, paths, or the checklist's own words. macOS's own prompts and system menu items (Quit, Hide, Log Out, the sharing picker, permission dialogs) are not part of the code, so their wording is macOS's. Record each result in the line under the check, and copy the results into HANDOVER.md.
 
 ## Before you start
 
@@ -13,10 +13,10 @@ Parts 1 to 3 and 5 were written on 2026-12-04 against commit `236420a`, Part 4 o
 - **What counts as session work.** Text in the question box, an answer on screen or still arriving, any answer given this session, the Coding page's problem, code or test cases, a running or finished check, a Mock studio reply or review, a live transcript, or an open spoken-question review. Switches, cloud consent, blank text and a microphone that has heard nothing do not count.
 - **Permissions.** macOS asks only when you use a capture control, never at launch. "Start mic" asks for Microphone, then Speech Recognition. "Choose window or display…" opens the macOS sharing picker. The build is signed ad hoc, so after a rebuild macOS may ask again. If a prompt does not appear, open the "macOS capture permissions" section on the Live session page and use the Settings link on the matching row, or check NEXUS AI under System Settings → Privacy & Security → Microphone, Speech Recognition, and Screen & System Audio Recording.
 - **On-device speech.** Install on-device dictation for the language you speak (System Settings → Keyboard → Dictation). Without it, no transcript appears.
-- **Ollama.** Parts 2 and 3, check 4 of Part 4, checks 1 to 4 of Part 6, Part 10 and Part 13 need Ollama running on 127.0.0.1:11434. On this Mac the only local model is `qwen3-coder:30b` (about 18 GB), which swaps heavily on 24 GB. Close other heavy apps, and keep the Colima VM stopped. Part 1 needs no model: do not click "Generate answer" there.
+- **Ollama.** Parts 2 and 3, check 4 of Part 4, checks 1 to 4 of Part 6, Part 10, Part 13 and SAVE.1 in Part 14 need Ollama running on 127.0.0.1:11434. On this Mac the only local model is `qwen3-coder:30b` (about 18 GB), which swaps heavily on 24 GB. Close other heavy apps, and keep the Colima VM stopped. Part 1 needs no model: do not click "Generate answer" there.
 - **Playing an interviewer.** NEXUS AI never captures its own audio and is not offered in the sharing picker, so play the question from another app, for example `say "How would you design a URL shortener?"` in Terminal. Pause between sentences: each pause starts a new transcript line. Use headphones while the microphone is on.
 - **No real cloud provider.** No provider key is configured, and none is needed. DESK-R1 check 5 uses the dummy endpoint `https://example.invalid/v1/chat/completions` with an empty Model ID. Do not click "Save provider", do not tick "Update Keychain credential", and do not enter a key. The one exception is Part 9, which saves a made-up key for that dummy endpoint in a temporary account; saving makes no connection.
-- **Order.** Within a part, do the checks in order. Part 4 can be done before the rest of Parts 2 and 3, and Part 6 in the same sitting as them. Part 7 needs a temporary account and no model, and can be done any time. Part 8 needs the `nexus` VM and no model: never run it with the model loaded. Part 9 needs a temporary account and no model. Part 10 needs Ollama and can be done in the same sitting as Part 6. Parts 11 and 12 need no model. Part 13 needs Ollama and a shared window, and can be done in the same sitting as Part 2. Part 5 logs you out of macOS, so save your work in every app first and do it last.
+- **Order.** Within a part, do the checks in order. Part 4 can be done before the rest of Parts 2 and 3, and Part 6 in the same sitting as them. Part 7 needs a temporary account and no model, and can be done any time. Part 8 needs the `nexus` VM and no model: never run it with the model loaded. Part 9 needs a temporary account and no model. Part 10 needs Ollama and can be done in the same sitting as Part 6. Parts 11 and 12 need no model. Part 13 needs Ollama and a shared window, and can be done in the same sitting as Part 2. Part 14 needs no model except SAVE.1, which can be done in the same sitting as Part 2. Part 5 logs you out of macOS, so save your work in every app first and do it last.
 
 ## Part 1: closing and quitting (DESK-24, DESK-23)
 
@@ -935,7 +935,7 @@ Steps:
 Expected:
 
 - The focus moves from the track menu to the "Your response" box to "Review my response" and "Next question", then, when they are on screen, to the Response card's buttons and the Practice report's rows.
-- Record which controls show a focus ring when they have the focus. The code draws no focus ring of its own around the "Your response" box: it does not use the shared one (`wellFocusRing`, docs/DESIGN.md). So a missing ring there is a known gap to record, not a surprise; milestone M3 is where such fixes go.
+- Record which controls show a focus ring when they have the focus. Since `582ba4a` the "Your response" box draws the studio's shared focus ring for fields in a well (`wellFocusRing`, docs/DESIGN.md) while it has the focus, so a missing ring there is a fault to record (MOCK-FOCUS). FOCUS.1 and FOCUS.2 in Part 14 check that ring, on this box and the other text boxes, in Light and Dark.
 - Step 2: the question changes to "Design a notification service that can recover from a regional outage." if the prompt number is 1 (another System design question otherwise).
 - Step 3: Tab inside the box types a tab character into your answer, as in other Mac text boxes; Control-Tab moves the focus out of the box. If it does not, record what happens.
 - Step 4: the review runs as in MOCK.1, with no mouse. There is no keyboard shortcut for it yet; milestone M5 plans one.
@@ -1639,6 +1639,86 @@ Expected:
 - Step 2: "Also sent" says "No screen text was shown when this review was frozen, so none is sent. Click “Review again…” to include the screen text shown now." and shows no screen text.
 - Step 3: the frozen text and the line "The screen text the Live page showed at" the new time are back.
 - If "Review again…" is not offered in step 2 because the transcript box is gone, record that and skip to step 4.
+
+Result: ☐ pass ☐ fail. What you saw:
+
+## Part 14: focus rings, the History notice and the save status (FOCUS, HIST, SAVE)
+
+Batch 4 and the app5 patch changed three things no check covered. The text boxes draw the studio's focus ring for fields in a well while they have keyboard focus (MOCK-FOCUS): the prompt boxes since `582ba4a`, and the Knowledge base page's profile and job description boxes with the app5 patch. The Session history page says when it lists only the latest 500 saved sessions (STO-10). And a saved answer whose list could not be refreshed is reported as saved (SAVE-REFRESH-STATUS). This part was written on 2027-01-01 against `47b1355` with the uncommitted app5 patch applied, and every string it quotes from the app was checked against that code. Use a bundle built from the commit that contains that patch, or later.
+
+FOCUS.1, FOCUS.2 and HIST.1 need no model. SAVE.1 needs Ollama, as Part 2 does, and saves one answer in your encrypted history.
+
+Tests cover only part of this:
+- PromptEditorFocusTests (mocked: a fake engine and a temporary vault) host the real Mock studio and Knowledge base pages in an offscreen window that is never shown, give a box the keyboard focus directly, draw the page into a bitmap, and count the pixels in the ring's colour. They show that more than 500 square points are drawn in the ring's colour round the focused box (a ring drawn round the profile or job description box covered over 3,200 in a test run), and fewer than 500 before it has the focus, after it loses it, and round the Knowledge base page's other box meanwhile. They do not press Tab or click, do not show a window on screen, do not check Light against Dark, and do not judge how the ring looks or its contrast.
+- HistoryLimitTests (mocked: a temporary vault seeded with 500 and 501 answers, the page hosted offscreen and read through its accessibility tree) cover the notice's words and that it appears only when more than 500 readable answers are saved.
+- SaveRefreshStatusTests (mocked: an injected vault double whose read fails after a real save, and a fake engine) cover the status lines for a saved answer whose list could not be refreshed.
+
+### FOCUS.1: The text boxes with the mouse, in Light and Dark
+
+Steps:
+
+1. In System Settings → Appearance, choose Light. Note your accent colour: the ring takes its colour from it.
+2. Open NEXUS AI and click "Coding workspace". Click in the box under "Problem statement and constraints".
+3. Click in the "Source code" box, then in the first "Standard input" box, then in the first "Expected output" box.
+4. Click "Knowledge base". Click in the box under "Profile" in the "Resume and project facts" card; while it is empty, its hint reads "Paste resume and project facts here, or import a text file or PDF." Then click in the box in the "Job description" card, whose hint reads "Paste a job description here." Do not type in these two boxes, which may hold your own profile and job description, and do not click "Save confirmed profile" or "Save job description".
+5. Click "Live session" and click in the box under "What would you like to work through?". Click "Mock studio" and click in the "Your response" box.
+6. In System Settings → Appearance, choose Dark, and do steps 2 to 5 again. Then set Appearance back to the one you use.
+
+Expected:
+
+- The box you click shows a ring in the accent colour, about 2 points wide, along its rounded edge, while the insertion point blinks in it. When you click another box on the same page, the ring moves there and the first box has none. Only one box has a ring at a time.
+- The profile and job description boxes show the same ring as the prompt boxes on the Coding, Live and Mock pages: the same colour and width, with corners that follow the box's corners.
+- In Dark, the same, and the ring is easy to see against the darker card. Part 12 measures its contrast (CONTRAST.1); here, record only whether you can see it clearly.
+- Record any box that shows no ring, a ring that stays after you click another box, or two rings at once round one box (a macOS ring as well as the app's).
+
+Result: ☐ pass ☐ fail. What you saw:
+
+### FOCUS.2: The text boxes with the keyboard, in Light and Dark
+
+Steps:
+
+1. In System Settings → Keyboard, turn on "Keyboard navigation", so that Tab moves between all controls. In System Settings → Appearance, choose Light.
+2. In NEXUS AI, click "Knowledge base". Click in the profile box (under "Profile"), then press Control-Tab, so that the focus moves on to the next control.
+3. Press Shift-Tab until the profile box has the focus again, watching the ring. Press Control-Tab, then press Tab until the job description box has the focus. Press Control-Tab.
+4. Click "Mock studio". Press Tab until the "Your response" box has the focus, then press Control-Tab.
+5. In System Settings → Appearance, choose Dark, and do steps 2 to 4 again.
+6. Set Appearance back to the one you use, and turn off "Keyboard navigation" if you do not use it.
+
+Expected:
+
+- When Tab or Shift-Tab brings the focus into a box, the ring appears round it, as in FOCUS.1. Control-Tab moves the focus on, and the ring leaves the box. Tab inside a box would type a tab character, as in other Mac text boxes, which is why the steps use Control-Tab to leave one; do not type in the profile and job description boxes.
+- Shift-Tab reaches the profile box and Tab reaches the job description box. Record the controls the focus passes on the way, and any box it skips.
+- In Dark, the same.
+
+Result: ☐ pass ☐ fail. What you saw:
+
+### HIST.1: The History notice
+
+Steps:
+
+1. Click "Privacy" and note whether "Save completed answers in encrypted history" is on, and the "Keep history for" setting. Do not change them for this check.
+2. Click "Session history" and look at the "Saved sessions" card, under the "Search questions or responses" field and above the list.
+
+Expected:
+
+- With 500 saved sessions or fewer, no notice appears there. This is what you will see unless more than 500 answers were saved within the "Keep history for" period.
+- If a notice does appear, it reads "At most the latest 500 sessions are listed. Older saved sessions are not listed or searched." in grey, under the search field and above the list. It means the vault holds more than 500 readable saved answers, and that the list and its search do not reach the older ones. Record it.
+- The notice cannot be brought up by hand in a reasonable time. It needs at least 501 saved answers, each one an answer generated by the local model, and the app cannot import saved sessions. Its words, and that it appears only above 500 (not at exactly 500), are covered only by HistoryLimitTests, a mocked test; nothing has shown it on screen.
+
+Result: ☐ pass ☐ fail. What you saw:
+
+### SAVE.1: The status line after a saved answer
+
+Steps:
+
+1. Do this only if you are happy for one answer to be saved in your encrypted history. Click "Privacy" and check that "Save completed answers in encrypted history" is on. If you turn it on for this check, turn it off again at the end.
+2. Click "Live session", type "What is a binary heap?" in the box under "What would you like to work through?", and click "Generate answer". Wait for the answer to finish.
+3. Scroll to the strip at the bottom of the page and read the message. Then click "Session history".
+
+Expected:
+
+- Step 3: the message reads "Generated response", and "What is a binary heap?" is first in the "Saved sessions" list.
+- The SAVE-REFRESH-STATUS messages cannot be brought up on screen: "Answer saved, but the Session history list could not be refreshed." followed by the vault's error text, and, when deleting older answers failed too, "Answer saved, but answers older than the retention setting could not be deleted, and the Session history list could not be refreshed." followed by the error text. Each needs the encrypted vault to fail to read just after a successful save. Nothing in the app does that on purpose, and damaging the vault file to cause it would put your saved data at risk. They are covered only by SaveRefreshStatusTests, a mocked test. The same holds for the status lines "Answer saved, but answers older than the retention setting could not be deleted." and "Answer shown but not saved." If any of these four appears during testing, record it with what you were doing.
 
 Result: ☐ pass ☐ fail. What you saw:
 

@@ -458,6 +458,44 @@ struct WellFieldStyle: ViewModifier {
     }
 }
 
+/// A multi-line text box in a well, such as the Knowledge page's profile and job description, with a hint while
+/// it is empty, and the system focus ring colour as a border while it has keyboard focus, as the prompt boxes
+/// draw (MOCK-FOCUS). The hint is drawn behind the text, so clicks reach the editor, and assistive apps read only
+/// the editor's `name`.
+struct HintedWellEditor: View {
+    @Binding var text: String
+    let hint: String
+    let height: CGFloat
+    /// What assistive apps read for the box.
+    let name: String
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        TextEditor(text: $text)
+            .font(.body)
+            .scrollContentBackground(.hidden)
+            .focused($focused)
+            .padding(8)
+            .frame(height: height)
+            .background(alignment: .topLeading) {
+                if text.isEmpty {
+                    // The editor's text starts 5 points in from its own edge.
+                    Text(hint)
+                        .font(.body)
+                        .foregroundStyle(.secondary)
+                        .padding(.leading, 13)
+                        .padding(.top, 8)
+                        .padding(.trailing, 16)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
+            .wellBackground(cornerRadius: 10)
+            .wellFocusRing(focused, cornerRadius: 10)
+            .accessibilityLabel(name)
+    }
+}
+
 // MARK: - Generating
 
 /// The thinking dots and words, "Generating" unless given others, in the accent colour, while an

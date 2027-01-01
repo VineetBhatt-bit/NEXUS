@@ -116,7 +116,13 @@ public struct CodeVerifier: Sendable {
                 switch result.status {
                 case 0: break
                 case 30: return report(.compileFailed, "\(label) failed its compilation or syntax check.", diagnostic)
-                case 31: return report(.runtimeFailed, "\(label) exited with a runtime error.", diagnostic)
+                case 31:
+                    // runner.py exits with 31 for an SQLite error in the query or the case's setup statements,
+                    // its standard input, as well as for a program's runtime error (VER-11).
+                    let what = language == .sql
+                        ? "stopped with an SQL error, in the query or in its standard input."
+                        : "exited with a runtime error."
+                    return report(.runtimeFailed, "\(label) \(what)", diagnostic)
                 case 32, 124, 137, 152: return report(.limitExceeded, "\(label) exceeded a resource limit.", diagnostic)
                 default: return report(.unavailable, "\(label) could not complete in the runner.", diagnostic)
                 }

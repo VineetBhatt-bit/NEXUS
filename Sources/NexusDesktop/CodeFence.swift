@@ -10,8 +10,12 @@ enum CodeFence {
 
     /// The language and the code of `body`, the text between an opening and a closing marker.
     ///
-    /// - With a line break, the fence is a code block. Its opening line names the language, or is blank,
-    ///   and the code is everything after that line's break, as it came.
+    /// - With a line break, the fence is a code block. Its opening line is the info string: as in CommonMark,
+    ///   its first word names the language and the rest is not used (CARD-LABEL), and a blank opening line
+    ///   names none. The code is everything after that line's break, as it came. A break that ends the text
+    ///   counts too, an LF, a CR or a CRLF alike, as CommonMark reads an opening line followed by the closing
+    ///   marker: an empty block, so a tagged empty fence offers no code (VER-12). The same reading makes one
+    ///   line of code before a final break the info string of an empty block (FENCE-CR, kept).
     /// - With none, the fence opened and closed on one line. CommonMark reads that as an inline code span,
     ///   not a code block, because an opening line's info string may not contain a backtick. A code span
     ///   has no language, so all of its text is code: a first word that looks like a language name, as in
@@ -21,8 +25,8 @@ enum CodeFence {
         guard let lineEnd = body.firstIndex(where: \.isNewline) else {
             return (nil, spanContent(body))
         }
-        let language = body[..<lineEnd].trimmingCharacters(in: .whitespaces)
-        return (language.isEmpty ? nil : language, String(body[body.index(after: lineEnd)...]))
+        let language = body[..<lineEnd].split(whereSeparator: \.isWhitespace).first.map(String.init)
+        return (language, String(body[body.index(after: lineEnd)...]))
     }
 
     /// A one-line fence's text as a CommonMark code span's content.

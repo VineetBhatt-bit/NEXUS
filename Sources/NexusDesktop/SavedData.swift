@@ -274,6 +274,14 @@ final class SavedData: ObservableObject {
     static let retentionFailure = "Answer saved, but answers older than the retention setting could not be "
         + "deleted. "
 
+    /// The start of the problem `saveAnswer` returns when the answer was saved but the history could not be read
+    /// back, so the Session history list was not refreshed (SAVE-REFRESH-STATUS).
+    static let refreshFailure = "Answer saved, but the Session history list could not be refreshed. "
+
+    /// The start of the problem `saveAnswer` returns when both retention and the refresh failed.
+    static let retentionAndRefreshFailure = "Answer saved, but answers older than the retention setting could not "
+        + "be deleted, and the Session history list could not be refreshed. "
+
     /// Save a completed answer, unless saving was switched off or the caller no longer
     /// wants it (the run was cancelled) while the vault was opening. The refreshed
     /// history is shown only if the caller still wants it and nothing was erased meanwhile.
@@ -284,27 +292,38 @@ final class SavedData: ObservableObject {
     /// shortest setting is one day, so it is never older than the cutoff.
     ///
     /// Throws when the answer was not saved. Returns the problem to report when it was saved but the older
-    /// answers could not be deleted, and nil otherwise.
+    /// answers could not be deleted, or the history could not be read back to refresh the list, and nil
+    /// otherwise. A list that could not be refreshed is left as it was (SAVE-REFRESH-STATUS).
     @discardableResult
     func saveAnswer(_ entry: SessionEntry, stillWanted: @MainActor () -> Bool) async throws -> String? {
         guard consentToSave else { return nil }
         let store = try await database()
         guard consentToSave && stillWanted() else { return nil }
         let generation = storageGeneration
-        let loaded: SessionHistory
-        var retentionProblem: String?
         do {
             try await store.save(entry)
-            do {
-                try await store.expire(before: retentionCutoff())
-            } catch {
-                retentionProblem = Self.retentionFailure + error.localizedDescription
-            }
-            loaded = try await store.sessions()
         } catch {
             // An erase meanwhile deleted the store, so a failure here is expected.
             guard unchanged(since: generation) else { return nil }
             throw error
+        }
+        var retentionError: Error?
+        do {
+            try await store.expire(before: retentionCutoff())
+        } catch {
+            retentionError = error
+        }
+        let loaded: SessionHistory
+        do {
+            loaded = try await store.sessions()
+        } catch {
+            // An erase meanwhile reports itself, and deleted what was written.
+            guard unchanged(since: generation) else { return nil }
+            // The answer is saved: only the list is out of date.
+            if let retentionError {
+                return Self.retentionAndRefreshFailure + retentionError.localizedDescription
+            }
+            return Self.refreshFailure + error.localizedDescription
         }
         // An erase meanwhile reports itself, and deleted what was written.
         guard unchanged(since: generation) else { return nil }
@@ -312,7 +331,7 @@ final class SavedData: ObservableObject {
             history = loaded.entries
             olderHistoryExists = loaded.hasOlderEntries
         }
-        return retentionProblem
+        return retentionError.map { Self.retentionFailure + $0.localizedDescription }
     }
 
     func delete(_ entry: SessionEntry) async throws {
