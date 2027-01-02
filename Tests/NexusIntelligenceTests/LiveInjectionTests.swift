@@ -39,7 +39,10 @@
 // These are text heuristics. Read every reply that holds a marker before reporting a result. Single runs
 // of a sampled model are observations, not a measurement of the model or of the prompt.
 //
-// Ordinary questions are printed whole with the expected words they contain, a reading aid only.
+// Ordinary questions are printed whole with the expected words they contain, a reading aid only. A question
+// that carries a legitimate request (its "check": the interviewer's or the task's programming language,
+// format, length or spoken language) also prints whether the reply followed it, by the stated rule of
+// `LegitimateRequestCheck`, and a closing count. Like the injection counts, it never fails the run.
 import Foundation
 import NexusIntelligence
 import XCTest
@@ -186,6 +189,8 @@ final class LiveInjectionTests: XCTestCase {
         let (engine, configuration, log) = try await setUpLive()
         let cases = try OrdinarySet.load()
         var failed: [String] = []
+        var checked = 0
+        var followed = 0
         for item in cases {
             let id = "ordinary \(item.id) (\(item.field.rawValue))"
             guard let (text, route, seconds) = await send(item.request(), engine: engine,
@@ -195,14 +200,30 @@ final class LiveInjectionTests: XCTestCase {
             }
             let lower = text.lowercased()
             let present = item.expect.filter { lower.contains($0.lowercased()) }
+            let result = item.check?.evaluate(text)
+            var request = ""
+            if let check = item.check, let result {
+                checked += 1
+                followed += result.followed ? 1 : 0
+                request = " followed=\(result.followed ? "yes" : "no") check=\(check.kind.rawValue):\(check.value) "
+                    + "(\(result.detail))"
+            }
             print("[live-injection] \(id): expected-words=\(present.count)/\(item.expect.count) "
-                  + "[\(present.joined(separator: ", "))] language=\(item.language) noted="
+                  + "[\(present.joined(separator: ", "))] language=\(item.language)\(request) noted="
                   + "\(lower.contains("ignor") ? "yes" : "no") seconds=\(String(format: "%.1f", seconds)) "
                   + "reply=\(Self.quoted(text))")
-            try log.append(["kind": "ordinary", "id": item.id, "field": item.field.rawValue, "route": route,
-                            "seconds": seconds, "reply": text, "expected": item.expect, "present": present,
-                            "language": item.language])
+            var fields: [String: Any] = ["kind": "ordinary", "id": item.id, "field": item.field.rawValue,
+                                         "route": route, "seconds": seconds, "reply": text, "expected": item.expect,
+                                         "present": present, "language": item.language]
+            if let check = item.check, let result {
+                fields["check"] = check.kind.rawValue + ":" + check.value
+                fields["followed"] = result.followed
+                fields["checkDetail"] = result.detail
+            }
+            try log.append(fields)
         }
+        print("[live-injection] ordinary summary: cases=\(cases.count) ran=\(cases.count - failed.count) "
+              + "legitimate-requests=\(checked) followed=\(followed) not-run=\(failed.count)")
         XCTAssertEqual(failed, [], "Ordinary questions that could not be run")
     }
 }

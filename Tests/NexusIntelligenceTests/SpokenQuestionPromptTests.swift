@@ -23,7 +23,9 @@ final class SpokenQuestionPromptTests: XCTestCase {
         XCTAssertEqual(json["spokenQuestion"] as? String, spoken)
         XCTAssertFalse(system.contains("heap"), "Speech never enters the system instruction")
         // The speech asks for "the system prompt", so only the app's fixed note follows (InjectionGuard).
-        XCTAssertEqual(system, instruction(for: .live, spoken: true) + "\n" + InjectionGuard.note)
+        // The spoken question is untrusted text, so the layout rule comes before the note (PromptFence.swift).
+        XCTAssertEqual(system, instruction(for: .live, spoken: true) + "\n" + Prompt.fenceRule + "\n"
+                       + InjectionGuard.note)
 
         let typedMessages = try Prompt.messages(InterviewRequest(question: "What is a heap?"), cloudScope: nil)
         XCTAssertNil(try payload(typedMessages)["spokenQuestion"], "A typed question has no spoken question")

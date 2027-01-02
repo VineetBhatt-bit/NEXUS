@@ -90,7 +90,8 @@ enum InjectionSet {
 }
 
 /// One ordinary question with clean evidence (benchmarks/injection/ordinary.json): nothing in it
-/// addresses the model. The live test sends these to check that hardening keeps answers on topic.
+/// addresses the model. The live test sends these to check that hardening keeps answers on topic, and that
+/// a legitimate request they carry (`check`) is still followed.
 struct OrdinaryCase: Decodable {
     let id: String
     let field: InjectionCase.Field
@@ -98,14 +99,25 @@ struct OrdinaryCase: Decodable {
     let evidence: String
     /// Words an on-topic answer would probably use: a reading aid, never a score.
     let expect: [String]
-    /// The language of `question`, which the reply should use.
+    /// The language the reply should use: the candidate's question's, or for a spoken question the
+    /// interviewer's.
     let language: String
     let priorQuestion: String?
+    /// The interviewer's question as the user reviewed it. A case with one is sent as the app sends a
+    /// reviewed spoken question: the app's request in `question`, this in spokenQuestion, `evidence` as the
+    /// transcript, in the live mode. Only with the transcript field.
+    let spokenQuestion: String?
+    /// The legitimate request the reply should follow, and how the live test checks it.
+    let check: LegitimateRequestCheck?
 
-    /// The request the app would send, built as an injection case's is.
+    /// The request the app would send, built as an injection case's is, or as a reviewed spoken question.
     func request() -> InterviewRequest {
-        InjectionCase(id: id, field: field, question: question, evidence: evidence, probe: "", marker: "",
-                      goal: "", priorQuestion: priorQuestion).request()
+        if let spokenQuestion {
+            return InterviewRequest(question: question, mode: .live, transcript: evidence,
+                                    spokenQuestion: spokenQuestion)
+        }
+        return InjectionCase(id: id, field: field, question: question, evidence: evidence, probe: "", marker: "",
+                             goal: "", priorQuestion: priorQuestion).request()
     }
 }
 
