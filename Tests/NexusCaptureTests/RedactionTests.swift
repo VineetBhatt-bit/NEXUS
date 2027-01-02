@@ -800,6 +800,460 @@ final class RedactionTests: XCTestCase {
         }
     }
 
+    // MARK: Long lines of names and pairs (RED-SLOW-RUNS)
+
+    /// Lines that once took time growing with the square of their length. The assignment, spaced-assignment and
+    /// URL-password rules tried a run of names joined by `.` or `-` from each name, and every pair or match on a line
+    /// read the whole line again: in an optimized build, 12,000 characters of `a-a-…` took about 4.5 s and of
+    /// `pwd=pwd=…` about 11 s. Each unit is repeated to the length; `becomes` is what each copy is redacted to.
+    private let longLineUnits: [(unit: String, becomes: String)] = [
+        ("a-", "a-"),
+        ("a.b", "a.b"),
+        ("pwd=", "pwd="),
+        ("x:y@", "x:y@"),
+        ("api key=", "api key="),
+        ("a ", "a "),
+        ("password: the ", "password: the "),
+        ("token = getToken(); ", "token = getToken(); "),
+        ("\"password\": \"${x}\", ", "\"password\": \"${x}\", "),
+        ("Pwd=x;Server=y;", "Pwd=[redacted];Server=y;"),
+        ("9876543210 ", "[redacted] "),
+        // Pairs with nothing between them, whose values are code: each token runs to the line's end.
+        ("password=a(", "password=a("),
+        ("password=${", "password=${"),
+    ]
+
+    func testLongLinesOfNamesAndPairsTakeTimeInProportionToTheirLength() {
+        for (unit, becomes) in longLineUnits {
+            let small = String(repeating: unit, count: 2_000 / unit.count)
+            let large = String(repeating: unit, count: 8_000 / unit.count)
+            let expected = String(repeating: becomes, count: 8_000 / unit.count)
+            XCTAssertEqual(ScreenPrivacy.redact(large), expected, "Control: \(unit.debugDescription)")
+            assertLinearGrowth("ScreenPrivacy.redact, \(unit.debugDescription) repeated", small: small, large: large)
+        }
+        // A line of credential pairs is hidden whole; its other pairs are not checked again.
+        let small = String(repeating: "password=", count: 2_000 / 9)
+        let large = String(repeating: "password=", count: 8_000 / 9)
+        XCTAssertEqual(ScreenPrivacy.redact(large), "[redacted]", "Control: the line is hidden")
+        assertLinearGrowth("ScreenPrivacy.redact, \"password=\" repeated", small: small, large: large)
+    }
+
+    /// Lines that the first pass left growing with the square of their length. `Password={` read the rest of the line
+    /// again for every `{` that no `}` closed there (in an optimized build, 48,000 characters of `pwd={…` took about
+    /// 2.6 s), and the assignment rule read the whole of a long value for `classify`'s checks on all of it: a
+    /// reference (`$(`, `\(`, `{{`, `{}`, `{1}`), a placeholder (`your-`, `...`, `<…>`), or the text of a string
+    /// opened before the pairs (10 to 25 s). A no-break space at the line's end sent the first pass's fast path for
+    /// values that are code back to reading each value whole (`password=a(…`, 29 s), and so did a character that is
+    /// not ASCII at the end of values that are paths or references (`PASSWORD=/…` and a combining mark), or at the
+    /// start of values inside a string (`x = "password: é(…`, 35 s). Each unit is repeated to the length after
+    /// `start`, then `end` follows; `hidden` says whether the line becomes `[redacted]`, and otherwise it must stay as
+    /// it is.
+    private let wholeValueShapes: [(start: String, unit: String, end: String, hidden: Bool)] = [
+        ("", "pwd={", "", false),
+        ("", "pwd = {", "", false),
+        ("", "password={;", "", false),
+        ("", "PASSWORD={{", "", false),
+        ("", "PASSWORD=$(", "", false),
+        ("", "PASSWORD:\\(", "", false),
+        ("", "password=your-", "", false),
+        ("", "password=a...", "", false),
+        ("", "PASSWORD=<a>", "", false),
+        ("", "PASSWORD=a{1}", "", false),
+        ("", "PASSWORD=a{}", "", false),
+        // Inside a string that never closes, each value is the rest of the line; the last one is a credential.
+        ("\"", "password=a ", "", true),
+        ("x = \"", "token=a1 ", "", false),
+        ("", "password=a(", "\u{A0}", false),
+        ("", "PASSWORD=$(", "\u{A0}", false),
+        // A character that is not ASCII at the line's end, inside every value: a path or a reference is code from
+        // its first characters, however the value ends. The last value, `/` with a combining mark, is not a path.
+        ("", "PASSWORD=/", "\u{301}", true),
+        ("", "password=$a", "\u{E9}", false),
+        // Inside a string that never closes, with values that start with a character that is not ASCII. The last
+        // value is one word, a credential.
+        ("x = \"", "password: \u{E9}(", "", true),
+        ("x = '", "Pwd:\u{E9};Server:y;", "", true),
+        // Inside a string, values that are one word: a reference, and a weak name's value with a no-break space or
+        // a space joined by a combining mark, which cannot be generated.
+        ("x = \"", "password=$a\u{301}", "", false),
+        ("x = \"", "Pwd=a\u{A0}b", "", false),
+        ("x = \"", "Pwd: \u{301}", "", false),
+        // Outside a string, a space joined by a combining mark does not split words.
+        ("", "Pwd: \u{301}", "", false),
+    ]
+
+    func testLongLinesOfWholeValueChecksTakeTimeInProportionToTheirLength() {
+        for (start, unit, end, hidden) in wholeValueShapes {
+            let small = start + String(repeating: unit, count: 2_000 / unit.count) + end
+            let large = start + String(repeating: unit, count: 8_000 / unit.count) + end
+            let label = "\(start.debugDescription), \(unit.debugDescription) repeated and \(end.debugDescription)"
+            XCTAssertEqual(ScreenPrivacy.redact(large), hidden ? "[redacted]" : large, "Control: \(label)")
+            assertLinearGrowth("ScreenPrivacy.redact, \(label)", small: small, large: large)
+        }
+    }
+
+    /// `Password={` with no `}` on the line, at 32,000 characters. Reading the rest of the line for each `{` took 2.6 s
+    /// at 48,000 characters in an optimized build, but at 8,000 it is still close to the time of the rest of the
+    /// redaction, so the check above would not see it come back.
+    func testUnclosedBracesTakeTimeInProportionToLongerLines() {
+        for unit in ["pwd={", "pwd = {"] {
+            let small = String(repeating: unit, count: 8_000 / unit.count)
+            let large = String(repeating: unit, count: 32_000 / unit.count)
+            XCTAssertEqual(ScreenPrivacy.redact(large), large, "Control: \(unit.debugDescription)")
+            assertLinearGrowth("ScreenPrivacy.redact, \(unit.debugDescription) repeated to 32,000 characters",
+                               small: small, large: large)
+        }
+    }
+
+    /// Long runs after a fixed start that once took time growing with the square of the run: spaces after
+    /// `BEGIN` or `END` were split every way between two parts of the key-block patterns, and the
+    /// `MY_API_KEY`-style placeholder check read the rest of the value again for every `KEY` in it. `hidden` says
+    /// whether the whole text becomes `[redacted]`; otherwise it must stay as it is.
+    func testLongRunsAfterKeyWordsTakeTimeInProportionToTheirLength() {
+        let shapes: [(start: String, unit: String, end: String, hidden: Bool)] = [
+            ("-----BEGIN", " ", "x", false),
+            ("BEGIN RSA PRIVATE KEY", " ", "x", false),
+            ("BEGIN RSA PRIVATE KEY -", " ", "x", false),
+            ("-----BEGIN RSA PRIVATE KEY-----\n" + fakeKeyLine(1) + "\n-----END", " ", "x", true),
+            ("PASSWORD=", "KEY", "!", true),
+        ]
+        for (start, unit, end, hidden) in shapes {
+            let small = start + String(repeating: unit, count: 2_000 / unit.count) + end
+            let large = start + String(repeating: unit, count: 8_000 / unit.count) + end
+            let expected = hidden ? "[redacted]" : large
+            XCTAssertEqual(ScreenPrivacy.redact(large), expected, "Control: \(start.debugDescription)")
+            assertLinearGrowth("ScreenPrivacy.redact, \(start.debugDescription) and \(unit.debugDescription) repeated",
+                               small: small, large: large)
+        }
+    }
+
+    /// A `Bearer` value that is a run of capitals and one lower-case letter, or a word, a run of digits and one
+    /// lower-case letter, once took time growing exponentially with the run: the camel-case check tried every way
+    /// of splitting the run into words. In an optimized build 26 capitals took about 1 s, each two more about three
+    /// times as long, and 18 digits about 6 s, each two more about seven times as long. The runs are now read once;
+    /// the growth check runs only when the first checks passed, because the old check would not finish.
+    func testACapitalOrDigitRunAfterBearerIsCheckedAtOnce() {
+        let clock = ContinuousClock()
+        var slow = false
+        for value in [String(repeating: "A", count: 30) + "a", "Abcdefgh" + String(repeating: "1", count: 18) + "a"] {
+            let start = clock.now
+            let result = ScreenPrivacy.redact("Bearer " + value)
+            let elapsed = clock.now - start
+            XCTAssertEqual(result, "Bearer [redacted]", "Control: \(value)")
+            XCTAssertLessThan(elapsed, .milliseconds(500), "\(value) took \(elapsed)")
+            slow = slow || elapsed >= .milliseconds(500)
+        }
+        guard !slow else {
+            return
+        }
+        let shapes = [("A", "a", ""), ("1", "a", "Abcdefgh")]
+        for (unit, end, word) in shapes {
+            let small = "Bearer " + word + String(repeating: unit, count: 500) + end
+            let large = "Bearer " + word + String(repeating: unit, count: 2_000) + end
+            XCTAssertEqual(ScreenPrivacy.redact(large), "Bearer [redacted]", "Control: the value is hidden")
+            assertLinearGrowth("ScreenPrivacy.redact, Bearer and a run of \(unit.debugDescription)", small: small,
+                               large: large)
+        }
+    }
+
+    /// A domain of many labels that does not end an address once took time doubling with each label: when the
+    /// ending failed, the email pattern went back into the labels and tried every shorter way of ending each one. In
+    /// an optimized build, 23 labels (`x@ab.ab.…ab.1`) took about 1.2 s and 25 about 5 s. Each label is now taken
+    /// whole. The growth check runs only when the first checks passed, because the old pattern would not finish.
+    func testADomainOfManyLabelsIsCheckedAtOnce() {
+        let clock = ContinuousClock()
+        var slow = false
+        for end in ["1", "a("] {
+            let text = "x@" + String(repeating: "ab.", count: 25) + end
+            let start = clock.now
+            let result = ScreenPrivacy.redact(text)
+            let elapsed = clock.now - start
+            XCTAssertEqual(result, text, "Control: no address ends the domain")
+            XCTAssertLessThan(elapsed, .milliseconds(500), "\(end.debugDescription) took \(elapsed)")
+            slow = slow || elapsed >= .milliseconds(500)
+        }
+        guard !slow else {
+            return
+        }
+        let small = "x@" + String(repeating: "ab.", count: 2_000 / 3) + "1"
+        let large = "x@" + String(repeating: "ab.", count: 8_000 / 3) + "1"
+        XCTAssertEqual(ScreenPrivacy.redact(large), large, "Control: the long domain is kept")
+        assertLinearGrowth("ScreenPrivacy.redact, x@ and \"ab.\" repeated", small: small, large: large)
+        // A real address after such a domain is still found.
+        let address = "jo" + "@example.com"
+        XCTAssertEqual(ScreenPrivacy.redact("x@" + String(repeating: "ab.", count: 25) + "1 " + address),
+                       "x@" + String(repeating: "ab.", count: 25) + "1 [redacted]")
+    }
+
+    /// Pairs whose values start with a character that is not ASCII, with nothing between the pairs: each value is
+    /// the rest of the line, and the assignment rule copied and classified all of it for every pair, because its
+    /// fast reading works over ASCII only. In an optimized build, 24,000 characters of `password=é(…` took about
+    /// 15 s and of `Pwd=é;Server=y;…` about 5.5 s. Each unit is repeated to the length; `becomes` is what each copy
+    /// is redacted to.
+    private let otherCharacterUnits: [(unit: String, becomes: String)] = [
+        ("password=\u{E9}(", "password=\u{E9}("),
+        ("Pwd=\u{E9};Server=y;", "Pwd=[redacted];Server=y;"),
+        ("password=\u{E9} ", "password=\u{E9} "),
+        ("Pwd:\u{E9};Server:y;", "Pwd:\u{E9};Server:y;"),
+        ("Secret=\u{E9} ", "Secret=\u{E9} "),
+        ("token=\u{65E5}\u{672C}(", "token=\u{65E5}\u{672C}("),
+        // After `:`, only the line's first name is on a data line, and its value is prose (three words or more).
+        ("password:\u{E9} ", "password:\u{E9} "),
+    ]
+
+    func testLongLinesOfValuesWithOtherCharactersTakeTimeInProportionToTheirLength() {
+        for (unit, becomes) in otherCharacterUnits {
+            let count = unit.utf16.count
+            let small = String(repeating: unit, count: 2_000 / count)
+            let large = String(repeating: unit, count: 8_000 / count)
+            let expected = String(repeating: becomes, count: 8_000 / count)
+            XCTAssertEqual(ScreenPrivacy.redact(large), expected, "Control: \(unit.debugDescription)")
+            assertLinearGrowth("ScreenPrivacy.redact, \(unit.debugDescription) repeated", small: small, large: large)
+        }
+    }
+
+    /// Secrets in the shapes that the faster assignment, spaced-assignment and URL-password rules read in a new way:
+    /// after long runs and many pairs, in a value cut where `classify` stops reading, and after a long line start.
+    private var secretsOnLongLines: [(line: String, secret: String)] {
+        let fake = "Fake" + "Pw9xQ"
+        // Not a variable name, which a lower-case name's value after `=` could be (`password = newPassword`).
+        let value = "fake-" + "value-9xQ"
+        let filler = String(repeating: "a-b.c ", count: 30)
+        return [
+            (String(repeating: "x-", count: 100) + " postgres://admin:" + fake + "@db:5432/app", fake),
+            ("a.b-c+d://user:" + fake + "@host", fake),
+            // A first word after the last dot of a run: `api key`.
+            ("x-1.api key=" + value, value),
+            ("cfg.db.password=" + value, value),
+            (String(repeating: "a=1, ", count: 200) + "password=" + value, value),
+            (String(repeating: "pwd=", count: 100) + fake, fake),
+            // A weak name with a mixed-case value and no digit.
+            ("token=\"FakeTokenValue\"", "FakeTokenValue"),
+            // A token that ends in a carriage return: trimming a value cut just after it dropped it, and the rest
+            // (`abc`) then read as a variable name.
+            ("Password:=abc\r; -u  your-key", "abc"),
+            ("password = \"" + fake + "\" + " + filler, fake),
+            ("apiKey: String = \"" + fake + "\" // " + filler, fake),
+            ("Authorization: Basic " + "dXNlcjpwYXNzd29yZA" + "==", "dXNlcjpwYXNzd29yZA"),
+            ("  - password: hunter", "hunter"),
+            (filler + "Your API key is " + fake, fake),
+            ("é " + String(repeating: "word ", count: 20) + "API key " + fake, fake),
+            // A second credential line after a hidden one.
+            ("password=" + value + "\nDB_PASSWORD=hunter2-example", "hunter2-example"),
+            // An escaped quote neither opens a string before the pair nor closes its value.
+            ("msg = \"a \\\" b\"; password = \"" + fake + "\"", fake),
+            ("token = \"ab\\\"" + "FakeTok9xQ" + "\" + suffix", "FakeTok9xQ"),
+            ("log(\"token: ab\\\"" + "Tok9xQzz" + "\" + x)", "Tok9xQzz"),
+            // The camel-case, placeholder and key-block checks, read now without trying every split.
+            ("Bearer " + "QWERTYUIOPASDFGHJKLZ" + "x", "QWERTYUIOPASDFGHJKLZx"),
+            ("DB_PASSWORD=" + "KEY_2024_Prod", "KEY_2024_Prod"),
+            ("-----BEGIN   RSA PRIVATE KEY-----\n" + fakeKeyLine(1) + "\n-----END   RSA PRIVATE KEY-----",
+             fakeKeyLine(1)),
+            ("-----BEGIN\tPRIVATE KEY-----\n" + fakeKeyLine(2), fakeKeyLine(2)),
+            ("BEGIN RSA PRIVATE KEY   \n" + fakeKeyLine(3) + "\nEND RSA PRIVATE KEY", fakeKeyLine(3)),
+            ("BEGIN RSA PRIVATE KEY - - -   |  \n" + fakeKeyLine(4), fakeKeyLine(4)),
+            // Tokens that look like code but are not: a configuration value with a bracket, a dot that starts no
+            // path, a `%` before a digit, a `~` before no `/`.
+            ("DB_PASSWORD=" + "Fake(9xQ)", "Fake(9xQ)"),
+            ("password=" + ".Fake-9xQ", ".Fake-9xQ"),
+            ("password=" + "%1Fake-9xQ", "%1Fake-9xQ"),
+            ("password=" + "~Fake-9xQ", "~Fake-9xQ"),
+            // A no-break space ends the token, so the bracket after it is not in the token.
+            ("password=" + "fake-9xQ" + "\u{A0}(rest)", "fake-9xQ"),
+            // `>` and a combining mark are one character, so ` =` here starts a type annotation and the value is
+            // what follows it. Found by the differential check: the fast path once read `=>` and called the
+            // bracket token before it code.
+            ("db_password: Abc9[x]? =>\u{301}" + "xTOKEN", "xTOKEN"),
+        ] + secretsInLongValues + secretsInValuesWithOtherCharacters
+    }
+
+    /// Secrets in values of 64 or more characters, whose kind is worked out from tables rather than by copying the
+    /// value (`ValueTables`), and in connection strings after `{`s that no `}` closes.
+    private var secretsInLongValues: [(line: String, secret: String)] {
+        let long = "Fake" + String(repeating: "9xQ", count: 22)
+        let hyphenated = "fake-" + String(repeating: "value-9xQ-", count: 7)
+        let mixedCase = String(repeating: "abc" + "DEF", count: 12)
+        let braced = "p@ss;" + "w0rd9"
+        return [
+            ("DB_PASSWORD=" + long, long),
+            ("password=" + hyphenated, hyphenated),
+            // A word on a data line after `:` (`isIdentifier`, not a type name).
+            ("api_key: " + mixedCase, mixedCase),
+            ("log(\"password: " + long + "\")", long),
+            ("password = \"" + long + "\"", long),
+            ("password = \"" + long, long),
+            ("TOKEN=" + long, long),
+            // `$` before neither `{` nor `(` is no reference.
+            ("password=Fake$9" + long, long),
+            ("token = \"Bearer " + long + "\"", long),
+            // A configuration value: `{name}` is not a slot there.
+            ("DB_PASSWORD=" + long + "{name}", long),
+            // `{` is code only in a string that interpolates.
+            ("password = \"" + long + "{x-y}\"", long),
+            (String(repeating: "pwd={", count: 50) + "\nServer=db;Uid=etl;Pwd={" + braced + "};", braced),
+            ("Server=db;Pwd={abc\n};Uid=x;Pwd=" + long + ";", long),
+            ("Server=db;Pwd={a Pwd={b};Pwd=" + long + ";", long),
+            // Capitals and `_` with KEY in them are a placeholder only when the whole value is.
+            ("SECRET_KEY=" + long + "_KEY", long),
+            // A long plain word for a configuration name of two words.
+            ("JWT_SECRET=" + String(repeating: "my" + "supersecret", count: 6), "mysupersecret"),
+            // A part after a dot that starts with a digit: not a dotted reference.
+            ("password=cfg.1" + String(repeating: ".part", count: 15), "cfg.1.part"),
+            // A space and a combining mark are one character, not a space: two words, so after `:` on a data line
+            // the long word is data.
+            ("password: " + String(repeating: "abcdefghij", count: 7) + " x \u{301}y", "abcdefghijabcdefghij"),
+            // Letters that are not ASCII in a long string after a digit: the tables read ASCII only, so this string
+            // is classified whole, and its letters and digit make it generated.
+            ("print(\"token: 1" + String(repeating: "\u{E9}", count: 70) + "\")",
+             "1" + String(repeating: "\u{E9}", count: 20)),
+            // An empty part after the last dot: not a dotted reference either.
+            ("password=cfg" + String(repeating: ".part", count: 15) + ".", "cfg.part.part"),
+            // A string of spaces around eight characters: trimmed, it is a generated value for a weak name.
+            ("token = \"" + String(repeating: " ", count: 60) + "Abcd" + "efg1\"", "Abcd" + "efg1"),
+        ]
+    }
+
+    /// Code and prose in the same shapes, which must stay exactly as they are.
+    private var ordinaryLongLines: [String] {
+        let fake = "Fake" + "Tok9xyzAbc"
+        return [
+            String(repeating: "a-b.c-d ", count: 50),
+            "node.js-style names like lodash.merge-with and a.b-c+d are kept",
+            String(repeating: "token = getToken(); ", count: 50),
+            String(repeating: "pwd=", count: 300),
+            "password: the value to check, as described below",
+            // Example lines: the prefix is read from the start of the line's text, past its indentation.
+            "Explanation: the token=" + fake + " here is sample data",
+            "Explanation: password = \"" + fake + "\" is the sample input",
+            String(repeating: " ", count: 100) + "Example 3: password = \"" + fake + "\"",
+            "token: Bearer TOKEN and more words after it",
+            "secret = cfg.get(\"secret\"); secret = secret.strip(); secret = secret or default",
+            "x-1.api key=$API_KEY",
+            // A quote followed by a combining mark is one character, not a closing quote, so the value runs on.
+            "token = \"" + fake + "\"\u{301} and more words",
+            "Bearer HTTPSConnectionFactory",
+            "Bearer XMLHTTPRequestHandler",
+            "PASSWORD=MY_DB_PASSWORD_FILE",
+            "API_KEY=YOUR_API_KEY_HERE",
+            "-----BEGIN" + String(repeating: " ", count: 40) + "CERTIFICATE-----",
+            // Tokens that are code whatever follows: a bracket, a reference.
+            "password=a(b",
+            "token=$" + fake,
+        ] + codeInLongValues + codeInValuesWithOtherCharacters
+    }
+
+    /// Code in values of 64 or more characters, which the checks on the whole value must still find.
+    private var codeInLongValues: [String] {
+        let long = "Fake" + String(repeating: "9xQ", count: 22)
+        return [
+            "password=${" + long,
+            "PASSWORD=<" + long + ">",
+            "password=your-" + long,
+            "password=" + long + "...",
+            "x = \"password: " + Array(repeating: "word", count: 20).joined(separator: " ") + "\"",
+            "password=cfg" + String(repeating: ".part", count: 15),
+            "password=" + String(repeating: "abcdefghij", count: 7),
+            "PASSWORD=" + String(repeating: "MY_SECRET_", count: 7),
+            "password=" + String(repeating: "x", count: 70),
+            "DB_PASSWORD={1}" + long,
+            "password = f\"" + long + "{x-y}\"",
+            "Pwd={" + long + ";Server=db",
+            String(repeating: "Pwd={", count: 100),
+            // A `{` closed only on the next line opens no value.
+            "Server=db;Uid=etl;Pwd={abc\nxyz};",
+            "password = \"" + long + "{x}\"",
+            // A reference at the very end of the value.
+            "DB_PASSWORD=" + long + "$(",
+            // Prose: a word of letters and two more words.
+            "password: " + String(repeating: "abcdefghij", count: 7) + " and more words",
+            // The string's closing quote is the value, so the text after it is not.
+            "print(\"Password: \"" + long,
+            // An unclosed string with neither a letter nor a digit is an empty value.
+            "password = \"" + String(repeating: "-.", count: 40),
+            // A long variable name that ends in a letter that is not ASCII: the tables read ASCII only, so this
+            // value is classified whole.
+            "password=" + String(repeating: "abcdefghij", count: 7) + "\u{E9}",
+            // A placeholder of three `x`s inside a string padded with spaces.
+            "password = \"" + String(repeating: " ", count: 60) + "xxx\"",
+        ]
+    }
+
+    /// Words for the end of a line, long enough that a value before them is cut after its first characters
+    /// (`windowPart`) rather than read whole.
+    private var longFiller: String {
+        String(repeating: "abc def ", count: 20)
+    }
+
+    /// Secrets in long values that start with a character that is not ASCII, which the assignment rule now reads
+    /// only as far as a cut after their first characters.
+    private var secretsInValuesWithOtherCharacters: [(line: String, secret: String)] {
+        let fake = "Fake" + "9xQ"
+        return [
+            ("password=\u{E9}-" + fake + "value; " + longFiller, "-" + fake + "value"),
+            ("DB_PASSWORD=\u{E9}" + fake + " " + longFiller, fake),
+            // A scheme word, dropped before the token.
+            ("api_key: Bearer \u{E9}" + fake + "zz " + longFiller, fake + "zz"),
+            ("secret = Bearer \u{E9}-" + fake + " " + longFiller, "-" + fake),
+            // A type annotation after `:`.
+            ("apiKey: String = \u{E9}-" + fake + " // " + longFiller, "-" + fake),
+            ("password=\u{65E5}\u{672C}-" + fake + "; " + longFiller, "-" + fake),
+            // A configuration value is data, brackets and all.
+            ("DB_PASSWORD=\u{E9}(" + fake + ") " + longFiller, fake),
+            // A credential line after a line of pairs whose values are code.
+            (String(repeating: "password=\u{E9}(", count: 20) + "\npassword=fake-" + "value-9xQ", "fake-value-9xQ"),
+            (String(repeating: "Pwd=\u{E9};Server=db;", count: 20) + "Pwd=" + fake + ";", fake),
+            // Inside a string: the value is the text up to the closing quote.
+            ("log(\"token: \u{E9}" + fake + "-value\") " + longFiller, fake + "-value"),
+            // A space after a scheme word is dropped with it, so the rest, one generated word, is still a secret.
+            ("x = \"token: Bearer \u{E9}" + String(repeating: fake + "-", count: 16) + "\"", fake + "-" + fake),
+            // A no-break space in a strong name's one-word value: a plain value, so still hidden.
+            ("x = \"password: \u{E9}\u{A0}" + String(repeating: fake + "-", count: 16) + "\"", fake + "-" + fake),
+            // A quoted value: its kind is that of the text inside the quotes, not of a token with a bracket.
+            ("password = \"\u{E9}(" + fake + "-value\" " + longFiller, "(" + fake + "-value"),
+            // A token that runs past the first windows: only its end makes it generated.
+            ("password=\u{E9}" + String(repeating: "abcdefghij", count: 5) + "XYZ"
+                + String(repeating: "1234567890", count: 5) + ";" + String(repeating: "x", count: 100), "XYZ1234567890"),
+        ]
+    }
+
+    /// Code and prose in long values that start with a character that is not ASCII, which must stay as they are.
+    private var codeInValuesWithOtherCharacters: [String] {
+        let fake = "Fake" + "9xQ"
+        return [
+            "password=\u{E9}(" + longFiller,
+            "password: \u{E9} is the value to check " + Array(repeating: "word", count: 30).joined(separator: " "),
+            // Prose on a data line: the third word comes only after the first window, and the token alone, with two
+            // words, would be data there.
+            "password: \u{E9}\u{E9};abcdefghijkl mnop and more words after it " + longFiller,
+            // A message inside a string: three words or more.
+            "log(\"password: \u{E9} is the value to check " + longFiller + "\")",
+            // A weak name's one-word value with a no-break space in it cannot be generated.
+            "x = \"token: \u{E9}\u{A0}" + String(repeating: fake + "-", count: 16) + "\"",
+            // A type annotation whose `=` comes only after the first window.
+            "password: \u{E9}1bc defghijklmnopq = getValue() " + longFiller,
+            "secret: String = \u{E9}(" + longFiller,
+            "password=&\u{E9}" + longFiller,
+            "token=Bearer \u{E9}(" + longFiller,
+            // A variable name after a type annotation.
+            "apiKey: String = \u{E9}" + fake + " // " + longFiller,
+            String(repeating: "token=\u{65E5}\u{672C}(", count: 30),
+            String(repeating: "password=\u{E9} ", count: 30) + "x(",
+        ]
+    }
+
+    func testSecretsOnLongLinesAreStillHidden() {
+        for (line, secret) in secretsOnLongLines {
+            let result = ScreenPrivacy.redact(line)
+            XCTAssertFalse(result.contains(secret), "Secret survived in: \(line.debugDescription) -> \(result)")
+        }
+    }
+
+    func testOrdinaryLongLinesAreUnchanged() {
+        for line in ordinaryLongLines {
+            XCTAssertEqual(ScreenPrivacy.redact(line), line, "Ordinary line was altered")
+        }
+    }
+
     /// Fails when `large`, 4 times the length of `small`, takes more than 8 times as long to redact: the rule of
     /// GrowthGuard (NexusIntelligenceTests, HotPathSupport.swift), which that target does not share. Each attempt
     /// keeps the best of 5 alternating timings of each input, repeating fast work to at least 2 ms a sample;
