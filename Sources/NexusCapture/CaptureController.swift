@@ -203,8 +203,10 @@ private final class ScreenChannel: NSObject, SCStreamOutput, SCStreamDelegate, @
 @MainActor
 public final class CaptureController: ObservableObject {
     @Published public private(set) var transcript = ""
-    /// The utterances behind `transcript`, oldest first, at most 64.
+    /// The utterances behind `transcript`, oldest first, at most `lineLimit`.
     @Published public private(set) var lines: [TranscriptLine] = []
+    /// The most lines kept.
+    static let lineLimit = 64
     /// OCR text from the selected region. Tests set it through `@testable import`.
     @Published public internal(set) var screenText = ""
     @Published public private(set) var screenSummary = ""
@@ -246,7 +248,12 @@ public final class CaptureController: ObservableObject {
     private var region = CGRect(x: 0, y: 0, width: 1, height: 1)
     private var revision = 0
     private var freezeID = UUID()
-    private var clearedSegments: Set<UUID> = []
+    /// Lines removed while still being transcribed, by clearing the transcript or by the line limit, whose
+    /// later updates are ignored: segment to source. An entry stays after its segment's final update, since a
+    /// stale partial update can still arrive after the final one (CAP-6), and goes when its source stops: a
+    /// stopped source's recognizer updates are dropped before they reach `receive`. So the entries of one source
+    /// run are at most the lines that were partial when the transcript was cleared or trimmed (CAP-15).
+    private var ignoredSegments: [UUID: String] = [:]
     /// The number of the newest update applied to each line still being transcribed (CAP-6).
     private var newestUpdates: [UUID: UInt64] = [:]
     private var levels: [String: Double] = [:]
@@ -489,10 +496,7 @@ public final class CaptureController: ObservableObject {
 
     /// Applies one recognizer update. Internal so tests can feed speech without a microphone.
     func receive(_ update: TranscriptUpdate, source: String) {
-        if clearedSegments.contains(update.segment) {
-            if update.final {
-                clearedSegments.remove(update.segment)
-            }
+        if ignoredSegments[update.segment] != nil {
             return
         }
         // Updates reach the main actor through separate tasks, which may run out of order. An older
@@ -516,9 +520,7 @@ public final class CaptureController: ObservableObject {
         } else {
             updated.append(TranscriptLine(id: update.segment, source: source, text: update.text, isFinal: update.final))
         }
-        if updated.count > 64 {
-            updated.removeFirst(updated.count - 64)
-        }
+        trim(&updated)
         if update.final {
             newestUpdates.removeValue(forKey: update.segment)
         } else {
@@ -534,6 +536,44 @@ public final class CaptureController: ObservableObject {
         if update.final && SpokenQuestion.resembles(update.text) {
             questionCount += 1
         }
+    }
+
+    /// Keeps at most `lineLimit` lines by removing the oldest final lines (CAP-15). A line still being
+    /// transcribed keeps its place, so its later updates and its final text land there, not at the end. A line
+    /// stays partial for at most about 42 s (the speech gate's 40 s cap and the 2 s completion timer), and each
+    /// source has one open utterance and the few still closing, so normally only a handful are partial. Only if
+    /// more than `lineLimit` lines were partial at once would the oldest of those go too; their segments'
+    /// updates are then ignored until their source stops, final and stale ones alike, so such a line does not
+    /// come back. The newest line, the one just added, always stays. Not covered: a line removed after its
+    /// final update, here or by clearing, comes back as a new partial line if a stale partial update of it
+    /// arrives later still (CAP-6 reordering); it then stays, partial, until the transcript is cleared or its
+    /// source stops.
+    private func trim(_ updated: inout [TranscriptLine]) {
+        var excess = updated.count - Self.lineLimit
+        guard excess > 0 else {
+            return
+        }
+        var kept: [TranscriptLine] = []
+        kept.reserveCapacity(updated.count)
+        for (index, line) in updated.enumerated() {
+            if excess > 0 && line.isFinal && index < updated.count - 1 {
+                excess -= 1
+            } else {
+                kept.append(line)
+            }
+        }
+        // Every final line but the newest is gone by now, so the oldest lines left are partial.
+        for line in kept.prefix(excess) {
+            ignoredSegments[line.id] = line.source
+            newestUpdates.removeValue(forKey: line.id)
+        }
+        kept.removeFirst(excess)
+        updated = kept
+    }
+
+    /// How many segments' updates are being ignored. For tests.
+    var ignoredSegmentCount: Int {
+        ignoredSegments.count
     }
 
     /// Normalized Vision coordinates, with origin at bottom left. Narrowing the region clears the
@@ -568,7 +608,9 @@ public final class CaptureController: ObservableObject {
     }
 
     public func clearTranscript() {
-        clearedSegments.formUnion(lines.filter { !$0.isFinal }.map(\.id))
+        for line in lines where !line.isFinal {
+            ignoredSegments[line.id] = line.source
+        }
         newestUpdates.removeAll()
         lines.removeAll()
         transcript = ""; detectedLanguage = ""; questionCount = 0
@@ -577,6 +619,9 @@ public final class CaptureController: ObservableObject {
     /// Marks `source`'s lines still being transcribed as final, publishing once. A stopped source
     /// gets no more recognizer updates, so their text is the last partial result for good.
     private func finishLines(from source: String) {
+        // No update of a stopped source reaches `receive` any more, so its ignored segments are forgotten now
+        // (CAP-15).
+        ignoredSegments = ignoredSegments.filter { $0.value != source }
         guard lines.contains(where: { $0.source == source && !$0.isFinal }) else {
             return
         }

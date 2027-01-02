@@ -64,6 +64,18 @@ final class AnswerSession: ObservableObject {
     /// Completed turns of this session, tagged with their page, so each page's requests
     /// see only that page's history.
     private var conversation: [ConversationTurn] = []
+    /// The turns of `conversation` derived from captured content (`capturedSources`), by id.
+    private var capturedTurns: Set<UUID> = []
+    /// Captured turns that are never sent as an earlier turn again, because the session's consent was
+    /// withdrawn after they were asked (LIVE-HISTORY-AFTER-WITHDRAWAL). They stay in `conversation`, and their
+    /// answers in `current`, so nothing the user sees is deleted (the answer shown, the session report, saved
+    /// history); only later requests leave them out. Granting consent again does not return them: the consent
+    /// they were captured under is gone, and a new grant covers only new capture. Ending the session forgets
+    /// them with every other turn.
+    private var withheldTurns: Set<UUID> = []
+    /// How many times this session's consent has been withdrawn. A run remembers the count it was asked
+    /// under, so a captured answer still running when consent is withdrawn is withheld once it completes.
+    private var withdrawals = 0
     private var generation: Task<Void, Never>?
     private var serial = UUID()
     /// The settings the running answer started with, while it can still reach a cloud provider
@@ -103,18 +115,21 @@ final class AnswerSession: ObservableObject {
         } else if let bank = input.questionBank {
             request = RequestBuilder.questionRequest(bank)
         } else {
+            // Withheld turns never travel, on any route (LIVE-HISTORY-AFTER-WITHDRAWAL).
+            let earlier = sendableConversation(for: input.origin, turnLimit: input.configuration.historyTurnLimit)
             request = RequestBuilder.request(
                 question: input.prompt,
                 mode: input.mode,
                 language: input.language,
                 origin: input.origin,
-                conversation: conversation,
+                conversation: earlier,
                 live: input.attachments,
                 practice: input.practice
             )
         }
         let run = UUID()
         serial = run
+        let askedAfter = withdrawals
         busy = true
         runKind = input.page
         runScoresRubric = input.scoring != nil
@@ -128,7 +143,7 @@ final class AnswerSession: ObservableObject {
         // Saved only if saving was on when asked and is still on when the answer completes.
         let keepRecord = saved.consentToSave
         generation = Task {
-            await perform(request, input: input, run: run, keepRecord: keepRecord)
+            await perform(request, input: input, run: run, keepRecord: keepRecord, askedAfter: askedAfter)
             if serial == run {
                 busy = false
                 generation = nil
@@ -138,8 +153,10 @@ final class AnswerSession: ObservableObject {
     }
 
     /// Runs one request. Returns early only when the run was cancelled or replaced, in
-    /// which case `busy` belongs to whoever replaced it.
-    private func perform(_ request: InterviewRequest, input: AnswerRequest, run: UUID, keepRecord: Bool) async {
+    /// which case `busy` belongs to whoever replaced it. `askedAfter` is the number of consent withdrawals
+    /// when it was asked.
+    private func perform(_ request: InterviewRequest, input: AnswerRequest, run: UUID, keepRecord: Bool,
+                         askedAfter: Int) async {
         let start = ProcessInfo.processInfo.systemUptime
         let progress = RunProgress(sources: request.derivedSources)
         do {
@@ -205,11 +222,28 @@ final class AnswerSession: ObservableObject {
         lastRecord = completed
         // The turn records what it was derived from, so a cloud request without those
         // sharing permissions leaves it out (DATA-7): what its route sent, not every earlier
-        // turn on the page (DATA-9).
-        let turn = InterviewTurn(question: asked, answer: answer, sources: progress.sources)
+        // turn on the page (DATA-9). A spoken question is the reviewed transcript, so its turn is derived from
+        // the transcript whatever its route reported. A later cloud request then needs transcript sharing to
+        // carry it, and a follow-up that carries it is derived from the transcript too.
+        var sources = progress.sources
+        if !spoken.isEmpty {
+            sources.insert(.transcript)
+        }
+        let turn = InterviewTurn(question: asked, answer: answer, sources: sources)
         conversation.append(ConversationTurn(id: entry.id, origin: input.origin, turn: turn))
+        // A turn is captured when it was derived from capture: a spoken question, attached screen text or a
+        // reviewed image, or an earlier captured turn it carried (LIVE-HISTORY-AFTER-WITHDRAWAL).
+        if !sources.isDisjoint(with: Self.capturedSources) {
+            capturedTurns.insert(entry.id)
+            // Asked before consent was withdrawn and completed after: withheld like the turns before it.
+            if askedAfter != withdrawals {
+                withheldTurns.insert(entry.id)
+            }
+        }
         if conversation.count > 100 {
-            conversation.removeFirst()
+            let dropped = conversation.removeFirst()
+            capturedTurns.remove(dropped.id)
+            withheldTurns.remove(dropped.id)
         }
         input.onAnswer?(answer)
 
@@ -356,6 +390,8 @@ final class AnswerSession: ObservableObject {
         runGeneratesQuestion = false
         current = []
         conversation = []
+        capturedTurns = []
+        withheldTurns = []
         records = [:]
         lastRecord = nil
     }
@@ -364,13 +400,58 @@ final class AnswerSession: ObservableObject {
     func forget(_ id: UUID) {
         current.removeAll { $0.id == id }
         conversation.removeAll { $0.id == id }
+        capturedTurns.remove(id)
+        withheldTurns.remove(id)
         records[id] = nil
     }
 
-    /// The earlier turns of this session from `origin`, before any cloud filtering. The spoken-question
-    /// review card and tests read them.
+    /// The sources that come from capture: speech, screen text and a reviewed image.
+    nonisolated static let capturedSources: Set<ContextSource> = [.transcript, .screen, .image]
+
+    /// The session's consent was withdrawn (LIVE-HISTORY-AFTER-WITHDRAWAL): every turn made from captured
+    /// content so far, and a captured answer still running, is left out of every later request, local or
+    /// cloud, for the rest of the session, even if consent is granted again. Nothing is deleted: the turns and
+    /// their answers stay in the session, and ending the session forgets them as before.
+    func withholdCapturedTurns() {
+        withheldTurns.formUnion(capturedTurns)
+        withdrawals += 1
+    }
+
+    /// The earlier turns from `origin` a request may carry: the page's newest `RequestBuilder.historyLimit`
+    /// turns, without the withheld ones. `turnLimit` (0 to `historyLimit`) is the most earlier turns the
+    /// request's prompt sends (`InferenceConfiguration.historyTurnLimit`); it keeps the newest it is given.
+    /// When a withheld turn is among them, they are first cut to the newest `turnLimit`, so that withholding
+    /// only ever leaves turns out: an older turn the prompt would not have sent never takes a withheld turn's
+    /// place (LIVE-HISTORY-AFTER-WITHDRAWAL). A cloud prompt may send fewer still (DATA-7).
+    private func sendableConversation(for origin: RequestOrigin, turnLimit: Int) -> [ConversationTurn] {
+        let window = conversation.filter { $0.origin == origin }.suffix(RequestBuilder.historyLimit)
+        guard window.contains(where: { withheldTurns.contains($0.id) }) else {
+            return Array(window)
+        }
+        return window.suffix(turnLimit).filter { !withheldTurns.contains($0.id) }
+    }
+
+    /// Every earlier turn of this session from `origin`, withheld ones included, before any cloud filtering.
+    /// Tests read them.
     func turns(for origin: RequestOrigin) -> [InterviewTurn] {
         conversation.filter { $0.origin == origin }.map(\.turn)
+    }
+
+    /// The earlier turns from `origin` that a request whose prompt sends at most `turnLimit` of them would
+    /// carry, before any cloud filtering (see `sendableConversation`). The spoken-question review card reads
+    /// them.
+    func sendableTurns(for origin: RequestOrigin, turnLimit: Int) -> [InterviewTurn] {
+        sendableConversation(for: origin, turnLimit: turnLimit).map(\.turn)
+    }
+
+    /// How many times this session's consent has been withdrawn. For tests.
+    var withdrawalCount: Int {
+        withdrawals
+    }
+
+    /// How many of this session's turns are withheld. For tests.
+    var withheldTurnCount: Int {
+        withheldTurns.count
     }
 }
 

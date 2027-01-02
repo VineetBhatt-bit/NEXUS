@@ -86,6 +86,12 @@ final class Workspace: ObservableObject {
                 spokenReview = nil
                 answers.stopLiveAnswerBoundForTheCloud()
             }
+            // Only a withdrawal, consent turned from on to off, leaves every turn made from captured
+            // content out of later requests for the rest of the session, without deleting it
+            // (LIVE-HISTORY-AFTER-WITHDRAWAL). Setting it off again while it is off withdraws nothing.
+            if oldValue && !authorized {
+                answers.withholdCapturedTurns()
+            }
         }
     }
     /// The spoken question being reviewed before anything is sent (DESK-R1), or nil.
@@ -489,7 +495,7 @@ final class Workspace: ObservableObject {
     /// `promptTurnLimit` locally and in Hybrid, only those the cloud may receive in Cloud mode
     /// (DATA-7). A small local window can send fewer.
     var spokenEarlierTurnsSent: Int {
-        let turns = answers.turns(for: .live).suffix(RequestBuilder.historyLimit)
+        let turns = answers.sendableTurns(for: .live, turnLimit: promptTurnLimit)
         guard config.mode == .cloud else {
             return min(turns.count, promptTurnLimit)
         }
@@ -526,7 +532,7 @@ final class Workspace: ObservableObject {
         }
         var warnings = sources.filter { !context.contains($0) }.map(Self.needsSwitch(lead))
         // Only the newest `promptTurnLimit` can be sent, so only they can be left out because of a switch.
-        let turns = answers.turns(for: .live).suffix(promptTurnLimit)
+        let turns = answers.sendableTurns(for: .live, turnLimit: promptTurnLimit).suffix(promptTurnLimit)
         let withheld = turns.filter { !$0.isShareable(in: context) }
         if let note = Self.withheldTurnsNote(Array(withheld), context: context, hybrid: hybrid) {
             warnings.append(note)
