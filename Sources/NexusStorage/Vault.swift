@@ -395,17 +395,85 @@ public actor Vault {
     }
 
     /// The current row's body, or nil when it is missing or fails authentication.
+    ///
+    /// The additional data is every stored byte of the row's id (column 0). A row whose id is not text, or holds a
+    /// NUL byte, is unreadable (VAULT-ID). Someone who can write the file but has no key could otherwise store the
+    /// id as a BLOB with the same bytes, or append a NUL byte and more to it: read as a C string, up to its first
+    /// NUL, the id was the old one again, so the record opened and was shown, while a delete by that id matched
+    /// no row.
     private func decrypt(_ stmt: OpaquePointer) -> Data? {
-        guard let name = sqlite3_column_text(stmt, 0), let pointer = sqlite3_column_blob(stmt, 1) else {
+        // The type is read before any other column call, which could convert the value.
+        guard sqlite3_column_type(stmt, 0) == SQLITE_TEXT, let name = sqlite3_column_text(stmt, 0) else {
             return nil
         }
-        let blob = Data(bytes: pointer, count: Int(sqlite3_column_bytes(stmt, 1)))
-        let id = Data(String(cString: name).utf8)
-        guard let box = try? AES.GCM.SealedBox(combined: blob) else {
+        let id = Data(bytes: name, count: Int(sqlite3_column_bytes(stmt, 0)))
+        guard !id.contains(0), let body = blob(of: stmt, column: 1) else {
+            return nil
+        }
+        return unseal(body, authenticating: id)
+    }
+
+    /// The bytes in `column` of the current row, or nil when there are none.
+    private func blob(of stmt: OpaquePointer, column: Int32) -> Data? {
+        guard let pointer = sqlite3_column_blob(stmt, column) else {
+            return nil
+        }
+        return Data(bytes: pointer, count: Int(sqlite3_column_bytes(stmt, column)))
+    }
+
+    /// `sealed` opened with the vault key and `id` as additional data, or nil when it fails authentication.
+    private func unseal(_ sealed: Data, authenticating id: Data) -> Data? {
+        guard let box = try? AES.GCM.SealedBox(combined: sealed) else {
             return nil
         }
         return try? AES.GCM.open(box, using: key, authenticating: id)
     }
+
+    /// Delete the one record whose id is `id`, which the user asked to delete, and never do nothing silently.
+    ///
+    /// When no row was removed, the record is either gone already, which is not an error, or still in the file,
+    /// out of the delete's reach: under a changed id (a BLOB, a NUL byte and more appended, none, or another text),
+    /// or kept by the file itself, as a trigger can. A row still holds it when its body authenticates with `id` as
+    /// additional data, whatever the row's id is now: only a record sealed for `id` does. Then this throws
+    /// `StorageError.recordNotDeleted`, naming `record`. The body is opened only for that check and not kept
+    /// (VAULT-ID).
+    private func deleteRecord(id: String, record: String) throws {
+        let removed = try statement("DELETE FROM records WHERE id=?") { stmt in
+            sqlite3_bind_text(stmt, 1, id, -1, Self.transient)
+            try run(stmt)
+            return sqlite3_changes(db)
+        }
+        guard removed == 0 else {
+            return
+        }
+        if try holdsRecord(sealedFor: id) {
+            throw StorageError.recordNotDeleted(record)
+        }
+    }
+
+    /// True when the body of any row, whatever its id, authenticates with `id` as additional data.
+    private func holdsRecord(sealedFor id: String) throws -> Bool {
+        let expected = Data(id.utf8)
+        return try statement("SELECT body FROM records") { stmt in
+            while true {
+                switch sqlite3_step(stmt) {
+                case SQLITE_ROW:
+                    if let body = blob(of: stmt, column: 0), unseal(body, authenticating: expected) != nil {
+                        return true
+                    }
+                case SQLITE_DONE:
+                    return false
+                default:
+                    throw error()
+                }
+            }
+        }
+    }
+
+    /// The rows that are saved answers: every row but the profile and the job description. A row with no id is
+    /// one of them, so that it is counted as unreadable and expires, where `id NOT IN (…)` alone, which is NULL for
+    /// a NULL id, would leave it out silently (VAULT-ID).
+    private static let answerRows = "(id IS NULL OR id NOT IN ('profile','jobDescription'))"
 
     public func save(_ entry: SessionEntry) throws {
         try put(JSONEncoder().encode(entry), id: entry.id.uuidString, date: entry.date)
@@ -419,7 +487,7 @@ public actor Vault {
     /// so unreadable records cannot crowd them out; retention bounds the table's size. `hasOlderEntries` says
     /// whether a readable answer was left out by the limit, so exactly 500 saved answers are told apart from more.
     public func sessions() throws -> SessionHistory {
-        let sql = "SELECT id,body FROM records WHERE id NOT IN ('profile','jobDescription') ORDER BY day DESC"
+        let sql = "SELECT id,body FROM records WHERE \(Self.answerRows) ORDER BY day DESC"
         let (bodies, unreadable) = try rows(sql)
         var entries: [SessionEntry] = []
         var undecodable = 0
@@ -445,6 +513,8 @@ public actor Vault {
 
     /// The saved profile, or an empty string when none is saved. Throws
     /// `StorageError.invalidRecord` when a profile exists but cannot be decrypted.
+    /// Only a row whose id is exactly the text `profile` is read. One whose id was changed in the file is never read
+    /// as the profile; it is counted with the unreadable answers, and expires with them (VAULT-ID).
     public func profile() throws -> String {
         let (bodies, unreadable) = try rows("SELECT id,body FROM records WHERE id=?", id: "profile")
         guard unreadable == 0 else { throw StorageError.invalidRecord }
@@ -456,13 +526,14 @@ public actor Vault {
     static let jobDescriptionID = "jobDescription"
 
     /// Saves the job description (job-description context), or deletes the saved one when `text` is empty.
+    ///
+    /// Clearing when none is saved is not an error, as before. Clearing one that is still in the file under a
+    /// changed id throws `StorageError.recordNotDeleted` (VAULT-ID): the user asked for it to be deleted, and it
+    /// was not. Such a record is never read as the job description; it is counted with the unreadable answers.
     public func saveJobDescription(_ text: String) throws {
         guard text.utf8.count <= 64_000 else { throw StorageError.database("Job description exceeds 64 KB.") }
         guard !text.isEmpty else {
-            try statement("DELETE FROM records WHERE id=?") { stmt in
-                sqlite3_bind_text(stmt, 1, Self.jobDescriptionID, -1, Self.transient)
-                try run(stmt)
-            }
+            try deleteRecord(id: Self.jobDescriptionID, record: "saved job description")
             return
         }
         try put(Data(text.utf8), id: Self.jobDescriptionID, date: Date())
@@ -476,14 +547,17 @@ public actor Vault {
         return String(decoding: bodies.first ?? Data(), as: UTF8.self)
     }
 
+    /// Delete the saved answer `id`, as the user asked. Deleting one that is already gone (deleted before, or
+    /// expired since the list was loaded) is not an error, as before. One still in the file under a changed id, or
+    /// kept there by the file, throws `StorageError.recordNotDeleted` (VAULT-ID), so a delete never silently does
+    /// nothing.
     public func delete(_ id: UUID) throws {
-        try statement("DELETE FROM records WHERE id=?") { stmt in
-            sqlite3_bind_text(stmt, 1, id.uuidString, -1, Self.transient)
-            try run(stmt)
-        }
+        try deleteRecord(id: id.uuidString, record: "saved answer")
     }
+
+    /// Delete the saved answers dated before `date`. Finding none is the usual case, so the count is not checked.
     public func expire(before date: Date) throws {
-        try statement("DELETE FROM records WHERE id NOT IN ('profile','jobDescription') AND day < ?") { stmt in
+        try statement("DELETE FROM records WHERE \(Self.answerRows) AND day < ?") { stmt in
             sqlite3_bind_double(stmt, 1, date.timeIntervalSince1970)
             try run(stmt)
         }

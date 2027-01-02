@@ -13,6 +13,9 @@ public enum StorageError: LocalizedError {
     /// The vault's format version is one this code cannot read, usually because a newer version
     /// of NEXUS AI wrote it. The vault was not changed (STO-5).
     case unsupportedVaultFormat(found: Int, supported: Int)
+    /// A delete of one record removed nothing, though the record is still in the vault file: the file was changed
+    /// outside NEXUS AI so that the delete did not reach it (VAULT-ID). The value names the record, as "saved answer".
+    case recordNotDeleted(String)
     public var errorDescription: String? {
         switch self {
         case .keychain(let status): return "Keychain access failed (\(status))."
@@ -31,6 +34,10 @@ public enum StorageError: LocalizedError {
             return "Saved history was not opened because it uses vault format \(found), and this version of "
                 + "NEXUS AI reads formats 0 to \(supported). A newer version of NEXUS AI may have saved it. "
                 + "Nothing was changed. Open it with the version that saved it, or a later one."
+        case .recordNotDeleted(let record):
+            return "The \(record) was not deleted, because the vault file was changed outside NEXUS AI and the "
+                + "delete could not reach it. It is still stored, encrypted. To remove it, delete all saved data "
+                + "in Privacy settings."
         }
     }
 }
