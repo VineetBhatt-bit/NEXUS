@@ -172,7 +172,7 @@ public actor InferenceEngine {
         } catch let error as Accepted {
             throw error.cause
         } catch let rejection as ProviderRejection {
-            throw InferenceFailure.rejected(rejection.status)
+            throw InferenceFailure.rejected(rejection.status, excerpt: rejection.excerpt)
         }
     }
 
@@ -239,7 +239,7 @@ public actor InferenceEngine {
         // A request too large for the local window can still go to the cloud, with the same
         // consent and sharing checks.
         case .noLocalModel, .contextExceeded, .contextRefused: return true
-        case .rejected(let status): return [502, 503, 504].contains(status)
+        case .rejected(let status, _): return [502, 503, 504].contains(status)
         default: return false
         }
     }
@@ -271,16 +271,27 @@ public actor InferenceEngine {
     }
 
     /// At most `limit` bytes from the start of a refused reply's body; nothing is read for 0.
-    private static func refusalBody(_ bytes: URLSession.AsyncBytes, limit: Int) async throws -> Data {
+    /// With `partialOnFailure`, a failure while reading, other than cancellation, ends the read with
+    /// what arrived, so the refusal is still reported by its status: a cloud body is read only for the
+    /// failure message's excerpt (INT-7). Without it, as for Ollama's explained HTTP 400, the
+    /// failure is thrown.
+    private static func refusalBody(_ bytes: URLSession.AsyncBytes, limit: Int,
+                                    partialOnFailure: Bool = false) async throws -> Data {
         var body = Data()
         guard limit > 0 else {
             return body
         }
-        for try await byte in bytes {
-            guard body.count < limit else {
-                break
+        do {
+            for try await byte in bytes {
+                guard body.count < limit else {
+                    break
+                }
+                body.append(byte)
             }
-            body.append(byte)
+        } catch {
+            guard partialOnFailure, !Task.isCancelled else {
+                throw error
+            }
         }
         return body
     }
@@ -326,7 +337,8 @@ public actor InferenceEngine {
             throw InferenceFailure.invalidStream
         }
         guard (200..<300).contains(http.statusCode) else {
-            let refusal = try await Self.refusalBody(bytes, limit: provider.refusalBodyLimit(status: http.statusCode))
+            let refusal = try await Self.refusalBody(bytes, limit: provider.refusalBodyLimit(status: http.statusCode),
+                                                     partialOnFailure: !isLocal)
             throw provider.failure(for: http, body: refusal)
         }
         let format = provider.wire

@@ -414,8 +414,9 @@ final class LocalContextTests: XCTestCase {
         do {
             try await driver.answer(heap, configuration: defaults) { _ in }
             XCTFail("Expected HTTP 400")
-        } catch InferenceFailure.rejected(let status) {
+        } catch InferenceFailure.rejected(let status, let excerpt) {
             XCTAssertEqual(status, 400)
+            XCTAssertNil(excerpt, "Ollama's other 400s gained an excerpt (INT-7 leaves them unchanged)")
         } catch {
             XCTFail("Expected rejected(400), got \(error)")
         }

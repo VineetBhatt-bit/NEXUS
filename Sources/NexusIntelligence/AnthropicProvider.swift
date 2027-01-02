@@ -66,15 +66,16 @@ struct AnthropicMessagesProvider: ChatProvider {
         return http
     }
 
-    /// The status, and any retry-after header, decide; the body is never read. HTTP 429
+    /// The status, and any retry-after header, decide whether the request is retried: HTTP 429
     /// (rate_limit_error) and 529 (overloaded_error) are retried by `RetryPolicy`, 429 after its
-    /// retry-after wait; 400, 401, 403 and 500 (api_error) are not.
+    /// retry-after wait; 400, 401, 403 and 500 (api_error) are not. The start of the body is read
+    /// only for the failure message's excerpt (INT-7).
     func refusalBodyLimit(status: Int) -> Int {
-        0
+        ProviderErrorExcerpt.bodyByteLimit
     }
 
     func failure(for response: HTTPURLResponse, body: Data) -> Error {
-        ProviderRejection(response)
+        ProviderRejection(response, body: body, knownSecrets: [apiKey])
     }
 }
 

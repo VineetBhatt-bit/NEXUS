@@ -137,23 +137,29 @@ final class ChatProviderTests: XCTestCase {
                                                                                    body: Data(refusal.utf8)) else {
             return XCTFail("A context refusal was not read")
         }
-        guard case InferenceFailure.rejected(400) = provider.failure(for: response(400),
-                                                                     body: Data(#"{"error":"bad"}"#.utf8)) else {
+        // Ollama's other refusals stay unchanged by INT-7: the status alone, with no excerpt.
+        guard case InferenceFailure.rejected(400, nil) = provider.failure(for: response(400),
+                                                                          body: Data(#"{"error":"bad"}"#.utf8)) else {
             return XCTFail("Another 400 was not reported by its status")
         }
-        guard case InferenceFailure.rejected(503) = provider.failure(for: response(503), body: Data()) else {
+        guard case InferenceFailure.rejected(503, nil) = provider.failure(for: response(503), body: Data()) else {
             return XCTFail("A 503 was not reported by its status")
         }
     }
 
-    func testTheCloudProviderReportsTheStatusAndRetryAfterAndReadsNoBody() {
+    func testTheCloudProviderReportsTheStatusAndRetryAfterAndAnExcerptOfTheBody() {
         let provider = cloud(key: fakeKey)
         for status in [400, 429, 500, 503] {
-            XCTAssertEqual(provider.refusalBodyLimit(status: status), 0)
+            XCTAssertEqual(provider.refusalBodyLimit(status: status), ProviderErrorExcerpt.bodyByteLimit)
         }
         let limited = provider.failure(for: response(429, headers: ["Retry-After": "7"]), body: Data())
         XCTAssertEqual(limited as? ProviderRejection, ProviderRejection(status: 429, retryAfter: 7))
         let unavailable = provider.failure(for: response(503), body: Data())
         XCTAssertEqual(unavailable as? ProviderRejection, ProviderRejection(status: 503, retryAfter: nil))
+        // INT-7: the reply's message, with the request's own credential masked wherever it appears.
+        let echoed = Data(#"{"error":{"message":"Key "#.utf8) + Data(fakeKey.utf8) + Data(#" is not valid."}}"#.utf8)
+        let refused = provider.failure(for: response(401), body: echoed) as? ProviderRejection
+        XCTAssertEqual(refused?.excerpt?.text, "Key [redacted] is not valid.")
+        XCTAssertEqual(refused?.status, 401)
     }
 }

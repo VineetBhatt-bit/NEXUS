@@ -180,10 +180,12 @@ enum CloudProviders {
 }
 
 extension ProviderRejection {
-    /// A refused reply's status and its Retry-After wait, read from the header whatever its case.
-    init(_ response: HTTPURLResponse, now: Date = Date()) {
+    /// A refused reply's status, its Retry-After wait, read from the header whatever its case, and the
+    /// excerpt of `body`, the start of the reply, with the request's credentials masked (INT-7).
+    init(_ response: HTTPURLResponse, body: Data = Data(), knownSecrets: [String] = [], now: Date = Date()) {
         self.init(status: response.statusCode,
-                  retryAfter: RetryAfter.seconds(response.value(forHTTPHeaderField: "Retry-After"), now: now))
+                  retryAfter: RetryAfter.seconds(response.value(forHTTPHeaderField: "Retry-After"), now: now),
+                  excerpt: ProviderErrorExcerpt(body: body, knownSecrets: knownSecrets))
     }
 }
 

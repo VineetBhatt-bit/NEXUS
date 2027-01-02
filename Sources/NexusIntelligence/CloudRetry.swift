@@ -1,14 +1,16 @@
 // Copyright (c) 2026 Vineet Bhatt
 import Foundation
 
-/// A cloud provider's refusal of a request: its HTTP status, and the wait it asked for with a
-/// Retry-After header. The engine reports it as `InferenceFailure.rejected(status)` once it is
-/// not retried.
+/// A cloud provider's refusal of a request: its HTTP status, the wait it asked for with a
+/// Retry-After header, and a filtered excerpt of its reply. The engine reports it as
+/// `InferenceFailure.rejected(status, excerpt:)` once it is not retried.
 struct ProviderRejection: Error, Equatable {
     let status: Int
     /// Seconds from when the refusal arrived, or nil when the provider asked for no wait or the
     /// header could not be read.
     let retryAfter: TimeInterval?
+    /// What the reply said, filtered (INT-7), or nil when it said nothing readable.
+    var excerpt: ProviderErrorExcerpt? = nil
 }
 
 /// Bounded retries with exponential backoff for a cloud request's transient failures (INT-8).

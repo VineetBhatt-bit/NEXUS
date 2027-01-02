@@ -178,9 +178,15 @@ final class NativeProviderRequestTests: XCTestCase {
         return NativeProtocol.Reply(status: 200, headers: [:], body: body)
     }
 
+    private static let refusal = #"{"type":"error","error":{"type":"overloaded_error","message":"busy"}}"#
+
     private func refused(_ status: Int, headers: [String: String] = [:]) -> NativeProtocol.Reply {
-        NativeProtocol.Reply(status: status, headers: headers,
-                             body: #"{"type":"error","error":{"type":"overloaded_error","message":"busy"}}"#)
+        NativeProtocol.Reply(status: status, headers: headers, body: Self.refusal)
+    }
+
+    /// The excerpt the failure message shows for `refused` (INT-7): the error's message.
+    private var busy: ProviderErrorExcerpt? {
+        ProviderErrorExcerpt(body: Data(Self.refusal.utf8))
     }
 
     private func streamed(_ body: String) -> NativeProtocol.Reply {
@@ -369,7 +375,8 @@ final class NativeProviderRequestTests: XCTestCase {
         XCTAssertEqual(seconds, [1])
         let capped = await failure(engine([refused(429, headers: ["Retry-After": "60"]), answered(.gemini)]),
                                    settings(.gemini))
-        assertFailure(capped, .rejected(429))
+        assertFailure(capped, .rejected(429, excerpt: busy))
+        XCTAssertEqual(busy?.text, "busy")
         XCTAssertEqual(NativeProtocol.cloudRequests.count, 1)
     }
 
@@ -379,7 +386,7 @@ final class NativeProviderRequestTests: XCTestCase {
                 let waits = Waits()
                 let error = await failure(engine([refused(status, headers: ["retry-after": "1"]), answered(kind)],
                                                  waits: waits), settings(kind))
-                assertFailure(error, .rejected(status))
+                assertFailure(error, .rejected(status, excerpt: busy))
                 let seconds = await waits.seconds
                 XCTAssertEqual(seconds, [], "\(kind) HTTP \(status)")
                 XCTAssertEqual(NativeProtocol.cloudRequests.count, 1, "\(kind) HTTP \(status)")

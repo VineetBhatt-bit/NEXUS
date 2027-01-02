@@ -116,13 +116,14 @@ struct GeminiProvider: ChatProvider {
         return http
     }
 
-    /// The status, and any Retry-After header, decide; the body is never read.
+    /// The status, and any Retry-After header, decide whether the request is retried. The start of
+    /// the body is read only for the failure message's excerpt (INT-7).
     func refusalBodyLimit(status: Int) -> Int {
-        0
+        ProviderErrorExcerpt.bodyByteLimit
     }
 
     func failure(for response: HTTPURLResponse, body: Data) -> Error {
-        ProviderRejection(response)
+        ProviderRejection(response, body: body, knownSecrets: [apiKey])
     }
 }
 

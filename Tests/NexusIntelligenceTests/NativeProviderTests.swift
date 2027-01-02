@@ -203,11 +203,15 @@ final class NativeProviderTests: XCTestCase {
 
     // MARK: Refusals
 
-    func testNativeProvidersReportTheStatusAndRetryAfterAndReadNoBody() throws {
+    func testNativeProvidersReportTheStatusAndRetryAfterAndAnExcerptOfTheBody() throws {
         for provider in [anthropic(key: fakeKey) as any ChatProvider, try gemini(key: fakeKey)] {
             for status in [400, 401, 403, 429, 500, 529] {
-                XCTAssertEqual(provider.refusalBodyLimit(status: status), 0)
+                XCTAssertEqual(provider.refusalBodyLimit(status: status), ProviderErrorExcerpt.bodyByteLimit)
             }
+            // INT-7: the reply's error message, with the request's own credential masked.
+            let echoed = Data(#"{"error":{"message":"Bad key "#.utf8) + Data(fakeKey.utf8) + Data(#""}}"#.utf8)
+            let refused = provider.failure(for: response(400), body: echoed) as? ProviderRejection
+            XCTAssertEqual(refused?.excerpt?.text, "Bad key [redacted]")
             // Anthropic writes the header in lower case; HTTP header names are case-insensitive.
             let limited = provider.failure(for: response(429, headers: ["retry-after": "7"]), body: Data())
             XCTAssertEqual(limited as? ProviderRejection, ProviderRejection(status: 429, retryAfter: 7))

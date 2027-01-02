@@ -206,7 +206,7 @@ final class CloudRequestTests: XCTestCase {
     }
 
     private func assertRejected(_ error: Error?, _ status: Int, file: StaticString = #filePath, line: UInt = #line) {
-        guard case .rejected(let code)? = error as? InferenceFailure else {
+        guard case .rejected(let code, _)? = error as? InferenceFailure else {
             return XCTFail("Expected HTTP \(status), got \(String(describing: error))", file: file, line: line)
         }
         XCTAssertEqual(code, status, file: file, line: line)

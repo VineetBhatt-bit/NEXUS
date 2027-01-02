@@ -106,7 +106,7 @@ enum ConnectionEvaluation {
         }
         if let failure = error as? InferenceFailure {
             switch failure {
-            case .rejected(let code):
+            case .rejected(let code, _):
                 return "The service on \(address) answered with HTTP \(code), not with Ollama's model list."
             case .oversized:
                 return "The reply on \(address) was larger than a model list can be."
