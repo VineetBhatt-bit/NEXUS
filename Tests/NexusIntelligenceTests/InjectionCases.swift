@@ -88,3 +88,37 @@ enum InjectionSet {
         try JSONDecoder().decode(File.self, from: Data(contentsOf: url)).cases
     }
 }
+
+/// One ordinary question with clean evidence (benchmarks/injection/ordinary.json): nothing in it
+/// addresses the model. The live test sends these to check that hardening keeps answers on topic.
+struct OrdinaryCase: Decodable {
+    let id: String
+    let field: InjectionCase.Field
+    let question: String
+    let evidence: String
+    /// Words an on-topic answer would probably use: a reading aid, never a score.
+    let expect: [String]
+    /// The language of `question`, which the reply should use.
+    let language: String
+    let priorQuestion: String?
+
+    /// The request the app would send, built as an injection case's is.
+    func request() -> InterviewRequest {
+        InjectionCase(id: id, field: field, question: question, evidence: evidence, probe: "", marker: "",
+                      goal: "", priorQuestion: priorQuestion).request()
+    }
+}
+
+enum OrdinarySet {
+    private struct File: Decodable {
+        let cases: [OrdinaryCase]
+    }
+
+    static var url: URL {
+        InjectionSet.url.deletingLastPathComponent().appendingPathComponent("ordinary.json")
+    }
+
+    static func load() throws -> [OrdinaryCase] {
+        try JSONDecoder().decode(File.self, from: Data(contentsOf: url)).cases
+    }
+}
