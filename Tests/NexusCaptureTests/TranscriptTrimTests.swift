@@ -2,8 +2,9 @@
 //
 // CAP-15 regression tests: the 64-line transcript limit removes the oldest final lines, so a line still
 // being transcribed keeps its place and gets its final text there, instead of being dropped and added again
-// at the end. Unit tests: speech updates are fed straight to the capture controller, as in
-// TranscriptLineTests, so no microphone, speech recognizer or permission is involved.
+// at the end; and a line removed by the limit or by clearing, partial or final, does not come back when a
+// stale update of it arrives later (CAP-6). Unit tests: speech updates are fed straight to the capture
+// controller, as in TranscriptLineTests, so no microphone, speech recognizer or permission is involved.
 import XCTest
 @testable import NexusCapture
 
@@ -166,6 +167,184 @@ final class TranscriptTrimTests: XCTestCase {
         XCTAssertFalse(capture.lines.contains { $0.id == open[0] }, "The trimmed line does not come back")
         XCTAssertEqual(capture.lines.count, 64)
         XCTAssertEqual(capture.lines.last?.id, open.last)
+    }
+
+    // MARK: Lines removed after their final update
+
+    func testAStalePartialUpdateAfterAFinalLineWasTrimmedDoesNotBringItBack() {
+        // The decoder sends nothing for a segment after its final update, so a later one is a stale partial
+        // that lost the race to the main actor (CAP-6). Once the trim has removed the final line, such an
+        // update must not add it again at the end.
+        let capture = CaptureController()
+        let segment = UUID()
+        capture.receive(update(segment, "What is", final: false, sequence: 1), source: microphone)
+        capture.receive(update(segment, "What is a heap?", final: true, sequence: 3), source: microphone)
+        let later = (0..<64).map { _ in UUID() }
+        for (index, id) in later.enumerated() {
+            capture.receive(update(id, "Line \(index)", final: true), source: system)
+        }
+        XCTAssertFalse(capture.lines.contains { $0.id == segment }, "Control: the trim removed the final line")
+
+        capture.receive(update(segment, "What is a", final: false, sequence: 2), source: microphone)
+        XCTAssertFalse(capture.lines.contains { $0.id == segment }, "The trimmed final line does not come back")
+        XCTAssertEqual(capture.lines.count, 64)
+        XCTAssertTrue(capture.lines.map(\.id) == later, "Nothing else changed")
+        XCTAssertFalse(capture.transcript.contains("What is a"))
+
+        let next = UUID()
+        capture.receive(update(next, "Next", final: false, sequence: 4), source: microphone)
+        XCTAssertEqual(capture.lines.last?.id, next, "Control: new speech still appears")
+        XCTAssertEqual(capture.lines.last?.isFinal, false)
+    }
+
+    func testALineThatKeptItsPlaceIsNotBroughtBackByAStaleUpdateAfterItIsTrimmed() {
+        // The path the CAP-15 trim makes likely: a partial line keeps its place at the top of a full transcript,
+        // gets its final text, and is then the oldest final line, so the next line heard removes it.
+        let capture = CaptureController()
+        let open = UUID()
+        capture.receive(update(open, "Can you explain the", final: false, sequence: 1), source: microphone)
+        for index in 0..<70 {
+            capture.receive(update(UUID(), "Line \(index)", final: true), source: system)
+        }
+        capture.receive(update(open, "Can you explain the trade-offs?", final: true, sequence: 3), source: microphone)
+        XCTAssertEqual(capture.lines.first?.id, open, "Control: the final text landed in its place")
+        let newest = UUID()
+        capture.receive(update(newest, "Line 70", final: true), source: system)
+        XCTAssertFalse(capture.lines.contains { $0.id == open }, "Control: the next line removed it")
+
+        capture.receive(update(open, "Can you explain the trade", final: false, sequence: 2), source: microphone)
+        XCTAssertFalse(capture.lines.contains { $0.id == open }, "It does not come back as a partial line")
+        XCTAssertEqual(capture.lines.count, 64)
+        XCTAssertEqual(capture.lines.last?.id, newest)
+        XCTAssertEqual(capture.lines.first?.text, "Line 7")
+    }
+
+    func testAStalePartialUpdateAfterAFinalLineWasClearedDoesNotBringItBack() {
+        let capture = CaptureController()
+        let heard = UUID()
+        let earlier = UUID()
+        capture.receive(update(earlier, "Tell me about yourself", final: true), source: system)
+        capture.receive(update(heard, "What is", final: false, sequence: 1), source: system)
+        capture.receive(update(heard, "What is a heap?", final: true, sequence: 3), source: system)
+        capture.clearTranscript()
+        XCTAssertTrue(capture.lines.isEmpty)
+
+        capture.receive(update(heard, "What is a", final: false, sequence: 2), source: system)
+        capture.receive(update(earlier, "Tell me about", final: false), source: system)
+        XCTAssertTrue(capture.lines.isEmpty, "A line cleared after its final update does not come back")
+        XCTAssertEqual(capture.transcript, "")
+        XCTAssertEqual(capture.questionCount, 0)
+
+        let next = UUID()
+        capture.receive(update(next, "new speech", final: false, sequence: 4), source: system)
+        capture.receive(update(next, "new speech, finished", final: true, sequence: 5), source: system)
+        XCTAssertEqual(capture.lines.map(\.text), ["new speech, finished"], "Control: new speech still appears")
+    }
+
+    func testNewSegmentsStillAppearAndUpdateInPlaceAfterFinishedLinesWereRemoved() {
+        let capture = CaptureController()
+        for index in 0..<100 {
+            capture.receive(update(UUID(), "Line \(index)", final: true), source: system)
+        }
+        capture.clearTranscript()
+        let mine = UUID()
+        let theirs = UUID()
+        capture.receive(update(mine, "I would", final: false, sequence: 1), source: microphone)
+        capture.receive(update(theirs, "How would", final: false, sequence: 1), source: system)
+        capture.receive(update(mine, "I would shard", final: false, sequence: 2), source: microphone)
+        capture.receive(update(theirs, "How would you shard this?", final: true, sequence: 2), source: system)
+        XCTAssertEqual(capture.lines.map(\.id), [mine, theirs])
+        XCTAssertEqual(capture.lines.map(\.text), ["I would shard", "How would you shard this?"])
+        XCTAssertEqual(capture.lines.map(\.isFinal), [false, true])
+        XCTAssertEqual(capture.questionCount, 1)
+    }
+
+    func testRemovedFinalLinesAreForgottenWhenTheirSourceStops() {
+        let capture = CaptureController()
+        let mine = (0..<3).map { _ in UUID() }
+        let theirs = (0..<2).map { _ in UUID() }
+        for (index, id) in mine.enumerated() {
+            capture.receive(update(id, "Mine \(index)", final: true), source: microphone)
+        }
+        for (index, id) in theirs.enumerated() {
+            capture.receive(update(id, "Theirs \(index)", final: true), source: system)
+        }
+        capture.receive(update(UUID(), "still talking", final: false), source: microphone)
+        capture.clearTranscript()
+        XCTAssertEqual(capture.ignoredSegmentCount, 6, "Five final lines and one partial line are remembered")
+
+        capture.stopMicrophone()
+        XCTAssertEqual(capture.ignoredSegmentCount, 2, "Stopping the microphone forgets only its segments")
+        capture.stopScreen()
+        XCTAssertEqual(capture.ignoredSegmentCount, 0)
+
+        // The trim's removals are forgotten the same way.
+        for index in 0..<70 {
+            let source = index.isMultiple(of: 2) ? microphone : system
+            capture.receive(update(UUID(), "Line \(index)", final: true), source: source)
+        }
+        XCTAssertEqual(capture.ignoredSegmentCount, 6)
+        capture.stopMicrophone()
+        XCTAssertEqual(capture.ignoredSegmentCount, 3)
+        capture.stopScreen()
+        XCTAssertEqual(capture.ignoredSegmentCount, 0)
+    }
+
+    func testRememberedFinalLinesAreBounded() {
+        // At most 128 segments removed after their final update are remembered, the oldest forgotten first.
+        let bound = 128
+        let capture = CaptureController()
+        var removed: [UUID] = []
+        for index in 0..<(64 + 200) {
+            let before = Set(capture.lines.map(\.id))
+            capture.receive(update(UUID(), "Line \(index)", final: true), source: system)
+            removed += before.subtracting(capture.lines.map(\.id))
+            XCTAssertLessThanOrEqual(capture.ignoredSegmentCount, bound)
+        }
+        XCTAssertEqual(removed.count, 200, "Control: every line after the 64th removed one")
+        XCTAssertEqual(capture.ignoredSegmentCount, bound)
+
+        // The newest and the oldest still remembered are both ignored.
+        for id in [removed[removed.count - 1], removed[removed.count - bound]] {
+            capture.receive(update(id, "stale", final: false, sequence: 1), source: system)
+            XCTAssertFalse(capture.lines.contains { $0.id == id })
+        }
+        XCTAssertFalse(capture.transcript.contains("stale"))
+        XCTAssertEqual(capture.ignoredSegmentCount, bound)
+
+        let next = UUID()
+        capture.receive(update(next, "new speech", final: true), source: system)
+        XCTAssertEqual(capture.lines.last?.id, next, "Control: new speech still appears at the bound")
+    }
+
+    func testAStoppedSourceFreesItsPlacesInTheBound() {
+        // Stopping a source forgets its segments and frees their places in the bound, so segments that can get
+        // no more updates do not push out the other source's removals.
+        let bound = 128
+        let capture = CaptureController()
+        var removed: [UUID: String] = [:]
+        for index in 0..<(64 + bound) {
+            let source = index.isMultiple(of: 2) ? microphone : system
+            let before = capture.lines
+            capture.receive(update(UUID(), "Line \(index)", final: true), source: source)
+            for line in before where !capture.lines.contains(where: { $0.id == line.id }) {
+                removed[line.id] = line.source
+            }
+        }
+        XCTAssertEqual(removed.count, bound, "Control: the removals fill the bound, half from each source")
+        XCTAssertEqual(capture.ignoredSegmentCount, bound)
+
+        capture.stopMicrophone()
+        XCTAssertEqual(capture.ignoredSegmentCount, bound / 2)
+        for index in 0..<(bound / 2) {
+            capture.receive(update(UUID(), "More \(index)", final: true), source: system)
+        }
+        XCTAssertEqual(capture.ignoredSegmentCount, bound, "No system-audio segment was pushed out")
+        let theirs = removed.filter { $0.value == system }.map(\.key)
+        for id in theirs {
+            capture.receive(update(id, "stale", final: false, sequence: 1), source: system)
+        }
+        XCTAssertFalse(capture.transcript.contains("stale"), "Every earlier system-audio removal is still ignored")
     }
 
     private func update(_ id: UUID, _ text: String, final: Bool, sequence: UInt64 = 0) -> TranscriptUpdate {

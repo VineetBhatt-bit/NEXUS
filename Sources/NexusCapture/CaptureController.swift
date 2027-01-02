@@ -248,12 +248,24 @@ public final class CaptureController: ObservableObject {
     private var region = CGRect(x: 0, y: 0, width: 1, height: 1)
     private var revision = 0
     private var freezeID = UUID()
-    /// Lines removed while still being transcribed, by clearing the transcript or by the line limit, whose
-    /// later updates are ignored: segment to source. An entry stays after its segment's final update, since a
-    /// stale partial update can still arrive after the final one (CAP-6), and goes when its source stops: a
-    /// stopped source's recognizer updates are dropped before they reach `receive`. So the entries of one source
-    /// run are at most the lines that were partial when the transcript was cleared or trimmed (CAP-15).
+    /// Lines removed by clearing the transcript or by the line limit, whose later updates are ignored: segment
+    /// to source (CAP-15). A line removed while still being transcribed stays here after its segment's final
+    /// update, since a stale partial update can still arrive after the final one (CAP-6). A line removed after
+    /// its final update is here too: the decoder sends nothing for a segment after its final update, so any later
+    /// update of it is such a stale one, and it would otherwise come back as a new partial line at the end. An
+    /// entry goes when its source stops, since a stopped source's recognizer updates are dropped before they
+    /// reach `receive`. (A stopped source's lines can still be trimmed or cleared; their entries, which no update
+    /// can match, go at that source's next stop or are pushed out of `finishedSegments`.) The lines removed after
+    /// their final update are also in `finishedSegments`, which keeps at most `finishedSegmentLimit` of them; so
+    /// the entries are at most that many plus the lines that were partial when the transcript was cleared or
+    /// trimmed during their source's run.
     private var ignoredSegments: [UUID: String] = [:]
+    /// The entries of `ignoredSegments` made for lines removed after their final update, oldest first.
+    private var finishedSegments: [UUID] = []
+    /// The most lines removed after their final update that are remembered. Clearing removes at most
+    /// `lineLimit` lines, so forgetting one needs at least `lineLimit` more lines heard after it was removed,
+    /// and its stale update would have to arrive after all of theirs.
+    static let finishedSegmentLimit = 2 * lineLimit
     /// The number of the newest update applied to each line still being transcribed (CAP-6).
     private var newestUpdates: [UUID: UInt64] = [:]
     private var levels: [String: Double] = [:]
@@ -544,10 +556,8 @@ public final class CaptureController: ObservableObject {
     /// source has one open utterance and the few still closing, so normally only a handful are partial. Only if
     /// more than `lineLimit` lines were partial at once would the oldest of those go too; their segments'
     /// updates are then ignored until their source stops, final and stale ones alike, so such a line does not
-    /// come back. The newest line, the one just added, always stays. Not covered: a line removed after its
-    /// final update, here or by clearing, comes back as a new partial line if a stale partial update of it
-    /// arrives later still (CAP-6 reordering); it then stays, partial, until the transcript is cleared or its
-    /// source stops.
+    /// come back. The newest line, the one just added, always stays. A removed final line is remembered
+    /// (`ignoreFinished`), so a stale partial update of it that arrives later (CAP-6) does not add it again.
     private func trim(_ updated: inout [TranscriptLine]) {
         var excess = updated.count - Self.lineLimit
         guard excess > 0 else {
@@ -558,6 +568,7 @@ public final class CaptureController: ObservableObject {
         for (index, line) in updated.enumerated() {
             if excess > 0 && line.isFinal && index < updated.count - 1 {
                 excess -= 1
+                ignoreFinished(line)
             } else {
                 kept.append(line)
             }
@@ -569,6 +580,17 @@ public final class CaptureController: ObservableObject {
         }
         kept.removeFirst(excess)
         updated = kept
+    }
+
+    /// Ignores the later updates of `line`, removed after its final update, until its source stops or
+    /// `finishedSegmentLimit` lines removed after it push it out, the oldest first.
+    private func ignoreFinished(_ line: TranscriptLine) {
+        ignoredSegments[line.id] = line.source
+        finishedSegments.append(line.id)
+        if finishedSegments.count > Self.finishedSegmentLimit {
+            let oldest = finishedSegments.removeFirst()
+            ignoredSegments.removeValue(forKey: oldest)
+        }
     }
 
     /// How many segments' updates are being ignored. For tests.
@@ -607,9 +629,15 @@ public final class CaptureController: ObservableObject {
         frozenJPEG = nil
     }
 
+    /// Empties the transcript. The removed lines' later updates are ignored (`ignoredSegments`), so a line
+    /// does not come back, whether it was still being transcribed or already final (CAP-15).
     public func clearTranscript() {
-        for line in lines where !line.isFinal {
-            ignoredSegments[line.id] = line.source
+        for line in lines {
+            if line.isFinal {
+                ignoreFinished(line)
+            } else {
+                ignoredSegments[line.id] = line.source
+            }
         }
         newestUpdates.removeAll()
         lines.removeAll()
@@ -619,9 +647,10 @@ public final class CaptureController: ObservableObject {
     /// Marks `source`'s lines still being transcribed as final, publishing once. A stopped source
     /// gets no more recognizer updates, so their text is the last partial result for good.
     private func finishLines(from source: String) {
-        // No update of a stopped source reaches `receive` any more, so its ignored segments are forgotten now
-        // (CAP-15).
+        // No update of a stopped source reaches `receive` any more, so its ignored segments are forgotten now,
+        // and their places in `finishedSegments` go to the other source's (CAP-15).
         ignoredSegments = ignoredSegments.filter { $0.value != source }
+        finishedSegments.removeAll { ignoredSegments[$0] == nil }
         guard lines.contains(where: { $0.source == source && !$0.isFinal }) else {
             return
         }
