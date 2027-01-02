@@ -411,6 +411,7 @@ The owner approved these criteria on 2026-12-12 ("Approve them"). Each criterion
      - LiveOllamaTests and LiveModelHealthTests last passed on `52ee0b2`, the code of `31f1a55` (benchmarks/results/2027-01-01-live-runs.md). `b6b81a4` and `998eb26` then changed `Interview.swift` and `InferenceEngine.swift`, so they must run again. The new opt-in LiveInjectionTests ran 27 times on the local model (one aborted), the layout's runs on the code of `998eb26`; it reports counts and never fails on a model's reply.
      - The verifier's live tiers last passed on `fbbcc46` (2026-12-31). `f92d989` changed `Verification.swift` (VER-11, the SQL summary line only), so they must run again too.
      - A worktree at `5178fef` built from scratch with 0 warnings on 2027-01-01 (DESK-15), without its tests; it was not a clean checkout of a release commit.
+     - On 2027-01-02 a clone of the public repository at `68e9063` built with 0 warnings, and its full suite ran 1,819 tests, 35 skipped, 0 failures, 0 warnings; `bash scripts/test-runner.sh`, `bash scripts/test-sbom.sh` and `scripts/benchmark-inference.sh --check` passed (benchmarks/results/2027-01-02-clean-checkout.md). It is not a tagged release commit, and the live tests were not run on it.
 7. **Redaction is measured.**
    - Milestone M2's benchmark runs on the release commit and its regression gate passes.
    - The held-out results and the known gaps are published as measured, in benchmarks/results/ and docs/CAPTURE.md.
